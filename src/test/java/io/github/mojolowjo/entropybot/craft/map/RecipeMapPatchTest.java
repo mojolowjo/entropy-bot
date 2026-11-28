@@ -45,8 +45,11 @@ class RecipeMapPatchTest {
                     }
                 }
             }
-            RecipeMap full = MapBuilder.build(next, f.raw);
-            var p = MapBuilder.patch(old, next, f.raw, 5_000_000_000L);
+            java.util.Map<String, Double> raw = new java.util.HashMap<>(f.raw);
+            if (seed % 3 == 0) raw.put("i" + rnd.nextInt(rawItems), 1.0 + rnd.nextInt(5));    // a raw cost moves too
+            if (seed % 4 == 0) raw.remove("i" + rnd.nextInt(rawItems));                       // or one stops being raw
+            RecipeMap full = MapBuilder.build(next, raw);
+            var p = MapBuilder.patch(old, next, raw, 5_000_000_000L);
             assertSameMap(full, p.map(), "seed " + seed + " (" + changes + " changes, " + p.region().size() + " items re-priced)");
             assertNull(MapBuilder.check(p.map()));
         }
@@ -79,9 +82,19 @@ class RecipeMapPatchTest {
     }
 
     @Test
-    void rawChangeIsNotPatched() {
+    void rawChangesArePatchedToo() {
         RecipeMap old = RecipeMapTest.iron().build();
-        assertThrows(MapBuilder.Failed.class, () -> MapBuilder.patch(old, old.recipes(), java.util.Map.of("ingot", 2.0), 1_000_000_000L));
+        var dearer = java.util.Map.of("ingot", 2.0);
+        var p = MapBuilder.patch(old, old.recipes(), dearer, 1_000_000_000L);
+        assertEquals(18.0, p.map().price("block").raw(), 1e-9);
+        assertSameMap(MapBuilder.build(old.recipes(), dearer), p.map(), "dearer ingot");
+        // a new recipe for a raw item takes it off the raw list (RawItems): the patch follows
+        java.util.Map<String, Double> none = java.util.Map.of("nugget", 1.0);
+        List<RecipeData> next = new ArrayList<>(old.recipes());
+        next.add(MapFixtures.shapeless("from_nuggets", "ingot", 1, 9, "nugget"));
+        var q = MapBuilder.patch(old, next, none, 1_000_000_000L);
+        assertEquals(81.0, q.map().price("block").raw(), 1e-9);
+        assertSameMap(MapBuilder.build(next, none), q.map(), "ingot no longer raw");
     }
 
     private static int[] massOf(long seed, int items, int rawItems) {

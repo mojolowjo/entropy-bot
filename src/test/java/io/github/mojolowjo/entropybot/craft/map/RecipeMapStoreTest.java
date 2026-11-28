@@ -25,6 +25,15 @@ class RecipeMapStoreTest {
     }
 
     @Test
+    void cellLinesRoundTrip() {
+        for (RecipeData r : List.of(
+                new RecipeData("none", "x:t", "a", 1, 0, 0, true, List.of()),
+                new RecipeData("one_empty", "x:t", "a", 1, 0, 0, true, List.of(List.of())),
+                RecipeData.shaped("shaped", "a", 2, 2, 2, List.of(List.of("b", "c"), List.of(), List.of(), List.of("d")))))
+            assertEquals(r, MapStore.parse(MapStore.line(r)), r.id());
+    }
+
+    @Test
     void fingerprintIgnoresOrder() {
         var f = RecipeMapTest.iron();
         List<RecipeData> shuffled = new ArrayList<>(f.recipes);

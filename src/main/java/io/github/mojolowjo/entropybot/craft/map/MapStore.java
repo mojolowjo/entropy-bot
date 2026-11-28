@@ -20,7 +20,7 @@ import java.util.TreeMap;
  * The recipe map on disk (brain plan 5b): a plain text file keyed on a fingerprint of the recipe list and the raw costs.
  * The same server or modpack next time loads it at once; a changed list patches from it. Lines: a header, {@code fp},
  * then {@code raw}, {@code r} (a recipe), {@code p} (a price), {@code m} (a multiplying item); fields are tab-separated,
- * a recipe's cells are '|'-separated and a cell's alternatives ','-separated (item ids hold none of these). Doubles are
+ * a recipe's cells are '|'-separated ('#': none) and a cell's alternatives ','-separated (item ids hold none of these). Doubles are
  * written with {@link Double#toString}, which reads back exactly. Dead ends are worked out again on load (linear).
  *
  * <p>Pure (JUnit: RecipeMapStoreTest). Loader notes: none, plain Java; the file lives in the mod's own folder.
@@ -35,6 +35,7 @@ public final class MapStore {
         StringBuilder sb = new StringBuilder();
         sb.append(r.id()).append('\t').append(r.type()).append('\t').append(r.output()).append('\t').append(r.outCount())
                 .append('\t').append(r.width()).append('\t').append(r.height()).append('\t').append(r.shapeless() ? 1 : 0).append('\t');
+        if (r.cells().isEmpty()) sb.append('#');     // no cells at all (not one empty cell)
         for (int i = 0; i < r.cells().size(); i++) {
             if (i > 0) sb.append('|');
             sb.append(String.join(",", r.cells().get(i)));
@@ -46,7 +47,7 @@ public final class MapStore {
         String[] f = line.split("\t", -1);
         if (f.length != 8) throw new IllegalArgumentException("a recipe line needs 8 fields, has " + f.length);
         List<List<String>> cells = new ArrayList<>();
-        for (String c : f[7].split("\\|", -1)) cells.add(c.isEmpty() ? List.of() : Arrays.asList(c.split(",")));
+        if (!"#".equals(f[7])) for (String c : f[7].split("\\|", -1)) cells.add(c.isEmpty() ? List.of() : Arrays.asList(c.split(",")));
         return new RecipeData(f[0], f[1], f[2], Integer.parseInt(f[3]), Integer.parseInt(f[4]), Integer.parseInt(f[5]), "1".equals(f[6]), cells);
     }
 

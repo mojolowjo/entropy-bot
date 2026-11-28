@@ -84,12 +84,13 @@ public final class RecipeMapRuntime {
             String fp = MapStore.fingerprint(recipes, raw);
             RecipeMap base = map;
             if (base != null && base.fingerprint.equals(fp)) {
+                if (current(my)) affected = null;
                 log.accept("recipe map: unchanged (" + recipes.size() + " recipes)");
                 return;
             }
             if (base == null) base = load();
             if (base != null && base.fingerprint.equals(fp)) {
-                String bad = MapBuilder.check(base);
+                String bad = MapStore.fingerprint(base.recipes, base.raw).equals(fp) ? MapBuilder.check(base) : "its fingerprint does not match its recipes";
                 if (bad == null) {
                     publish(my, base, "recipe map: loaded from disk, " + summary(base) + " in " + ms(t0) + " ms");
                     return;
@@ -99,12 +100,12 @@ public final class RecipeMapRuntime {
             }
             RecipeMap next = null;
             if (base != null) {
-                Set<String> reach = MapBuilder.reach(base, recipes);
-                if (map != null) affected = reach;
+                Set<String> reach = MapBuilder.reach(base, recipes, raw);
+                synchronized (this) { if (my == gen && map != null) affected = reach; }
                 try {
                     var p = MapBuilder.patch(base, recipes, raw, PATCH_NANOS);
                     next = p.map();
-                    publish(my, next, "recipe map: patched " + p.region().size() + " items, " + summary(next) + " in " + ms(t0) + " ms");
+                    if (!publish(my, next, "recipe map: patched " + p.region().size() + " items, " + summary(next) + " in " + ms(t0) + " ms")) return;
                 } catch (RuntimeException e) {
                     log.accept("recipe map: patch failed (" + e.getMessage() + ") - full rebuild in the background; orders touching "
                             + reach.size() + " changed items say \"" + REBUILDING + "\"");
@@ -112,22 +113,23 @@ public final class RecipeMapRuntime {
             }
             if (next == null) {
                 next = MapBuilder.build(recipes, raw, fp);
-                publish(my, next, "recipe map: built " + summary(next) + " in " + ms(t0) + " ms");
+                if (!publish(my, next, "recipe map: built " + summary(next) + " in " + ms(t0) + " ms")) return;   // a newer job saves its own
             }
             save(next);
         } catch (RuntimeException | Error e) {
             log.accept("recipe map: build failed (" + e + ") - orders keep the " + (map == null ? "planner's search (no map)" : "old map"));
-            if (current(my)) affected = null;
+            synchronized (this) { if (my == gen) affected = null; }
         } finally {
             if (current(my)) building = false;
         }
     }
 
-    private void publish(int my, RecipeMap m, String line) {
+    /** Hands the map over unless a newer offer came in; false: dropped (said). */
+    private boolean publish(int my, RecipeMap m, String line) {
         synchronized (this) {
             if (my != gen) {
                 log.accept("recipe map: an older build's result dropped (a newer one runs)");
-                return;
+                return false;
             }
             map = m;
             affected = null;
@@ -136,6 +138,7 @@ public final class RecipeMapRuntime {
         if (!m.multiplying.isEmpty())
             log.accept("recipe map: " + m.multiplying.size() + " items ride a loop that makes more than it takes, frozen: "
                     + String.join(", ", new java.util.TreeSet<>(m.multiplying).stream().limit(5).toList()));
+        return true;
     }
 
     static String summary(RecipeMap m) {

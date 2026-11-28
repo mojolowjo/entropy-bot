@@ -176,15 +176,15 @@ public final class MapBuilder {
     }
 
     /**
-     * Patches {@code old} to {@code recipes} (the raw costs must be the old ones). Throws {@link Failed} when it throws,
+     * Patches {@code old} to {@code recipes} and {@code raw} (an item whose raw cost came, went or changed is a changed
+     * output too: a new recipe for a raw item takes it off the raw list). Throws {@link Failed} when it throws,
      * runs past {@code timeoutNanos}, or fails its self-check.
      */
     public static Patched patch(RecipeMap old, List<RecipeData> recipes, Map<String, Double> raw, long timeoutNanos) {
         long deadline = System.nanoTime() + timeoutNanos;
-        if (!old.raw.equals(raw)) throw new Failed("the raw items changed");
         if (!old.multiplying.isEmpty()) throw new Failed("the old map has a loop that makes more than it takes");
         Graph g = new Graph(recipes);
-        Set<String> region = reach(old, recipes);
+        Set<String> region = reach(old, recipes, raw);
         Map<String, Price> prices = new HashMap<>(old.prices);
         prices.keySet().removeAll(region);
         ArrayDeque<String> queue = new ArrayDeque<>();
@@ -216,9 +216,9 @@ public final class MapBuilder {
 
     /**
      * The items a change from {@code old}'s recipes to {@code recipes} can touch: the outputs of every added, removed or
-     * changed recipe and everything downstream of them ("used in" over the old and the new recipes).
+     * changed recipe, every item whose raw cost changed, and everything downstream of them ("used in" over the old and the new recipes).
      */
-    public static Set<String> reach(RecipeMap old, List<RecipeData> recipes) {
+    public static Set<String> reach(RecipeMap old, List<RecipeData> recipes, Map<String, Double> raw) {
         Map<String, RecipeData> was = new HashMap<>(), now = new HashMap<>();
         for (RecipeData r : old.recipes) was.put(r.id(), r);
         for (RecipeData r : recipes) now.put(r.id(), r);
@@ -231,6 +231,8 @@ public final class MapBuilder {
             }
         }
         for (var e : now.entrySet()) if (!was.containsKey(e.getKey())) seeds.add(e.getValue().output());
+        for (var e : old.raw.entrySet()) if (!e.getValue().equals(raw.get(e.getKey()))) seeds.add(e.getKey());
+        for (String k : raw.keySet()) if (!old.raw.containsKey(k)) seeds.add(k);
         Graph go = new Graph(old.recipes), gn = new Graph(recipes);
         Set<String> region = new HashSet<>(seeds);
         ArrayDeque<String> q = new ArrayDeque<>(seeds);

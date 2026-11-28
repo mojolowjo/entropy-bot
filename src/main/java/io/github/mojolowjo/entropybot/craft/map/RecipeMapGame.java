@@ -36,7 +36,14 @@ public final class RecipeMapGame {
     /** Client thread, each AA tick in a world: offers a new snapshot when the recipes or the ready loot book changed. dir: the mod's folder (null: not saved). */
     public void tick(Minecraft mc, LootBook lootBook, Path dir) {
         var lv = mc.level;
-        if (lv == null || lootBook == null || !lootBook.ready()) return;    // wait for the book: without it raw_iron is a loop
+        if (lv == null) {          // left the world: let its level and recipe manager go
+            level = null;
+            manager = null;
+            book = null;
+            size = -1;
+            return;
+        }
+        if (lootBook == null || !lootBook.ready()) return;    // wait for the book: without it raw_iron is a loop
         var rm = lv.getRecipeManager();
         int n = rm.getRecipes().size();
         if (lv == level && rm == manager && n == size && lootBook == book) return;
