@@ -255,7 +255,8 @@ public final class DriveLive {
         long ms = (System.nanoTime() - t0) / 1_000_000;
         var path = r.getPath().orElse(null);
         if (path == null || path.steps().isEmpty()) {
-            String line = name + ": no route (" + r.getType().name().toLowerCase(java.util.Locale.ROOT) + (r.failure() == null ? "" : ", " + r.failure()) + ", " + ms + " ms) [failed]";
+            String line = name + ": no route (" + r.getType().name().toLowerCase(java.util.Locale.ROOT) + (r.failure() == null ? "" : ", " + r.failure())
+                    + (route.context.advisorFailure() == null ? "" : ", the guard's prices failed: " + route.context.advisorFailure()) + ", " + ms + " ms) [failed]";
             tripEnded(false, Trip.Stage.NO_ROUTE, line.substring(name.length() + 2).replace(" [failed]", ""));
             stopRoute("no route");
             say(line);

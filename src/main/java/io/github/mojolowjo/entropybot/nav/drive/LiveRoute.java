@@ -105,7 +105,8 @@ final class LiveRoute {
                 fatigue == null ? -1 : fatigue.getAmplifier(), 0, 1f, p.getFoodData().getFoodLevel(), false, throwaway,
                 p.level().dimension() == Level.NETHER);
         int k = (parkour ? 1 : 0) | (walk ? 2 : 0) | (Tuning.i("steer.on") != 0 ? 4 : 0);   // structural: the CONFIGS index bits
-        return new LiveRoute(view, new SearchContext(CONFIGS[k], RULESETS[k], view, body, null));
+        // front door F2: the guard's prices (keep-out and danger boxes, protected blocks, lava) in our search, as in Baritone's
+        return new LiveRoute(view, new SearchContext(CONFIGS[k], RULESETS[k], view, body, new io.github.mojolowjo.entropybot.baritone.CostAdvisorHook.Ours()));
     }
 
     /** Plans from the feet to the goal. */

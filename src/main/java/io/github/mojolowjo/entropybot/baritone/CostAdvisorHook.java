@@ -163,6 +163,43 @@ public final class CostAdvisorHook {
         @Override public String toString() { return "EntropyBot cost advisor (direct)"; }
     }
 
+    /**
+     * Front door F2: the same policy prices for our own route search ({@code nav/rules/CostAdvisor}), so our routes go
+     * round keep-out and danger boxes and price protected blocks as Baritone's do. One per search part: the token is taken
+     * when it is built, as the fork takes one per calculation. A throw is left to {@code SearchContext}, which prices the
+     * cell COST_INF and keeps the first failure for the trip's "no route" reason.
+     */
+    public static final class Ours implements io.github.mojolowjo.entropybot.nav.rules.CostAdvisor {
+        private final Token token = begin();
+
+        private static PolicyRuntime.StateAt at(io.github.mojolowjo.entropybot.nav.world.BlockView v) {
+            return new PolicyRuntime.StateAt() {
+                @Override public BlockState at(int x, int y, int z) { return v.get0(x, y, z); }
+                @Override public boolean loaded(int x, int z) { return v.isLoaded(x, z); }
+            };
+        }
+
+        @Override public double breakMultiplier(int x, int y, int z, BlockState state, io.github.mojolowjo.entropybot.nav.world.BlockView view) {
+            return CostAdvisorHook.breakMultiplier(token, x, y, z, state, at(view));
+        }
+
+        @Override public double placeCost(int x, int y, int z, BlockState state, io.github.mojolowjo.entropybot.nav.world.BlockView view, double defaultCost) {
+            return CostAdvisorHook.placeCost(token, x, y, z, state, at(view), defaultCost);
+        }
+
+        @Override public double moveMultiplier(int x, int y, int z) { return CostAdvisorHook.moveMultiplier(token, x, y, z); }
+
+        @Override public double moveExtra(int x, int y, int z, io.github.mojolowjo.entropybot.nav.world.BlockView view) {
+            return CostAdvisorHook.moveExtra(token, x, y, z, at(view));
+        }
+
+        @Override public boolean pricesMoves() { return token != null && (token.boxes() || token.lavaPenalty() > 0); }
+
+        @Override public long rulesEpoch() { return rulesEpochNow(); }
+
+        @Override public String toString() { return "EntropyBot cost advisor (our search)"; }
+    }
+
     private static Object dispatch(Method m, Object[] a) {
         try {
             switch (m.getName()) {
