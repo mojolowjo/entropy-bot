@@ -154,6 +154,11 @@ public final class DriveLive {
         stopTrip(why);
     }
 
+    /** F3 review 5: the number of the last trip started (each try counts), so a walk job knows its own trip from a newer one. */
+    private long tripNo;
+
+    public long tripNo() { return tripNo; }
+
     /** The last trip (running, arrived or failed), or null before the first. */
     public Trip trip() { return trip; }
 
@@ -225,6 +230,7 @@ public final class DriveLive {
         String name = (label != null ? label + ": " : "") + "route to " + goal.x + " " + goal.y + " " + goal.z + (near > 0 ? " near " + near : "");
         if (p == null || mc.level == null) {
             stopRoute("replaced by " + name);                                    // F1 review 2: the old trip ends first
+            tripNo++;
             trip = Trip.running(name, null, new int[]{goal.x, goal.y, goal.z}, near);
             tripEnded(false, Trip.Stage.WORLD_GONE, "no world");
             return "nav: not started, no world";
@@ -241,6 +247,7 @@ public final class DriveLive {
                 say(old);
                 letGo(mc);
             }
+            tripNo++;
             trip = Trip.running(name, here(p), new int[]{goal.x, goal.y, goal.z}, near);
             tripEnded(false, Trip.Stage.STOPPED, "Baritone is driving");
             return "nav " + name + ": not started, Baritone is driving (aa nav waits until it is idle)";
@@ -254,7 +261,8 @@ public final class DriveLive {
         this.goal = near > 0 ? new io.github.mojolowjo.entropybot.nav.search.goals.GoalNear(new BlockPos(goal.x, goal.y, goal.z), near)
                 : new io.github.mojolowjo.entropybot.nav.search.goals.GoalBlock(goal.x, goal.y, goal.z);
         level = mc.level;
-        trip = Trip.running(name, here(p), new int[]{goal.x, goal.y, goal.z}, near);
+        tripNo++;
+            trip = Trip.running(name, here(p), new int[]{goal.x, goal.y, goal.z}, near);
         tripStart = mc.level.getGameTime();
         parts = 0;
         this.parkour = parkour;

@@ -70,6 +70,8 @@ public final class Jobs {
         /** Front door F3: this walk is driven by our nav (DriveLive's trip), not Baritone; near: within this many blocks (0 = the cell). */
         boolean ours;
         int near;
+        /** F3 review 5: the number of our nav's trip this walk started (DriveLive.tripNo). */
+        long tripNo = -1;
         // B7b part 2: a job made of steps, the goal object of its walk (unsticking plans it again), and whether the
         // open menu is closed when it ends ("always", or "fail" = unless it ended ok)
         Seq seq;
@@ -193,6 +195,7 @@ public final class Jobs {
         j.seq = s;
         j.closeOnEnd = closeOnEnd;
         s.stepStart = core.tick();
+        endOurs(job, "replaced by a new job");
         job = j;
         return "started: " + s.label;
     }
@@ -253,11 +256,7 @@ public final class Jobs {
         }
         Minecraft mc = Minecraft.getInstance();
         io.github.mojolowjo.entropybot.aa.moves.JobHands.get().stop("the job ended");
-        if (j.ours) {                                     // front door F3: our nav's trip ends with its walk job
-            j.ours = false;
-            var nt = io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.trip();
-            if (nt != null && nt.running()) io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.stopTrip("the walk job ended: " + msg);
-        }
+        endOurs(j, "the walk job ended: " + msg);         // front door F3: our nav's trip ends with its walk job
         VeinMine.cancelActive("the job ended");
         if (j.seq != null) { try { String m = Clearing.ended(j.seq, msg); if (m != null && !m.equals(msg)) { msg = m; j.status = m; } } catch (RuntimeException e) { LOG.warn("[entropybot] clear end hook: {}", e.toString()); } }           // B7d D1: a clear's leases end with the job, however it ends (a table left is named); never keeps the request open
         if (j.seq != null) {
@@ -341,6 +340,7 @@ public final class Jobs {
         j.status = label;
         j.restoreRun = run;
         j.restoreDone = true;
+        endOurs(job, "replaced by a new job");
         job = j;
         return "started: " + label;
     }
@@ -434,9 +434,11 @@ public final class Jobs {
             cancel(b);
             j.status = label + " (teleporting home first)";
             sendHome(p, j);
-            job = j;
+            endOurs(job, "replaced by a new job");
+        job = j;
             return "ok: " + j.status;
         }
+        endOurs(job, "replaced by a new job");
         job = j;
         launchTravel(p, j, b);
         return "ok: " + label;
@@ -457,6 +459,7 @@ public final class Jobs {
         j.startTick = core.tick();
         j.label = label;
         j.status = label;
+        endOurs(job, "replaced by a new job");
         job = j;
         walkGoal(b, j, new baritone.api.pathing.goals.GoalRunAway(dist, new BlockPos(from[0], from[1], from[2])));
         watch(j);
@@ -479,6 +482,8 @@ public final class Jobs {
         if (fixed && Tuning.i("nav.front") != 0) {
             cancel(b);                                                        // our nav does not start while Baritone drives
             String no = nav.startTrip(d[0], d[1], d[2], j.near, j.label);
+            j.tripNo = nav.tripNo();
+            watch(j);                                                         // F3 review 1: travelStuck reads evSeq
             if (no == null) {
                 j.ours = true;
                 nav.door.ours();
@@ -499,6 +504,15 @@ public final class Jobs {
             LOG.info("[entropybot] walk {}: Baritone ({})", j.goal, !fixed ? (j.reflex ? "a reflex walk" : "not a fixed cell") : "nav.front 0");
         }
         baritoneTravel(p, j, b, d, fixed);
+    }
+
+    /** F3: stops the job's own trip on our nav (F3 review 5: only its own, by number) when the job ends or is replaced. */
+    static void endOurs(Job j, String why) {
+        if (j == null || !j.ours) return;
+        j.ours = false;
+        var nav = io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE;
+        var nt = nav.trip();
+        if (nav.tripNo() == j.tripNo && nt != null && nt.running()) nav.stopTrip(why);
     }
 
     /** The walk on Baritone: ONE goal (GoalNear for a near walk, GoalXZ first beyond walk.farXZ), or the command itself. */
@@ -525,6 +539,11 @@ public final class Jobs {
      */
     private void oursStep(LocalPlayer p, Job j, IBaritone b) {
         var nav = io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE;
+        if (nav.tripNo() != j.tripNo) {                   // F3 review 5: another trip (the owner's aa nav go) replaced ours
+            j.ours = false;
+            finish("error: " + j.label + ": our nav's trip was replaced by another (" + (nav.trip() == null ? "?" : nav.trip().name()) + ")");
+            return;
+        }
         var t = nav.trip();
         if (t != null && t.running()) {
             if (!travelStuck(p, j)) return;
@@ -545,7 +564,9 @@ public final class Jobs {
         }
         String stage = t == null ? "error" : io.github.mojolowjo.entropybot.nav.drive.Trip.text(t.stage());
         String why = t == null ? "no trip" : t.why();
-        if (t != null && t.stage() == io.github.mojolowjo.entropybot.nav.drive.Trip.Stage.STOPPED) {
+        // F3 review 4: the owner's aa nav stop ends the walk; any other stop (a let-go: a pause, Baritone took the keys) is
+        // handed to Baritone like a failure when nav.fallback is on
+        if (t != null && t.stage() == io.github.mojolowjo.entropybot.nav.drive.Trip.Stage.STOPPED && why != null && why.startsWith("aa nav stop")) {
             finish("error: " + j.label + ": our nav was stopped (" + why + ")");
             return;
         }
@@ -555,6 +576,9 @@ public final class Jobs {
             j.startTick = core.tick();
             j.lastStepTick = -1;
             baritoneTravel(p, j, b, d, true);
+            // F3 review 3: a near walk walks the goal the chain priced (LivePathPrice.walkGoal, as StepHands does for a walk
+            // Baritone takes from the start), never a plain GoalNear search of its own
+            if (j.near > 0 && j.finalGoal == null) j.goalObj = LivePathPrice.walkGoal(b, new BlockPos(d[0], d[1], d[2]));
             return;
         }
         finish(noPathResult(p, j) + " (walk: our nav " + stage + ": " + why + ")");
@@ -588,6 +612,7 @@ public final class Jobs {
         j.status = "teleporting home";
         j.label = j.status;
         sendHome(p, j);
+        endOurs(job, "replaced by a new job");
         job = j;
         return "ok: teleporting home";
     }
@@ -610,6 +635,7 @@ public final class Jobs {
         j.bed = x + " " + y + " " + z;
         j.startTick = core.tick();
         j.status = "walking to the " + String.join(".", java.util.Arrays.copyOfRange(parts, 2, parts.length)) + " at " + j.bed;
+        endOurs(job, "replaced by a new job");
         job = j;
         return "started: " + j.status;
     }
@@ -622,6 +648,7 @@ public final class Jobs {
         j.type = "wait";
         j.until = core.tick() + s * 20L;  // game fact: 20 game ticks per second
         j.status = "waiting " + s + "s";
+        endOurs(job, "replaced by a new job");
         job = j;
         return "started: waiting " + s + "s";
     }
