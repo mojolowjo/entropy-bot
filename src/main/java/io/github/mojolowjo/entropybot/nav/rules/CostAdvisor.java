@@ -8,7 +8,7 @@ import net.minecraft.world.level.block.state.BlockState;
  * was a static field plus a per-search token from {@code begin()}; here the caller hands one advisor to each
  * {@link SearchContext}, so the object itself is the per-search state and there is no token. Every answer may be NaN,
  * meaning "no say" (Baritone's own price stands). The mod's {@code CostAdvisorHook} (guard/BreakPolicy prices) is
- * the real one; it is wired in step 8.
+ * the real one; {@code CostAdvisorHook.Ours} hands it to our search (front door F2).
  *
  * <p>Pure (JUnit: SearchContextTest). Loader notes: BlockState only (common side, Mojang names).
  */

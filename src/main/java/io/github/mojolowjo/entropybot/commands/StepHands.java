@@ -181,7 +181,8 @@ public final class StepHands implements Steps.Hands {
      * walking. Not: a hunt (its strike and pick-up have their own cadence), placements, strips, mines at a cell, item jobs.
      */
     private boolean drivesCar(Step s) {
-        boolean travel = walkJob != null && c.jobs.running() && c.jobs.job == walkJob;
+        // F3 review 2: a walk on our nav does not drive Baritone (its idle is no reason to fail); after a fallback it does
+        boolean travel = walkJob != null && c.jobs.running() && c.jobs.job == walkJob && !walkJob.ours;
         return switch (s) {
             case Step.Walk w -> travel;
             case Step.ToStation t -> travel;
@@ -1884,11 +1885,15 @@ public final class StepHands implements Steps.Hands {
         // job-side (run JAY 07:27: the band way's side-step "goto -165 19 -41 ... inside stone and there's no free spot within
         // 3 blocks"): every Step.Walk is a mod step, so none runs walkTo's free-spot test (a chooser, RULES); the owner's typed
         // goto keeps it
-        String r = follow(w.text(), () -> c.stepJob(w.text(), () -> c.walkNearTo(p, w.x(), w.y(), w.z())));
+        String r = follow(w.text(), () -> c.stepJob(w.text(), () -> c.walkNearTo(p, w.x(), w.y(), w.z(), w.near())));
         if (r != null) return r;
+        // front door F3: a walk on our nav already has its goal (GoalNear for a near walk); Baritone's goals below are for
+        // a walk Baritone took (nav.front 0, or our nav refused it at the start)
         if (c.jobs.running() && "travel".equals(c.jobs.job.type)) {
-            walkJob = c.jobs.job;
-            if (w.near() > 0 && walkJob.finalGoal != null) {
+            walkJob = c.jobs.job;                         // F3 review 2: every walk's job, so walkStatus reads its shortEnd
+            if (walkJob.ours) {
+                // our nav drives it with its own goal
+            } else if (w.near() > 0 && walkJob.finalGoal != null) {
                 walkJob.finalGoal = new GoalNear(new BlockPos(w.x(), w.y(), w.z()), w.near());   // the far walk's last leg
             } else if (walkJob.finalGoal == null) {
                 // 0.39.z47 (item 4): the chain's walk starts Baritone on the path its price kept (LivePathPrice.walk: the

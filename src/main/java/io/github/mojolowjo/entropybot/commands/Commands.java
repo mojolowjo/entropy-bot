@@ -1259,10 +1259,15 @@ public final class Commands implements Chains.Env {
      * the air, the mod's free spot by a target inside a block) do not apply - the car picks the stand (RULES: no choosers).
      */
     String walkNearTo(LocalPlayer player, int gx, int gy, int gz) {
+        return walkNearTo(player, gx, gy, gz, 0);
+    }
+
+    /** Front door F3: the same, ending within {@code near} blocks (our nav's GoalNear; Baritone's goal is set by the step). */
+    String walkNearTo(LocalPlayer player, int gx, int gy, int gz, int near) {
         String at = gx + " " + gy + " " + gz;
         String shaftNo = shaftRefusal(player, at);
         if (shaftNo != null) return shaftNo;
-        return jobs.startTravel("goto " + at, "going to " + at, null, null, false);
+        return jobs.startTravel("goto " + at, "going to " + at, null, null, false, near);
     }
 
     /** The walk to a player (in view, else the companion mod's fresh position), the travel job. */
