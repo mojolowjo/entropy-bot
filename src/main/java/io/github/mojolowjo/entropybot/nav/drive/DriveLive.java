@@ -163,12 +163,15 @@ public final class DriveLive {
     public Trip trip() { return trip; }
 
     /**
-     * Front door: a walk to x y z (within {@code near}, 0 = the cell) with our planner and pilot, walk only (no break,
+     * Front door: a walk to x y z (within {@code near}, 0 = the cell) with our planner and pilot, gap jumps with Tuning
+     * nav.parkour, walk only (no break,
      * no place: m0j 2026-11-28, "if the movement is pretty solid then we can add in breaking and placing"). Null when
      * it started (read {@link #trip()}), else why not (the trip is then FAILED with that reason).
      */
     public String startTrip(int x, int y, int z, int near, String name) {
-        String r = go(new BetterBlockPos(x, y, z), near, false, true, name);
+        // gap jumps (m0j 2026-11-28: the gap lanes fell back to Baritone, which bridged them): our parkour, no mid-jump placing
+        boolean parkour = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.parkour") != 0;
+        String r = go(new BetterBlockPos(x, y, z), near, parkour, true, name);
         return trip != null && trip.running() ? null : r;
     }
 
