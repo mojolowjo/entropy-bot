@@ -998,7 +998,7 @@ public final class Commands implements Chains.Env {
         }
         if (verb.equals("help") || verb.equals("?") || verb.isEmpty()) return Reply.now(HelpCommand.answer(rest, isOwner, owner()));
         if (verb.equals("check")) return Reply.now(selfCheck.command(player) + "\n" + io.github.mojolowjo.entropybot.view.ViewLive.SHAPER.counters() + "; " + io.github.mojolowjo.entropybot.view.ViewLive.NEWS.counters()
-                + (aaRuntime == null ? "" : "\n" + aaRuntime.statusLine() + "; " + aaRuntime.counts()));      // 0.36.0: AA's self-check line
+                + (aaRuntime == null ? "" : "\n" + aaRuntime.statusLine() + "; " + aaRuntime.counts()) + "\n" + Reflexes.line());      // 0.36.0: AA's self-check line
         if (verb.equals("aa")) return Reply.now(isOwner ? AaCommands.handle(this, rest) : "sorry, only " + owner() + " can use aa");     // 0.36.0
         // 0.32.0 (operator view): the last failure in full, the text map, the reply setting
         // review: "why" and "why cut" are the operator view's; "why brain" / "why threats" stay the brain's
@@ -1740,7 +1740,8 @@ public final class Commands implements Chains.Env {
         String target = r.has("target") ? r.get("target").getAsString() : null;
         io.github.mojolowjo.entropybot.view.ViewLive.NEWS.push(io.github.mojolowjo.entropybot.view.News.death(), "I died at " + d.get("x").getAsInt() + " " + d.get("y").getAsInt() + " " + d.get("z").getAsInt());
         whisper(owner(), "I died at " + d.get("x").getAsInt() + " " + d.get("y").getAsInt() + " " + d.get("z").getAsInt() + deathCause(target)
-                + ". Respawning - say \"death\" and I will go back for my stuff.");
+                + (Reflexes.on() ? ". Respawning - say \"death\" and I will go back for my stuff."
+                   : ". The reflexes are off (reflexes.on 0), so nothing respawns me: I stay on the death screen."));
     }
 
     /** 0.32.1 (P1: the Haiku death named the spider, a creeper killed it): the last hit's source names the killer. */

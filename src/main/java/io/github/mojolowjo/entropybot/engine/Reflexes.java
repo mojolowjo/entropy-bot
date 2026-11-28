@@ -276,6 +276,7 @@ public final class Reflexes {
     public JsonObject status() {
         JsonObject o = new JsonObject();
         o.addProperty("reflex", reflex.name().toLowerCase());
+        o.addProperty("reflexes", on() ? "on" : "off (reflexes.on 0)");
         o.addProperty("status", statusText());
         o.addProperty("on", defence);
         if (target != null) {
@@ -315,6 +316,71 @@ public final class Reflexes {
         }
     }
 
+    /** m0j 2026-11-28 (to-do/no-reflexes.md): every reflex is behind {@code reflexes.on}, default 0 (off). */
+    /** aa status / check: "reflexes: on" or "reflexes: off (...)" (job-noreflex). */
+    public static String line() { return on() ? "reflexes: on" : "reflexes: off (reflexes.on 0; aa tune reflexes.on 1 turns them back on)"; }
+
+    public static boolean on() { return Tuning.i("reflexes.on") != 0; }
+
+    private boolean offSaid, deathSaid, wasOff;
+
+    /**
+     * The reflexes off: only the facts (the damage log, who hit the bot, the threat search) and AA's own danger moves
+     * run, plus what someone asked for (a forced attack, an asked-for meal). No swim-up, lava or fire, creeper, hit back,
+     * eating on its own, respawn or leaving a denied dimension.
+     */
+    private void offStep(Minecraft mc, LocalPlayer p) {
+        if (!offSaid) {
+            offSaid = true;
+            LOG.info("[entropybot] reflexes OFF (reflexes.on 0): no swim-up, lava, creeper, hit back, eating on its own, respawn or dimension escape; facts, AA's danger moves and asked-for attack/eat still run");
+        }
+        if (!wasOff) {                          // review 1: once, on the way off, let go of every reflex's state (the air
+            wasOff = true;                      // reflex keeps its own: airHeld, airWay, the shore watch)
+            releaseSwim(mc);
+            airCell = null;
+            airSpent = false;
+            airWay = null;
+            endAirWay("the reflexes are off (reflexes.on 0)");
+            shore.reset();
+            endWay(null, "the reflexes are off (reflexes.on 0)");
+            if (reflex != Reflex.NONE || fire.active() || cspr.active()) settle("the reflexes are off (reflexes.on 0)");
+            creeperEnded();
+        }
+        io.github.mojolowjo.entropybot.threat.HitWatch.INSTANCE.observe(p);
+        if (p.isDeadOrDying()) {
+            if (!deathSaid) {
+                deathSaid = true;
+                LOG.info("[entropybot] reflexes: the bot died and the respawn reflex is off (reflexes.on 0): it stays on the death screen");
+            }
+            return;
+        }
+        deathSaid = false;
+        float hp = p.getHealth();
+        if (hp < lastHealth - 0.5f) hurtTick = now;
+        if (Hostility.INSTANCE.observe(p, now)) hurtTick = now;
+        lastHealth = hp;
+        io.github.mojolowjo.entropybot.threat.ThreatRuntime.INSTANCE.tick(mc, p, now, now - hurtTick < ReflexRules.hurtTicks());
+        if (moves.active()) { moves.tick(mc, p, now); return; }                  // AA's danger moves are AA's, not reflexes
+        // review 3: what someone asked for still runs, as hands, not reflexes: a forced attack (the owner's attack verb,
+        // AA's attack step) and an asked-for meal (the eat verb, AA's Eat step). Nothing starts on its own.
+        Threat ft = forcedThreat(p, mc);
+        if (ft != null) {
+            if (reflex == Reflex.EATING) stopEating(mc, "interrupted by a " + ft.id);
+            target = ft.id;
+            targetDist = ft.d;
+            urgent = now - hurtTick < ReflexRules.hurtTicks() || ft.d < ReflexRules.urgent();
+            fight(mc, p, ft);
+            return;
+        }
+        if (reflex == Reflex.FIGHTING || reflex == Reflex.FLEEING) settle("the asked-for fight ended");
+        if (reflex == Reflex.EATING) {
+            eatStep(mc, p);
+            return;
+        }
+        if (eatRequested && now >= eatCooldownUntil && mc.screen == null && p.containerMenu == p.inventoryMenu && p.getFoodData().needsFood())
+            startEating(mc, p);
+    }
+
     private void step() {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
@@ -326,6 +392,11 @@ public final class Reflexes {
             creeperEnded();
             return;
         }
+        if (!on()) {                                                            // m0j 2026-11-28: the reflexes are off; the brain decides
+            offStep(mc, p);
+            return;
+        }
+        wasOff = false;
         followReflexWay();
         io.github.mojolowjo.entropybot.threat.HitWatch.INSTANCE.observe(p);     // 0.24.4 damage log
         if (p.isDeadOrDying()) {
