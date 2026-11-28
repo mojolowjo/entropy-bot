@@ -1038,6 +1038,7 @@ ghost.check	1.0
 ghost.deadlineTicks	40.0
 ghost.msPerTick	2.0
 ghost.ticksPerTick	200.0
+reflexes.on	0.0
 steer.airLow	100.0
 steer.every	2.0
 steer.giveUpTicks	60.0

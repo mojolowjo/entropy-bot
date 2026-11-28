@@ -276,6 +276,7 @@ public final class Reflexes {
     public JsonObject status() {
         JsonObject o = new JsonObject();
         o.addProperty("reflex", reflex.name().toLowerCase());
+        o.addProperty("reflexes", on() ? "on" : "off (reflexes.on 0)");
         o.addProperty("status", statusText());
         o.addProperty("on", defence);
         if (target != null) {
@@ -315,6 +316,44 @@ public final class Reflexes {
         }
     }
 
+    /** m0j 2026-11-28 (to-do/no-reflexes.md): every reflex is behind {@code reflexes.on}, default 0 (off). */
+    /** aa status / check: "reflexes: on" or "reflexes: off (...)" (job-noreflex). */
+    public static String line() { return on() ? "reflexes: on" : "reflexes: off (reflexes.on 0; aa tune reflexes.on 1 turns them back on)"; }
+
+    public static boolean on() { return Tuning.i("reflexes.on") != 0; }
+
+    private boolean offSaid, deathSaid;
+
+    /**
+     * The reflexes off: only the facts (the damage log, who hit the bot, the threat search) and AA's own danger moves
+     * run. No swim-up, lava or fire, creeper, hit back, eating, respawn or leaving a denied dimension.
+     */
+    private void offStep(Minecraft mc, LocalPlayer p) {
+        if (!offSaid) {
+            offSaid = true;
+            LOG.info("[entropybot] reflexes OFF (reflexes.on 0): no swim-up, lava, creeper, hit back, eat, respawn or dimension escape; facts and AA's danger moves still run");
+        }
+        if (reflex != Reflex.NONE || fire.active() || cspr.active()) {
+            releaseSwim(mc);
+            settle("the reflexes are off (reflexes.on 0)");
+        }
+        io.github.mojolowjo.entropybot.threat.HitWatch.INSTANCE.observe(p);
+        if (p.isDeadOrDying()) {
+            if (!deathSaid) {
+                deathSaid = true;
+                LOG.info("[entropybot] reflexes: the bot died and the respawn reflex is off (reflexes.on 0): it stays on the death screen");
+            }
+            return;
+        }
+        deathSaid = false;
+        float hp = p.getHealth();
+        if (hp < lastHealth - 0.5f) hurtTick = now;
+        if (Hostility.INSTANCE.observe(p, now)) hurtTick = now;
+        lastHealth = hp;
+        io.github.mojolowjo.entropybot.threat.ThreatRuntime.INSTANCE.tick(mc, p, now, now - hurtTick < ReflexRules.hurtTicks());
+        if (moves.active()) moves.tick(mc, p, now);                              // AA's danger moves are AA's, not reflexes
+    }
+
     private void step() {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
@@ -324,6 +363,10 @@ public final class Reflexes {
             moves.stop("left the world");
             endWay(null, "left the world");
             creeperEnded();
+            return;
+        }
+        if (!on()) {                                                            // m0j 2026-11-28: the reflexes are off; the brain decides
+            offStep(mc, p);
             return;
         }
         followReflexWay();

@@ -262,7 +262,8 @@ public final class Core {
             boolean ownerDrives = io.github.mojolowjo.entropybot.screen.DriveRuntime.INSTANCE.on();     // 0.39.z24: I drive pauses reflexes and window care
             boolean navDrives = io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.driving();   // steering plan (m0j 2026-11-27): reflexes off while aa nav go drives
             if (navDrives != navDroveLast) {
-                LOG.info("[entropybot] reflexes {} (aa nav go {})", navDrives ? "OFF" : "back on", navDrives ? "drives" : "ended");
+                if (io.github.mojolowjo.entropybot.engine.Reflexes.on())       // job-noreflex: with reflexes.on 0 they stay off, so no "back on"
+                    LOG.info("[entropybot] reflexes {} (aa nav go {})", navDrives ? "OFF" : "back on", navDrives ? "drives" : "ended");
                 navDroveLast = navDrives;
             }
             if (!ownerDrives && !navDrives) try (var ds = io.github.mojolowjo.entropybot.aa.door.Door.scope(io.github.mojolowjo.entropybot.aa.door.Driver.REFLEX)) { reflexes.tick(tick); }     // AA_CLEANUP 2
