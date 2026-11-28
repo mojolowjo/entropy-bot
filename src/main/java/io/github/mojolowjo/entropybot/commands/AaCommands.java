@@ -170,7 +170,10 @@ final class AaCommands {
         v("horizon", (c, aa, vb, a) -> aa.horizon(a), f(T, "horizon [seconds]", "how far ahead the sequencer plans (saved)"));
         // ---- driving tests (nav step 8: our own keys, look and hands, Baritone idle; each result is a "nav" line in latest.log)
         String D = "driving tests";
-        v("nav", (c, aa, vb, a) -> io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.command(a),
+        v("nav", (c, aa, vb, a) -> {
+            String t = navTravel(c, a);
+            return t != null ? t : io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.command(a);
+        },
                 f(D, "nav look|walk|break|place|go|stop|status", "our own driver (Baritone idle): look <yaw> <pitch>, walk <n>, break|place|go <x y z>"));
         // ---- help
         v("help", (c, aa, vb, a) -> help(), f("help", "help", "this list"));
@@ -234,6 +237,25 @@ final class AaCommands {
      * aa help (and the bare aa), 0.39.z27: every live form with its meaning, one line each, under the headings of
      * {@link #GROUPS}; the area forms come from VerbTable's area row (one place each).
      */
+    /**
+     * Front door F3 test verb: "nav travel x y z [near n]" is the walk an AA walk step makes (the travel job through
+     * Commands.walkNearTo: our nav when nav.front is 1, Baritone's fallback, the job's end line), for the cloud lanes; null
+     * when the words are not a travel.
+     */
+    static String navTravel(Commands c, String a) {
+        String[] w = a == null ? new String[0] : a.trim().split("\\s+");
+        if (w.length == 0 || !w[0].equals("travel")) return null;
+        try {
+            int near = w.length >= 6 && w[4].equals("near") ? Integer.parseInt(w[5]) : 0;
+            var p = net.minecraft.client.Minecraft.getInstance().player;
+            if (p == null) return "nav travel: not in a world";
+            c.jobs.replaceWalk();
+            return "nav travel: " + c.walkNearTo(p, Integer.parseInt(w[1]), Integer.parseInt(w[2]), Integer.parseInt(w[3]), near);
+        } catch (ArrayIndexOutOfBoundsException | NumberFormatException e) {
+            return "nav travel: " + e.getMessage() + " - usage: aa nav travel <x y z> [near <n>]";
+        }
+    }
+
     static String help() {
         List<String> out = new ArrayList<>();
         out.add("aa help: every aa form (docs/COMMANDS.md has the long text)");
