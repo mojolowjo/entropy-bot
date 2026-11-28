@@ -127,6 +127,14 @@ public final class McRecipes implements RecipeSource {
         return BuiltInRegistries.ITEM.getKey(st.getItem()).toString();
     }
 
+    /** Every recipe the index holds, by id (recipe map, brain plan 5b: the snapshot it builds from). Client thread. */
+    public List<RecipeData> allRecipes() {
+        ensure();
+        List<RecipeData> l = new ArrayList<>(byId.values());
+        l.sort(Comparator.comparing(RecipeData::id));
+        return l;
+    }
+
     @Override
     public List<RecipeData> recipesFor(String item) {
         ensure();
