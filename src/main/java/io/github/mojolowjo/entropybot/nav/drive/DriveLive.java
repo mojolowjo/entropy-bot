@@ -73,15 +73,9 @@ public final class DriveLive {
                 case "status":
                     return "nav: " + (pilot.driving() ? pilot.name() + " driving, " + pilot.where() : driver.task() == null ? "idle" : Driver.name(driver.task()) + " running")
                             + ", keys " + keys + "; last: " + last + "; " + check.status() + "; " + pilot.steerStatus()
-                            + (steer == null ? "" : ", " + steer.status()) + "; " + failures.status() + " (failures: <world>/nav/nav-failures.jsonl)";
+                            + (steer == null ? "" : ", " + steer.status()) + "; " + failures.status() + " (failures: <world>/nav/nav-failures.jsonl); " + door.status();
                 case "stop": {
-                    String line = driver.stop("aa nav stop");
-                    String route = stopRoute("aa nav stop");
-                    line = line != null ? line : route;
-                    letGo(Minecraft.getInstance());
-                    if (line != null) {
-                        say(line);
-                    }
+                    String line = stopTrip("aa nav stop");
                     return line == null ? "nav: nothing running" : "nav " + line;
                 }
                 case "look":
@@ -103,7 +97,7 @@ public final class DriveLive {
         }
     }
 
-    static final String USAGE = "usage: aa nav look <yaw> <pitch> | walk <blocks> | break <x y z> | place <x y z> | go <x y z> [parkour] [walk] | stop | status";
+    static final String USAGE = "usage: aa nav look <yaw> <pitch> | walk <blocks> | break <x y z> | place <x y z> | go <x y z> [parkour] [walk] | travel <x y z> [near <n>] | stop | status";
 
     /** Step 9a: parts of one trip planned at most this many times (a part ends where the search's budget ran out). */
     static final int MAX_PARTS = 20;                                         // structural: a test verb's guard against a loop
@@ -134,6 +128,31 @@ public final class DriveLive {
     private Trip trip;
     private long tripStart;
     private final NavFailures failures = new NavFailures();
+
+    /** Front door F3: the walks line (our nav, Baritone, fallbacks by reason), counted by the travel job. */
+    public final FrontDoor door = new FrontDoor();
+
+    /** Stops whatever drives (the trip ends STOPPED with {@code why}, not a failure) and lets the keys go; the line said, or null. */
+    public String stopTrip(String why) {
+        String line = driver.stop(why);
+        String route = stopRoute(why);
+        line = line != null ? line : route;
+        letGo(Minecraft.getInstance());
+        if (line != null) {
+            say(line);
+        }
+        return line;
+    }
+
+    /**
+     * Front door F3: the caller gives up on a running trip ({@code why}: the travel job's no-progress check): the trip
+     * ends FAILED at GAVE_UP (a nav failure, logged to the file), then the route stops.
+     */
+    public void giveUp(String why) {
+        if (trip == null || !trip.running()) return;
+        tripEnded(false, Trip.Stage.GAVE_UP, why);
+        stopTrip(why);
+    }
 
     /** The last trip (running, arrived or failed), or null before the first. */
     public Trip trip() { return trip; }

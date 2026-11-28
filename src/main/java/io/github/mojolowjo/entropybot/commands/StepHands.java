@@ -1884,9 +1884,11 @@ public final class StepHands implements Steps.Hands {
         // job-side (run JAY 07:27: the band way's side-step "goto -165 19 -41 ... inside stone and there's no free spot within
         // 3 blocks"): every Step.Walk is a mod step, so none runs walkTo's free-spot test (a chooser, RULES); the owner's typed
         // goto keeps it
-        String r = follow(w.text(), () -> c.stepJob(w.text(), () -> c.walkNearTo(p, w.x(), w.y(), w.z())));
+        String r = follow(w.text(), () -> c.stepJob(w.text(), () -> c.walkNearTo(p, w.x(), w.y(), w.z(), w.near())));
         if (r != null) return r;
-        if (c.jobs.running() && "travel".equals(c.jobs.job.type)) {
+        // front door F3: a walk on our nav already has its goal (GoalNear for a near walk); Baritone's goals below are for
+        // a walk Baritone took (nav.front 0, or our nav refused it at the start)
+        if (c.jobs.running() && "travel".equals(c.jobs.job.type) && !c.jobs.job.ours) {
             walkJob = c.jobs.job;
             if (w.near() > 0 && walkJob.finalGoal != null) {
                 walkJob.finalGoal = new GoalNear(new BlockPos(w.x(), w.y(), w.z()), w.near());   // the far walk's last leg
