@@ -166,11 +166,29 @@ public final class CostAdvisorHook {
     /**
      * Front door F2: the same policy prices for our own route search ({@code nav/rules/CostAdvisor}), so our routes go
      * round keep-out and danger boxes and price protected blocks as Baritone's do. One per search part: the token is taken
-     * when it is built, as the fork takes one per calculation. A throw is left to {@code SearchContext}, which prices the
-     * cell COST_INF and keeps the first failure for the trip's "no route" reason.
+     * when it is built, as the fork takes one per calculation. F2 review: the token pins Intent.TRAVEL (our trip is a
+     * travel, whatever the job's intent on this thread) and takes no strip-search set (a nav part must not consume the
+     * strip probe's summary); a token that cannot be built is counted and leaves a null token (every answer NaN, as
+     * Direct). A throw while pricing is handed to {@code SearchContext} as a RuntimeException (an Error wrapped), which
+     * prices the cell COST_INF and keeps the first failure for the trip's "no route" reason.
      */
     public static final class Ours implements io.github.mojolowjo.entropybot.nav.rules.CostAdvisor {
-        private final Token token = begin();
+        private final Token token = travelToken();
+
+        private static Token travelToken() {
+            try {
+                Token t = begin(false);
+                return new Token(t.snapshot(), Intent.TRAVEL, t.dim(), t.me(), t.areas(), t.at(), t.lavaReach(), t.lavaPenalty(), null, t.noBreakBy());
+            } catch (Throwable e) {
+                PolicyRuntime.INSTANCE.stats.error("our advisor begin: " + e);
+                Quiet.warn("CostAdvisorHook.Ours: no policy token, our search plans without the guard's prices this part", e);
+                return null;
+            }
+        }
+
+        private static RuntimeException wrap(Throwable e) {
+            return e instanceof RuntimeException r ? r : new IllegalStateException(e);
+        }
 
         private static PolicyRuntime.StateAt at(io.github.mojolowjo.entropybot.nav.world.BlockView v) {
             return new PolicyRuntime.StateAt() {
@@ -180,17 +198,19 @@ public final class CostAdvisorHook {
         }
 
         @Override public double breakMultiplier(int x, int y, int z, BlockState state, io.github.mojolowjo.entropybot.nav.world.BlockView view) {
-            return CostAdvisorHook.breakMultiplier(token, x, y, z, state, at(view));
+            try { return CostAdvisorHook.breakMultiplier(token, x, y, z, state, at(view)); } catch (Throwable e) { throw wrap(e); }
         }
 
         @Override public double placeCost(int x, int y, int z, BlockState state, io.github.mojolowjo.entropybot.nav.world.BlockView view, double defaultCost) {
-            return CostAdvisorHook.placeCost(token, x, y, z, state, at(view), defaultCost);
+            try { return CostAdvisorHook.placeCost(token, x, y, z, state, at(view), defaultCost); } catch (Throwable e) { throw wrap(e); }
         }
 
-        @Override public double moveMultiplier(int x, int y, int z) { return CostAdvisorHook.moveMultiplier(token, x, y, z); }
+        @Override public double moveMultiplier(int x, int y, int z) {
+            try { return CostAdvisorHook.moveMultiplier(token, x, y, z); } catch (Throwable e) { throw wrap(e); }
+        }
 
         @Override public double moveExtra(int x, int y, int z, io.github.mojolowjo.entropybot.nav.world.BlockView view) {
-            return CostAdvisorHook.moveExtra(token, x, y, z, at(view));
+            try { return CostAdvisorHook.moveExtra(token, x, y, z, at(view)); } catch (Throwable e) { throw wrap(e); }
         }
 
         @Override public boolean pricesMoves() { return token != null && (token.boxes() || token.lavaPenalty() > 0); }
@@ -236,6 +256,11 @@ public final class CostAdvisorHook {
 
     /** The token for one calculation: the snapshot, the intent on this thread, the dimension, where the bot is. */
     public static Token begin() {
+        return begin(true);
+    }
+
+    /** F2 review: {@code strip} false (our search) leaves the strip probe's said set and summary alone. */
+    static Token begin(boolean strip) {
         PolicyRuntime pr = PolicyRuntime.INSTANCE;
         String dim = null;
         int[] at = null;
@@ -256,7 +281,7 @@ public final class CostAdvisorHook {
         // 0.39.z77 mineintent: while a strip runs with its probe on, the search carries its own said set (one line per cell);
         // 0.39.z77 strip 4: the last search's summary line is said as this one starts
         return new Token(pr.snapshot(), pr.intentNow(), dim, pr.where(), areas, at, reach, pen,
-                StripSearch.INSTANCE.forSearch(l -> LOG.info("[entropybot] {}", l)), pr.noBreakBy());
+                strip ? StripSearch.INSTANCE.forSearch(l -> LOG.info("[entropybot] {}", l)) : null, pr.noBreakBy());
     }
 
     /**

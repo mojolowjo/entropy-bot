@@ -26,8 +26,9 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Front door F2: our route search with the guard's prices. {@code CostAdvisorHook.Ours} forwards to the hook's static
  * methods (moveMultiplier is {@link MoveRules#moveMultiplier}, a protected block's break is {@link BreakPolicy#pathProtect});
- * the hook itself links client classes JUnit lacks, so this advisor calls the same pure rules. Before F2 our search had
- * no advisor and planned straight through both.
+ * the hook itself links client classes JUnit lacks, so this advisor calls the same pure rules: it shows the rules steer
+ * our A*, not the hook's forwarding (that is the cloud lane, tools/cloud/nav-keepout.sh). Before F2 our search had no
+ * advisor and planned straight through both.
  */
 class GuardPricesInOurSearchTest {
     static final String OW = "minecraft:overworld";
@@ -74,10 +75,13 @@ class GuardPricesInOurSearchTest {
 
     @Test void aBotThatStartsInsideTheBoxMayWalkOut() {
         // MoveRules: the box the bot stands in is dear, not impassable, so it walks out by the shortest way
-        Path p = route(GridView.flat(), LiveRoute.config(false, true, false), guard(new int[]{0, 64, 0}), 20);
-        assertNotNull(p);
-        double startInside = MoveRules.moveMultiplier(AREAS, OW, new int[]{10, 64, 0}, 10, 64, 1, MoveRules.defaultDanger());
-        assertTrue(startInside < MoveRules.COST_INF, "inside its own box: priced, not refused");
+        GridView g = GridView.flat();
+        NavConfig walk = LiveRoute.config(false, true, false);
+        SearchContext c = new SearchContext(walk, new BlockRules(walk), g, BodySnapshot.bare(), guard(new int[]{10, 64, 0}));
+        Path p = new AStarPathFinder(new BetterBlockPos(10, 64, 0), 10, 64, 0, new GoalBlock(20, 64, 0), Favoring.none(), c)
+                .calculate(600_000, 600_000).getPath().orElse(null);
+        assertNotNull(p, "a bot inside the keep-out still has a route out");
+        assertEquals(new BetterBlockPos(20, 64, 0), p.steps().get(p.steps().size() - 1).dest());
     }
 
     @Test void aProtectedWallIsNotDugThroughWhenBreakingIsOn() {
