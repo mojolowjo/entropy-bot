@@ -15,7 +15,7 @@ class ConstantsTest {
             Map.entry("stashMax", 74.0), Map.entry("diedS", 60.0), Map.entry("dawnClimb", 45.0),
             Map.entry("respawnS", 5.0), Map.entry("healTo", 16.0), Map.entry("hideDayUnder", 10.0), Map.entry("pointS", 6.0),
             Map.entry("sourceFactor", 0.2), Map.entry("flow", 0.9), Map.entry("stationBase", 40.0), Map.entry("stationShare", 40.0),
-            Map.entry("chestMin", 35.0), Map.entry("hidePerHp", 7.0), Map.entry("slowPauseS", 20.0), Map.entry("pausedRepriceS", 10.0),
+            Map.entry("chestMin", 35.0), Map.entry("hidePerHp", 7.0), Map.entry("slowPauseS", 20.0),
             Map.entry("bag.enter", 3.0), Map.entry("bag.leave", 10.0), Map.entry("band.torchOn", 8.0), Map.entry("band.torchOff", 16.0),
             Map.entry("band.foodOn", 10.0), Map.entry("band.foodOff", 18.0), Map.entry("torch.target", 16.0),
             Map.entry("torch.base", 30.0), Map.entry("torch.span", 30.0),

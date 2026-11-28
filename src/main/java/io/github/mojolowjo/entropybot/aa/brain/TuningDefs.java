@@ -62,8 +62,6 @@ final class TuningDefs {
         Tuning.def("aaScorer.reportBackNearM", 2, "owner 2026-10-29 (the report-back spot)", "blocks from the base place that count as 'at it': the walk back's goal radius and the option's own test");
         Tuning.def("aaScorer.onFloor", 12, "rm-constants 0.39.u2 (was AaScorer.ON_FLOOR)", "the on floor of AaScorer");
         // aaTree
-        Tuning.def("aaTree.calmMs", 3000, "rm-constants 0.39.u2 (was AaTree.CALM_MS)", "the calm ms of AaTree");
-        Tuning.def("aaTree.airHoldMs", 30_000, "rm-constants 0.39.u2 (was AaTree.AIR_HOLD_MS)", "the air hold ms of AaTree");
         // actionTable
         Tuning.def("actionTable.budget", 30_000, "rm-constants 0.39.u2 (was ActionTable.BUDGET)", "The document's size budget without the state");
         // areaFacts
@@ -787,10 +785,7 @@ final class TuningDefs {
         Tuning.def("aaDesires.ironBase", 40, "rm-constants 0.39.u2 (inline literal in AaDesires)", "the iron need score floor");
         Tuning.def("aaDesires.ironSpan", 30, "rm-constants 0.39.u2 (inline literal in AaDesires)", "the iron need score span (scaled by the missing share of ingots)");
         Tuning.def("aaDesires.ownerBuildMin", 40, "rm-constants 0.39.u2 (inline literal in AaDesires)", "minutes an owner build task may run before it ends");
-        Tuning.def("aaDesires.pointAgeMs", 60_000, "rm-constants 0.39.u2 (inline literal in AaDesires)", "milliseconds a remembered point stays good");
-        Tuning.def("aaDesires.samePointR", 4, "rm-constants 0.39.u2 (inline literal in AaDesires)", "blocks within which a point counts as the same one");
         Tuning.def("aaDesires.shareScore", 30, "rm-constants 0.39.u2 (inline literal in AaDesires)", "score of a desire per unit of its planned share");
-        Tuning.def("aaRuntime.creeperNear", 10, "rm-constants 0.39.u2 (inline literal in AaRuntime)", "blocks within which an owner-side creeper counts");
         Tuning.def("aaRuntime.errorWindowMs", 60_000, "rm-constants 0.39.u2 (inline literal in AaRuntime)", "milliseconds an error count covers");
         Tuning.def("aaRuntime.errorsLogged", 3, "rm-constants 0.39.u2 (inline literal in AaRuntime)", "errors logged in full before only their text is");
         Tuning.def("aaRuntime.haveEveryMs", 10_000, "rm-constants 0.39.u2 (inline literal in AaRuntime)", "milliseconds between two reads of the items had");
@@ -812,10 +807,6 @@ final class TuningDefs {
         Tuning.def("aaRuntime.waterNear", 12, "rm-constants 0.39.u2 (inline literal in AaRuntime)", "blocks within which water counts as near");
         Tuning.def("aaRuntime.writeErrorMs", 60_000, "rm-constants 0.39.u2 (inline literal in AaRuntime)", "milliseconds between two logs of a write error");
         Tuning.def("aaScorer.bagBandWidth", 6, "rm-constants 0.39.u2 (inline literal in AaScorer)", "free slots between the bag need switching on and off");
-        Tuning.def("aaTree.airShort", 300, "rm-constants 0.39.u2 (inline literal in AaTree)", "air ticks under which air counts as short (a full breath is 300)");
-        Tuning.def("aaTree.airUrgent", 100, "rm-constants 0.39.u2 (inline literal in AaTree)", "air ticks under which the air reflex is urgent");
-        Tuning.def("aaTree.drownHealth", 8, "rm-constants 0.39.u2 (inline literal in AaTree)", "health at or under which short air is drowning");
-        Tuning.def("aaTree.pauseWindowMs", 60_000, "rm-constants 0.39.u2 (inline literal in AaTree)", "milliseconds a reflex pause counts toward the paused sum");
         Tuning.def("breakPolicy.diveRiskK", 4, "rm-constants 0.39.u2 (inline literal in BreakPolicy)", "weight of the dive risk squared in the break price");
         Tuning.def("buildCount.fractionDiv", 10L, "rm-constants 0.39.u2 (inline literal in BuildCount)", "a build counts as done when it holds at least 1/this of what it needs");
         Tuning.def("clearEngine.breakSlack", 30, "rm-constants 0.39.u2 (inline literal in ClearEngine)", "ticks of slack added to the expected break time");

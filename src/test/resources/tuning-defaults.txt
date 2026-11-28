@@ -7,11 +7,9 @@ aaDesires.idleScale	0.25
 aaDesires.ironBase	40.0
 aaDesires.ironSpan	30.0
 aaDesires.ownerBuildMin	40.0
-aaDesires.pointAgeMs	60000.0
 aaDesires.repriceMs	5000.0
 aaDesires.rescoreMs	10000.0
 aaDesires.rungMax	99.0
-aaDesires.samePointR	4.0
 aaDesires.shareScore	30.0
 aaDesires.shelterPatienceMs	720000.0
 aaDesires.shortHoldMs	60000.0
@@ -23,7 +21,6 @@ aaLive.depthMax	40.0
 aaLive.switches	12.0
 aaManual.askMs	60000.0
 aaManual.doMaxMs	600000.0
-aaRuntime.creeperNear	10.0
 aaRuntime.drainWindowMs	300000.0
 aaRuntime.errorWindowMs	60000.0
 aaRuntime.errorsLogged	3.0
@@ -73,12 +70,6 @@ aaScorer.torchLo	32.0
 aaScorer.waitScore	10.0
 aaScorer.woodHi	64.0
 aaScorer.woodLo	32.0
-aaTree.airHoldMs	30000.0
-aaTree.airShort	300.0
-aaTree.airUrgent	100.0
-aaTree.calmMs	3000.0
-aaTree.drownHealth	8.0
-aaTree.pauseWindowMs	60000.0
 actionTable.budget	30000.0
 areaFacts.awayWeight	0.5
 assistRules.freshMs	10000.0
@@ -577,7 +568,6 @@ oreValue.digS	1.2
 oreValue.dropS	60.0
 ownerFix.futureSlackMs	2000.0
 ownerFix.maxAgeMs	10000.0
-pausedRepriceS	10.0
 placeRules.bigDig	300.0
 placeRules.emptyCorpseWaitTicks	1800.0
 placeRules.forceMax	64.0

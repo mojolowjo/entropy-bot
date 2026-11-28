@@ -664,7 +664,7 @@ public final class AaDesires {
         String dw = "kit " + Math.round(dc[1]) + " + walk back " + (bb.in.spawnPos == null ? "0 (spawn unknown)" : String.valueOf(Math.round(dc[2])))
                 + " + respawn " + Math.round(Tuning.get("respawnS")) + " + night " + Math.round(dc[3]);
         return new DangerOptions.Need(v, why, nd, bb.in.sheltered || sealedHere(bb), shellBlocks(bb.in.bag),
-                bb.in.bedKnown || bb.in.bedInBag, bb.in.baseKnown, AaEscape.pillarBlocks(bb.in.bag), waterHere(bb), bb.in.air, dc[0], dw);
+                bb.in.bedKnown || bb.in.bedInBag, bb.in.baseKnown, AaEscape.pillarBlocks(bb.in.bag), false /* waterHere: set only by the danger guard, gone 2026-11-28; Ways.inWater is the live fact */, bb.in.air, dc[0], dw);
     }
 
     /** AA_STEP3 A1: seconds the death screen and the respawn take (the respawn button, the chunks loading). */
@@ -684,17 +684,6 @@ public final class AaDesires {
         }
         double night = Tuning.get("diedS") * (1 + Math.max(0, danger));
         return new double[]{kit + walk + Tuning.get("respawnS") + night, kit, walk, night};
-    }
-
-    /** AA_STEP3 A5: blackboard fact (long[]{x, y, z, at ms}): where and when the air reflex paused a job too long (this spot is water). */
-    public static final String WATER_HERE_FACT = "aa.waterHere";
-
-    /** The air reflex paused a job here within the last minute (within 4 blocks). */
-    static boolean waterHere(Blackboard bb) {
-        if (!(bb.fact(WATER_HERE_FACT) instanceof long[] a) || bb.in.pos == null) return false;
-        int[] p = bb.in.pos;
-        if (bb.clock.now() - a[3] > Tuning.i("aaDesires.pointAgeMs")) return false;
-        return Math.abs(p[0] - a[0]) <= Tuning.i("aaDesires.samePointR") && Math.abs(p[1] - a[1]) <= Tuning.i("aaDesires.samePointR") && Math.abs(p[2] - a[2]) <= Tuning.i("aaDesires.samePointR");
     }
 
     /** The priced ways now (null: no facts supplier); the held ways (Failures, this desire's options) are out. */
