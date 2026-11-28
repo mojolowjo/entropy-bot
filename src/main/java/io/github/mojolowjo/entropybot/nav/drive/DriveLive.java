@@ -205,7 +205,9 @@ public final class DriveLive {
         LocalPlayer p = mc.player;
         String name = (label != null ? label + ": " : "") + "route to " + goal.x + " " + goal.y + " " + goal.z + (near > 0 ? " near " + near : "");
         if (p == null || mc.level == null) {
-            trip = Trip.running(name, null, new int[]{goal.x, goal.y, goal.z}, near).failed(Trip.Stage.WORLD_GONE, "no world", null, 0);
+            stopRoute("replaced by " + name);                                    // F1 review 2: the old trip ends first
+            trip = Trip.running(name, null, new int[]{goal.x, goal.y, goal.z}, near);
+            tripEnded(false, Trip.Stage.WORLD_GONE, "no world");
             return "nav: not started, no world";
         }
         var reflexes = io.github.mojolowjo.entropybot.Core.INSTANCE.reflexes;
@@ -215,7 +217,13 @@ public final class DriveLive {
             baritoneGrace = BARITONE_GRACE_TICKS;
         }
         if (baritoneDriving() && baritoneGrace == 0) {
-            trip = Trip.running(name, here(p), new int[]{goal.x, goal.y, goal.z}, near).failed(Trip.Stage.STOPPED, "Baritone is driving", here(p), 0);
+            String old = stopRoute("replaced by " + name);                       // F1 review 2: the old trip ends first
+            if (old != null) {
+                say(old);
+                letGo(mc);
+            }
+            trip = Trip.running(name, here(p), new int[]{goal.x, goal.y, goal.z}, near);
+            tripEnded(false, Trip.Stage.STOPPED, "Baritone is driving");
             return "nav " + name + ": not started, Baritone is driving (aa nav waits until it is idle)";
         }
         String was = driver.stop("replaced by " + name);
@@ -378,7 +386,9 @@ public final class DriveLive {
     /** Review 2026-11-27: after a failed tick the driver stops and lets go, so no key stays held. */
     public void panic(Throwable why) {
         try {
-            tripEnded(false, Trip.Stage.ERROR, "error: " + why);
+            // F1 review 3: the trip ends as an error, then the pilot and driver stop (each guarded, so a failing
+            // bookkeeping step never leaves the pilot driving into the same error every tick)
+            try { tripEnded(false, Trip.Stage.ERROR, "error: " + why); } catch (RuntimeException e) { Quiet.warn("DriveLive.panic: the trip's end was not recorded", e); }
             String route = pilot.stop("error: " + why);
             if (route != null) say(route + " [failed]");
             String line = driver.stop("error: " + why);
@@ -629,7 +639,7 @@ public final class DriveLive {
                             : Pilot.letGo(act.ended()) ? io.github.mojolowjo.entropybot.nav.check.CheckBook.Real.UNKNOWN   // PR 6 review: not the route's fault
                             : io.github.mojolowjo.entropybot.nav.check.CheckBook.Real.FAILED,
                     act.ended().substring(Math.max(0, act.ended().indexOf(": ") + 2)));
-            tripEnded(act.ok(), Pilot.letGo(act.ended()) ? Trip.Stage.LET_GO : Trip.Stage.MOVE_FAILED,
+            tripEnded(act.ok(), Pilot.letGo(act.ended()) ? Trip.Stage.STOPPED : Trip.Stage.MOVE_FAILED,     // F1 review 1: a pause, Baritone or a world change is not our nav's failure
                     act.ended().substring(Math.max(0, act.ended().indexOf(": ") + 2)));
             letGo(mc);
             say(act.ended() + (act.ok() ? "" : " [failed]"));

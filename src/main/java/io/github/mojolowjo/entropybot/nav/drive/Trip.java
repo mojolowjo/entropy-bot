@@ -9,8 +9,8 @@ package io.github.mojolowjo.entropybot.nav.drive;
 public record Trip(State state, String name, int[] from, int[] to, int near, Stage stage, String why, int[] at, long ticks) {
     public enum State { RUNNING, ARRIVED, FAILED }
 
-    /** Where it failed. STOPPED: stopped or replaced from outside (not our nav's fault, not logged as a failure). */
-    public enum Stage { NONE, NO_ROUTE, GAVE_UP, MOVE_FAILED, LET_GO, GUARD, WORLD_GONE, ERROR, STOPPED }
+    /** Where it failed. STOPPED: stopped or replaced from outside, or let go for a pause, Baritone or a world change (not our nav's fault, not logged as a failure). */
+    public enum Stage { NONE, NO_ROUTE, GAVE_UP, MOVE_FAILED, GUARD, WORLD_GONE, ERROR, STOPPED }
 
     static Trip running(String name, int[] from, int[] to, int near) {
         return new Trip(State.RUNNING, name, from, to, near, Stage.NONE, "", null, 0);
