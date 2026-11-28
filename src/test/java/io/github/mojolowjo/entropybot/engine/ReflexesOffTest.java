@@ -38,7 +38,7 @@ class ReflexesOffTest {
         int off = src.indexOf("private void offStep(");
         int offEnd = src.indexOf("\n    }", off);
         String body = src.substring(off, offEnd);
-        for (String reflex : new String[]{"airWatch(", "fire.tick(", "startEating(", "hitResponse(", "p.respawn(", "dimensionWatch("})
+        for (String reflex : new String[]{"airWatch(", "fire.tick(", "hitResponse(", "p.respawn(", "dimensionWatch(", "wantsMeal(", "nearestThreat(", "nearestCreeper("})
             assertFalse(body.contains(reflex), "offStep starts a reflex: " + reflex);
     }
 }
