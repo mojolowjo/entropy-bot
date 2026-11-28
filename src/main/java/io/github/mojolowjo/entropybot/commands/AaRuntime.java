@@ -165,8 +165,8 @@ public final class AaRuntime implements JobPort {
      */
     private boolean ownTyped() { return typedRun && runner.taskHolds(); }
 
-    /** Danger and the way out of a hole are never held by slow mode. */
-    boolean slowSkip() { return "danger".equals(tree.driver()) || escapePending || escapeWay != null; }
+    /** The way out of a hole is never held by slow mode. */
+    boolean slowSkip() { return escapePending || escapeWay != null; }
 
     void poke() { progress++; }
 
@@ -2079,9 +2079,6 @@ public final class AaRuntime implements JobPort {
             laps.lap("pathLanded+runningWalk");
             slow.tick(p, now);               // AA_STEP3 B: the ledger rows and the slow-mode hold
             laps.lap("slow");
-            // 0.36.2 (review 6): while danger drives, AA's chain starts no next step and no retry (the pause ended the
-            // running one); held a little past AA's next tick, so it goes on by itself once the guard lets go
-            if ("danger".equals(tree.driver()) && chainRunning()) c.chains.holdFor(10);
             if (tree.ladder.last() == Status.SUCCESS && !io.github.mojolowjo.entropybot.aa.AaSwitch.shelterBuilt(sw()) && bb.flag(AaLadder.SHELTER_FACT)) {
                 io.github.mojolowjo.entropybot.aa.AaSwitch.shelterBuilt(sw(), true);
                 c.saved();
@@ -2166,7 +2163,6 @@ public final class AaRuntime implements JobPort {
         if (moveFailed != null && dangerJob) bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.MOVE_FAILED_FACT, moveFailed);
         in.danger = !aaOwn && (r == Reflexes.Reflex.FIGHTING || r == Reflexes.Reflex.FLEEING) ? 2 : !aaOwn && Core.INSTANCE.reflexes.hold() ? 1 : 0;
         in.dangerWhy = in.danger > 0 ? r.name().toLowerCase() : "";
-        in.creeperClose = creeperClose();
         in.air = p.getAirSupply();
         in.inLavaOrFire = p.isInLava() || p.isOnFire();
         in.freeSlots = s.freeSlots;
@@ -2299,19 +2295,6 @@ public final class AaRuntime implements JobPort {
     }
 
     private boolean ownerReadWarned;
-
-    /** 0.36.1 (review 6): the reflexes' target is a creeper within 10 (Reflexes.CREEPER_OVERRIDE), or a creeper duel runs. */
-    private boolean creeperClose() {
-        try {
-            JsonObject r = Core.INSTANCE.reflexes.status();
-            if (r.has("duel")) return true;
-            if (!r.has("target")) return false;
-            String t = r.get("target").getAsString();
-            return t != null && t.contains("creeper") && (!r.has("dist") || r.get("dist").getAsDouble() <= Tuning.i("aaRuntime.creeperNear"));
-        } catch (RuntimeException e) {
-            return false;
-        }
-    }
 
     /**
      * AREAS (0.39.2, AreaFacts): the meanings at the bot's cell, the nearest base area and its distance, the owner's
@@ -2910,8 +2893,7 @@ public final class AaRuntime implements JobPort {
     }
     private void replanTick(LocalPlayer p, long now) {
         if (current < 0) { replanTimer.reset(); wetReplan = false; return; }
-        if (!replanOn() || runningOpt == null || !ownRunning() || escapePending || escapeWay != null
-                || "danger".equals(tree.driver())) return;
+        if (!replanOn() || runningOpt == null || !ownRunning() || escapePending || escapeWay != null) return;
         if (!typedRun) return;
         String st = c.stepRun.steps.stepText();
         int[] me = Jobs.here(p);

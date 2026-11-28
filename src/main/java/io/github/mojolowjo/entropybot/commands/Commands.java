@@ -1564,8 +1564,9 @@ public final class Commands implements Chains.Env {
         String a = text == null ? "" : text.trim().toLowerCase();
         if (a.matches("hostile(\\s.*)?")) return io.github.mojolowjo.entropybot.engine.Hostility.INSTANCE.command(a.replaceFirst("^hostile", ""));    // 0.19.1
         if (a.equals("on") || a.equals("off")) core.reflexes.setDefence(a.equals("on"));
-        return "self-defence is " + (core.reflexes.defence() ? "ON (fights monsters and the " + io.github.mojolowjo.entropybot.engine.Hostility.INSTANCE.ids().size()
-                + " mobs on the hostile list, hits back at whatever hits me, never pets or players, avoids creepers, retreats under 6 health)" : "OFF");
+        // m0j 2026-11-28: nothing fights on its own any more; the setting only allows or refuses attack orders
+        return "self-defence is " + (core.reflexes.defence() ? "ON: attack orders (yours or AA's) are allowed - monsters and the " + io.github.mojolowjo.entropybot.engine.Hostility.INSTANCE.ids().size()
+                + " mobs on the hostile list, never pets or players. Nothing fights on its own (the reflexes are gone)" : "OFF: I refuse attack orders. Nothing fights on its own (the reflexes are gone)");
     }
 
     String reconnectCommand(String rest) {
