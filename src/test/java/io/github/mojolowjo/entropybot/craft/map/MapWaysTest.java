@@ -64,10 +64,12 @@ class MapWaysTest {
         var one = RecipeMaps.trim(map, m("block"), rs, Map.of(), 1);
         assertEquals(1, one.keep().size());
         assertEquals(2, one.dropped().size(), "the cut ways are said: " + one.dropped());
+        var tied = RecipeMaps.trim(map, m("block"), rs, Map.of(m("triple"), 3, m("ingot"), 9), 1);
+        assertEquals(2, tied.keep().size(), "a way tied with the last kept stays (both cost nothing to get here)");
     }
 
     @Test
-    void aDeadEndRecipeIsLeftOutWithItsReason() {
+    void aRecipeTheMapCannotPriceIsKeptAfterThePricedOnes() {
         new TestData().recipe("thing", 1, "loop_a").recipe("thing", 1, "x").recipe("loop_a", 1, "loop_b").recipe("loop_b", 1, "loop_a").install();
         MapFixtures f = new MapFixtures();
         f.raw.put(m("x"), 1.0);
@@ -77,10 +79,11 @@ class MapWaysTest {
         f.recipes.add(MapFixtures.shapeless("lb", m("loop_b"), 1, m("loop_a")));
         RecipeMap map = f.build();
         List<ItemWorth.Recipe> rs = ItemWorth.recipes(m("thing"), ItemWorth.CRAFT);
-        var t = RecipeMaps.trim(map, m("thing"), rs, Map.of(), 4);
-        assertEquals(1, t.keep().size());
-        assertEquals(List.of(m("x")), rs.get(t.keep().get(0)).inputs());
-        assertTrue(t.dropped().get(0).contains("a loop with no raw way in"), t.dropped().toString());
+        var t = RecipeMaps.trim(map, m("thing"), rs, Map.of(), 1);
+        assertEquals(2, t.keep().size(), "a chest or a trade may still give loop_a: the planner judges it");
+        assertEquals(List.of(m("x")), rs.get(t.keep().get(0)).inputs(), "the priced way first");
+        assertEquals(List.of(m("loop_a")), rs.get(t.keep().get(1)).inputs());
+        assertTrue(t.dropped().isEmpty());
     }
 
     @Test

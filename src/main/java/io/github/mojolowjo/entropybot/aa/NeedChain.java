@@ -4489,8 +4489,8 @@ public final class NeedChain {
     /**
      * Brain plan 6 step 1 (m0j 2026-11-28: no loop or freeze on a big modpack): the item's crafting recipes (no packing)
      * then its furnace recipes, trimmed by the bottom-up recipe map when {@code recipeMap.on} is 1 and the map is in
-     * ({@link io.github.mojolowjo.entropybot.craft.map.RecipeMaps#trim}): a recipe with a need the map knows cannot be had
-     * is dropped with its reason, the rest ordered by the map's price, the cheapest {@code recipeMap.ways} kept. Off, or no
+     * ({@link io.github.mojolowjo.entropybot.craft.map.RecipeMaps#trim}): ordered by the map's price, the cheapest
+     * {@code recipeMap.ways} kept (ties too), the ones it cannot price after them. Off, or no
      * map yet: every recipe, in the old order (the old search).
      */
     private static List<ItemWorth.Recipe> mapTrimmed(Ctx c, String item) {
@@ -4498,7 +4498,14 @@ public final class NeedChain {
         for (ItemWorth.Recipe r : ItemWorth.recipes(item, ItemWorth.CRAFT)) if (!packing(item, r)) all.add(r);
         all.addAll(ItemWorth.recipes(item, ItemWorth.SMELT));
         if (Tuning.i("recipeMap.on") != 1) return all;
-        var t = io.github.mojolowjo.entropybot.craft.map.RecipeMaps.trim(item, all, c.bag, Tuning.i("recipeMap.ways"));
+        // review 1: only the recipes' own ingredients are read from the bag (a tracked read each), never the whole bag,
+        // so the plan node stays reusable when something else in the bag changes
+        Map<String, Integer> held = new java.util.HashMap<>();
+        for (ItemWorth.Recipe r : all) for (List<String> slot : r.options()) for (String a : slot) {
+            int n = c.bag.getOrDefault(a, 0);
+            if (n > 0) held.put(a, n);
+        }
+        var t = io.github.mojolowjo.entropybot.craft.map.RecipeMaps.trim(item, all, held, Tuning.i("recipeMap.ways"));
         if (t == null) return all;
         List<ItemWorth.Recipe> out = new ArrayList<>(t.keep().size());
         for (int i : t.keep()) out.add(all.get(i));

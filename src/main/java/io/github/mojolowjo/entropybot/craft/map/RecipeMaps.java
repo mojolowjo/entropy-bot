@@ -47,6 +47,10 @@ public final class RecipeMaps {
         if (SAID.add(key)) log.accept(line);
     }
 
+    private record Ranked(int i, RecipeMap.Pick p, int outCount) {}
+    private static RecipeMap.Pick pickOf(Object o) { return ((Ranked) o).p(); }
+    private static double outOf(Object o) { return ((Ranked) o).outCount(); }
+
     /** The planner's answer for one item: the recipes to try (indices into the given list, in order) and what was dropped. */
     public record Trim(List<Integer> keep, List<String> dropped) {}
 
@@ -69,41 +73,40 @@ public final class RecipeMaps {
         if (map == null || recipes.isEmpty()) return null;
         Map<String, RecipeData> bySig = new HashMap<>();
         for (RecipeData d : map.recipesFor(item)) bySig.putIfAbsent(sig(d), d);
-        record Ranked(int i, RecipeMap.Pick p, int outCount) {}
         List<Ranked> priced = new ArrayList<>();
-        List<Integer> unknown = new ArrayList<>();
+        List<Integer> unknown = new ArrayList<>(), unpriced = new ArrayList<>();
         List<String> dropped = new ArrayList<>();
         for (int i = 0; i < recipes.size(); i++) {
             ItemWorth.Recipe r = recipes.get(i);
             RecipeData d = bySig.get(sig(r));
             if (d == null) { unknown.add(i); continue; }
             RecipeMap.Pick p = map.cost(d, bag);
-            if (p == null) { dropped.add(d.id() + ": " + blocker(map, d, bag)); continue; }
+            // review 2: a need the map cannot price may still come from a chest, a trade or fishing (not raw in the map):
+            // kept, after the priced ways, for the planner to judge; the path guard still ends a real loop
+            if (p == null) { unpriced.add(i); continue; }
             priced.add(new Ranked(i, p, Math.max(1, d.outCount())));
         }
         priced.sort(Comparator.comparingDouble((Ranked k) -> k.p().rawSpend() / k.outCount())
                 .thenComparingDouble(k -> k.p().steps() / k.outCount()).thenComparingInt(Ranked::i));
         List<Integer> keep = new ArrayList<>();
+        int n = Math.max(1, ways);
+        Ranked last = null;
         for (Ranked k : priced) {
-            if (keep.size() < Math.max(1, ways)) keep.add(k.i());
-            else dropped.add(k.p().recipe() + ": " + Math.max(1, ways) + " cheaper ways kept");
+            // review 2: a way tied with the last one kept stays too (ties are not cut by list order)
+            boolean tie = last != null && same(k, last);
+            if (keep.size() < n || tie) { keep.add(k.i()); last = k; }
+            else dropped.add(k.p().recipe() + ": " + n + " cheaper ways kept");
         }
+        keep.addAll(unpriced);
         keep.addAll(unknown);
         return new Trim(keep, dropped);
     }
 
-    /** The first need with no way, in words: "needs b: a loop with no raw way in (a, b)". */
-    private static String blocker(RecipeMap map, RecipeData d, Map<String, Integer> bag) {
-        for (var n : d.needs()) {
-            boolean ok = false;
-            for (String a : n.alts()) if (map.price(a) != null || bag.getOrDefault(a, 0) >= n.amount()) { ok = true; break; }
-            if (!ok) {
-                String a = n.alts().get(0);
-                String why = map.why(a);
-                return "needs " + a + (why == null ? "" : ": " + why);
-            }
-        }
-        return "no way";
+    private static boolean same(Object a, Object b) {
+        RecipeMap.Pick x = pickOf(a), y = pickOf(b);
+        double ox = outOf(a), oy = outOf(b);
+        double rx = x.rawSpend() / ox, ry = y.rawSpend() / oy, sx = x.steps() / ox, sy = y.steps() / oy;
+        return Math.abs(rx - ry) <= MapBuilder.CHECK_EPS * Math.max(1, Math.abs(ry)) && Math.abs(sx - sy) <= MapBuilder.CHECK_EPS * Math.max(1, Math.abs(sy));
     }
 
     static String sig(RecipeData d) {
