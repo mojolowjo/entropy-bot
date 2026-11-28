@@ -1740,8 +1740,7 @@ public final class Commands implements Chains.Env {
         String target = r.has("target") ? r.get("target").getAsString() : null;
         io.github.mojolowjo.entropybot.view.ViewLive.NEWS.push(io.github.mojolowjo.entropybot.view.News.death(), "I died at " + d.get("x").getAsInt() + " " + d.get("y").getAsInt() + " " + d.get("z").getAsInt());
         whisper(owner(), "I died at " + d.get("x").getAsInt() + " " + d.get("y").getAsInt() + " " + d.get("z").getAsInt() + deathCause(target)
-                + (Reflexes.on() ? ". Respawning - say \"death\" and I will go back for my stuff."
-                   : ". The reflexes are off (reflexes.on 0), so nothing respawns me: I stay on the death screen."));
+                + ". Nothing respawns me now (the reflexes are gone): I stay on the death screen.");
     }
 
     /** 0.32.1 (P1: the Haiku death named the spider, a creeper killed it): the last hit's source names the killer. */

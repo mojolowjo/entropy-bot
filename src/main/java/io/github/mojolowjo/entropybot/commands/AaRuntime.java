@@ -2145,10 +2145,6 @@ public final class AaRuntime implements JobPort {
 
     /** The fixed inputs (AA_PLAN 7) from the sense snapshot plus a few direct reads. */
     private boolean sheepLatch;
-    /** Reflex choosers: the last spent reflex's line and until when it holds the danger at 2 (bb clock ms). */
-    private String reflexFailedLine;
-    private io.github.mojolowjo.entropybot.aa.moves.ReflexLadder.Spent reflexFailedSpent;
-    private long reflexFailedUntil;
     private final io.github.mojolowjo.entropybot.aa.brain.Costs.ToolSmoother toolSmoother = new io.github.mojolowjo.entropybot.aa.brain.Costs.ToolSmoother();
 
     private void fill(Inputs in, BrainState s, LocalPlayer p, Minecraft mc) {
@@ -2160,7 +2156,7 @@ public final class AaRuntime implements JobPort {
         in.hurtRecently = p.hurtTime > 0;
         Reflexes.Reflex r = Core.INSTANCE.reflexes.reflex();
         // AA_CLEANUP 4: AA's own danger moves (RETREATING) and its own attack (a forced fight) are not a danger pause;
-        // the true reflexes are (the hit response, the creeper flee, the fire reflex, eating)
+        // an asked-for meal is (m0j 2026-11-28: the reflexes are gone, nothing else starts on its own)
         boolean dangerJob = tree.brain.runningDesire() != null && io.github.mojolowjo.entropybot.aa.AaDesires.DANGER_ID.equals(tree.brain.runningDesire().id);
         // 0.38.b9: a hit response while AA's own danger job runs is part of that job (no pause of the danger chain)
         boolean aaOwn = r == Reflexes.Reflex.RETREATING || (r == Reflexes.Reflex.FIGHTING && (Core.INSTANCE.reflexes.forcing() || dangerJob));
@@ -2170,24 +2166,6 @@ public final class AaRuntime implements JobPort {
         if (moveFailed != null && dangerJob) bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.MOVE_FAILED_FACT, moveFailed);
         in.danger = !aaOwn && (r == Reflexes.Reflex.FIGHTING || r == Reflexes.Reflex.FLEEING) ? 2 : !aaOwn && Core.INSTANCE.reflexes.hold() ? 1 : 0;
         in.dangerWhy = in.danger > 0 ? r.name().toLowerCase() : "";
-        // reflex choosers: a reflex whose every way is spent (its tries charged in the brain's Failures as
-        // reflex.<kind> <cell>) goes to the danger desire: full danger for reflex.failedS with the line as the reason
-        io.github.mojolowjo.entropybot.aa.moves.ReflexLadder.bind(tree.brain.failures);
-        String reflexFailed = Core.INSTANCE.reflexes.takeReflexFailure();
-        if (reflexFailed != null) {
-            reflexFailedLine = reflexFailed;
-            var sp = io.github.mojolowjo.entropybot.aa.moves.ReflexLadder.takeSpent();      // 0.39.s6: the spent ways as data
-            reflexFailedSpent = sp != null ? sp : new io.github.mojolowjo.entropybot.aa.moves.ReflexLadder.Spent(reflexFailed, java.util.Set.of());
-            reflexFailedUntil = bb.clock.now() + (long) (1000 * io.github.mojolowjo.entropybot.aa.brain.Tuning.get("reflex.failedS"));
-            LOG.info("[entropybot] aa: {} - the danger desire takes it", reflexFailed);
-            if (dangerJob) bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.MOVE_FAILED_FACT, reflexFailed);
-        }
-        if (reflexFailedLine != null && bb.clock.now() < reflexFailedUntil) {
-            in.danger = 2;
-            in.dangerWhy = reflexFailedLine;
-        } else { reflexFailedLine = null; reflexFailedSpent = null; }
-        // reflex probe 0.39.s5: the danger desire prices the spent reflex (its ways held) and runs a way that acts
-        bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.REFLEX_FAILED_FACT, reflexFailedSpent);
         in.creeperClose = creeperClose();
         in.air = p.getAirSupply();
         in.inLavaOrFire = p.isInLava() || p.isOnFire();

@@ -273,13 +273,6 @@ final class TuningDefs {
         Tuning.def("craftPlanner.smeltAlts", 10, "rm-constants 0.39.u2 (was CraftPlanner.SMELT_ALTS)", "How many alternatives of a missing furnace input are tried");
         // crafting
         // creeperSprint
-        Tuning.def("creeperSprint.start", 6, "rm-constants 0.39.u2 (was CreeperSprint.START)", "the start of CreeperSprint");
-        Tuning.def("creeperSprint.maxTicks", 100, "rm-constants 0.39.u2 (was CreeperSprint.MAX_TICKS)", "the max ticks of CreeperSprint");
-        Tuning.def("creeperSprint.moving", 0.15, "rm-constants 0.39.u2 (was CreeperSprint.MOVING)", "Blocks a tick that count as moving (a sprint is about 0.28)");
-        Tuning.def("creeperSprint.awayDot", 0.5, "rm-constants 0.39.u2 (was CreeperSprint.AWAY_DOT)", "the away dot of CreeperSprint");
-        Tuning.def("creeperSprint.watch", 10, "rm-constants 0.39.u2 (was CreeperSprint.WATCH)", "After a sprint the bot holds still (no job walking it back) while the creeper is this close, for WATCH_TICKS");
-        Tuning.def("creeperSprint.watchTicks", 100, "rm-constants 0.39.u2 (was CreeperSprint.WATCH_TICKS)", "the watch ticks of CreeperSprint");
-        Tuning.def("creeperSprint.chaseTicks", 60, "rm-constants 0.39.u2 (was CreeperSprint.CHASE_TICKS)", "A creeper that keeps coming within CHASE_TICKS of the last sprint");
         // curves
         Tuning.def("curves.costC", 600, "rm-constants 0.39.u2 (was Curves.COST_C)", "Seconds at which a progress desire's value halves");
         Tuning.def("curves.foodW", 175, "rm-constants 0.39.u2 (was Curves.FOOD_W)", "the food w of Curves");
@@ -582,19 +575,15 @@ final class TuningDefs {
         // reflexRules
         Tuning.def("reflexRules.eatFood", 14, "rm-constants 0.39.u2 (was ReflexRules.EAT_FOOD)", "eat at this food level or below");
         Tuning.def("reflexRules.goldenBelow", 12f, "rm-constants 0.39.u2 (was ReflexRules.GOLDEN_BELOW)", "health under 6 hearts");
-        Tuning.def("reflexRules.retreatAt", 6f, "rm-constants 0.39.u2 (was ReflexRules.RETREAT_AT)", "health at or below: get away");
         Tuning.def("reflexRules.look", 8, "rm-constants 0.39.u2 (was ReflexRules.LOOK)", "monsters within this many blocks count");
         Tuning.def("reflexRules.lookHurt", 24, "rm-constants 0.39.u2 (was ReflexRules.LOOK_HURT)", "... or this many after a hit");
         Tuning.def("reflexRules.hurtTicks", 100, "rm-constants 0.39.u2 (was ReflexRules.HURT_TICKS)", "'after a hit' lasts this long");
-        Tuning.def("reflexRules.shoreRadius", 32, "rm-constants 0.39.u2 (was ReflexRules.SHORE_RADIUS)", "0.34.3: how far the swim to the shore looks, and how far up or down from the water line");
-        Tuning.def("reflexRules.shoreDy", 4, "rm-constants 0.39.u2 (was ReflexRules.SHORE_DY)", "0.34.3: how far the swim to the shore looks, and how far up or down from the water line");
         Tuning.def("reflexRules.reach", 2.8, "rm-constants 0.39.u2 (was ReflexRules.REACH)", "attack from this close");
         Tuning.def("reflexRules.urgent", 5, "rm-constants 0.39.u2 (was ReflexRules.URGENT)", "a monster this close stops a bridge job (as the bridge did)");
         Tuning.def("reflexRules.eatUrgent", 6, "rm-constants 0.39.u2 (was ReflexRules.EAT_URGENT)", "aa-food: at or below this the bar is urgent");
         // reflexes
         Tuning.def("reflexes.forcedRange", 24, "rm-constants 0.39.u2 (was Reflexes.FORCED_RANGE)", "---- attack | nearest (C1, 0.20.5)");
         Tuning.def("reflexes.forcedTicks", 600, "rm-constants 0.39.u2 (was Reflexes.FORCED_TICKS)", "30 s");
-        Tuning.def("reflexes.creeperOverride", 10, "rm-constants 0.39.u2 (was Reflexes.CREEPER_OVERRIDE)", "0.32.1: a creeper this close is the target whatever else is near (the owner's rule)");
         // replan
         Tuning.def("replan.refill", 0.05, "rm-constants 0.39.u2 (was Replan.REFILL)", "the refill of Replan");
         Tuning.def("replan.climbBlock", 3, "rm-constants 0.39.u2 (was Replan.CLIMB_BLOCK)", "the climb block of Replan");
@@ -673,7 +662,6 @@ final class TuningDefs {
         // shelterPlan
         Tuning.def("shelterPlan.full", 10, "rm-constants 0.39.u2 (was ShelterPlan.FULL)", "Blocks the full shell takes (4 at the feet, 4 at the head, the roof's support, the roof)");
         // shoreWatch
-        Tuning.def("shoreWatch.shoreTries", 4, "rm-constants 0.39.u2 (was ShoreWatch.SHORE_TRIES)", "the shore tries of ShoreWatch");
         // sightings
         Tuning.def("sightings.animalRange", 32, "rm-constants 0.39.u2 (was Sightings.ANIMAL_RANGE)", "the animal range of Sightings");
         Tuning.def("sight.coverMax", 4, "job-sight (run JAH 00:29)", "the deepest cover (blocks over it) priced by its own cover block; deeper is priced as a dig of that many levels of stone (job-lookup: never left out)");
@@ -724,9 +712,6 @@ final class TuningDefs {
         // summaryBuilder
         Tuning.def("summaryBuilder.mineshaftBelow", 45, "rm-constants 0.39.u2 (was SummaryBuilder.MINESHAFT_BELOW)", "the mineshaft below of SummaryBuilder");
         // survivalRules
-        Tuning.def("survivalRules.healBelow", 6, "rm-constants 0.39.u2 (was SurvivalRules.HEAL_BELOW)", "the heal below of SurvivalRules");
-        Tuning.def("survivalRules.healEveryTicks", 600, "rm-constants 0.39.u2 (was SurvivalRules.HEAL_EVERY_TICKS)", "the heal every ticks of SurvivalRules");
-        Tuning.def("survivalRules.waterR", 8, "rm-constants 0.39.u2 (was SurvivalRules.WATER_R)", "the water r of SurvivalRules");
         // swimWatch
         Tuning.def("swimWatch.stallMs", 20_000, "rm-constants 0.39.u2 (was SwimWatch.STALL_MS)", "the stall ms of SwimWatch");
         // techTree
@@ -897,8 +882,6 @@ final class TuningDefs {
         Tuning.def("crafting.openWaitTicks", 80, "0.39.z77 furnace (run BN 11:39:27: Seq.openStep's inline literal, now counted from the click)", "client ticks a container's menu is given to come after the open step's click (then one more click, then the step fails)");
         Tuning.def("crafting.slotsTicks", 4, "rm-constants 0.39.u2 (inline literal in Crafting)", "ticks the slots are given to arrive");
         Tuning.def("crafting.tableWaitTicks", 60, "rm-constants 0.39.u2 (inline literal in Crafting)", "ticks a table is given to open");
-        Tuning.def("creeperSprint.safeMax", 17, "rm-constants 0.39.u2 (inline literal in CreeperSprint)", "the most safe distance a chain asks for");
-        Tuning.def("creeperSprint.safePerChain", 5, "rm-constants 0.39.u2 (inline literal in CreeperSprint)", "blocks of safe distance added per sprint in a chain");
         Tuning.def("curves.minSamples", 3, "rm-constants 0.39.u2 (inline literal in Curves)", "samples a rate needs before it is trusted over the prior");
         Tuning.def("dangerMoves.baseFar", 8, "rm-constants 0.39.u2 (inline literal in DangerMoves)", "blocks beyond which a base counts as far");
         Tuning.def("dangerMoves.seenDist", 2.5, "rm-constants 0.39.u2 (inline literal in DangerMoves)", "blocks within which a mob counts as seen without a line of sight");
@@ -915,13 +898,6 @@ final class TuningDefs {
         Tuning.def("threatFacts.shooterHit", 3, "rm-final 0.39.u3 (prior: no attribute exists)", "raw damage per shot assumed for a shooter: its arrow carries the damage, the game has no per-mob number (vanilla arrows hurt about 3 at Normal)");
         Tuning.def("threatFacts.unknownHealth", 20, "rm-final 0.39.u3 (was the table's default)", "health assumed for a mob kind the game data does not know (the player's own 20)");
         Tuning.def("exploreRules.endedNear", 4, "rm-constants 0.39.u2 (inline literal in ExploreRules)", "blocks from the start within which an explore counts as having ended where it started");
-        Tuning.def("fireReflex.pickUpAgainAt", 12, "rm-constants 0.39.u2 (inline literal in FireReflex)", "use tick at which it is picked up again");
-        Tuning.def("fireReflex.pickUpAt", 4, "rm-constants 0.39.u2 (inline literal in FireReflex)", "use tick at which the water is picked up");
-        Tuning.def("fireReflex.scanDown", 3, "rm-constants 0.39.u2 (inline literal in FireReflex)", "blocks down searched for water");
-        Tuning.def("fireReflex.useEndTicks", 16, "rm-constants 0.39.u2 (inline literal in FireReflex)", "use ticks after which the bucket use ends");
-        Tuning.def("fireReflex.useMaxTicks", 45, "rm-constants 0.39.u2 (inline literal in FireReflex)", "ticks a water bucket use may last");
-        Tuning.def("fireReflex.useStartTicks", 5, "rm-constants 0.39.u2 (inline literal in FireReflex)", "ticks a use gets to start");
-        Tuning.def("fireReflex.whyLogTicks", 100, "rm-constants 0.39.u2 (inline literal in FireReflex)", "ticks between two logs of why the bucket is not used");
         Tuning.def("foodOptions.berryYieldK", 2.5, "rm-constants 0.39.u2 (inline literal in FoodOptions)", "berry energy per bush visit, in sweet berries");
         Tuning.def("foodOptions.fishPerTrip", 4, "rm-constants 0.39.u2 (inline literal in FoodOptions)", "fish one fishing trip brings");
         Tuning.def("foodOptions.kelpPerTrip", 8, "rm-constants 0.39.u2 (inline literal in FoodOptions)", "dried kelp one kelp trip brings");
@@ -954,30 +930,15 @@ final class TuningDefs {
         Tuning.def("reachGrid.climbMax", 3, "rm-constants 0.39.u2 (inline literal in ReachGrid)", "blocks a step may climb");
         Tuning.def("reachGrid.dropMax", 3, "rm-constants 0.39.u2 (inline literal in ReachGrid)", "blocks a step may drop");
         Tuning.def("reflexNotes.lowHealth", 6, "rm-constants 0.39.u2 (inline literal in ReflexNotes)", "health at or under which the note says low health");
-        Tuning.def("reflexRules.airDiv", 3, "rm-constants 0.39.u2 (inline literal in ReflexRules)", "the air reflex takes over under one third of the air");
         Tuning.def("reflexRules.seenDist", 2.5, "rm-constants 0.39.u2 (inline literal in ReflexRules)", "blocks within which a mob counts as seen without a line of sight");
-        Tuning.def("reflexes.aaOffRepriceTicks", 20, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks between two prices of the AA-off way");
         Tuning.def("reflexes.bitesMax", 10, "rm-constants 0.39.u2 (inline literal in Reflexes)", "bites one meal may take");
-        Tuning.def("reflexes.creeperKeep", 4, "rm-constants 0.39.u2 (inline literal in Reflexes)", "blocks beyond which a creeper out of sight is dropped");
-        Tuning.def("reflexes.deadRetryTicks", 200, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks between two respawn asks");
-        Tuning.def("reflexes.deadWaitTicks", 40, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks dead before the respawn is asked");
-        Tuning.def("reflexes.deniedRetryTicks", 1200, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks between two asks");
-        Tuning.def("reflexes.deniedWaitTicks", 40, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks after a denied dimension before it is asked again");
         Tuning.def("reflexes.eatCheckTicks", 6, "rm-constants 0.39.u2 (inline literal in Reflexes)", "eat ticks after which an unused item ends the try");
         Tuning.def("reflexes.eatCoolTicks", 200, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks the eat reflex cools after a try");
         Tuning.def("reflexes.eatDoneCoolTicks", 600, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks the eat reflex cools after a meal");
         Tuning.def("reflexes.eatMaxTicks", 60, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks one meal may take");
         Tuning.def("reflexes.eatUseFrom", 2, "rm-constants 0.39.u2 (inline literal in Reflexes)", "eat tick from which use is held");
         Tuning.def("reflexes.eatUseTo", 50, "rm-constants 0.39.u2 (inline literal in Reflexes)", "eat tick until which use is held");
-        Tuning.def("reflexes.fleeKeepTicks", 20, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks a creeper flee is kept");
-        Tuning.def("reflexes.seenDist", 2.5, "rm-constants 0.39.u2 (inline literal in Reflexes)", "blocks within which a mob counts as seen without a line of sight");
-        Tuning.def("reflexes.swimLogTicks", 200, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks between two logs of the air reflex");
-        Tuning.def("reflexes.watchCreeperTicks", 160, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks a seen creeper stays watched");
         Tuning.def("runLedger.lowFood", 6, "rm-constants 0.39.u2 (inline literal in RunLedger)", "food under which the run ledger counts the bot as hungry");
-        Tuning.def("shoreWatch.floatTicks", 100, "rm-constants 0.39.u2 (inline literal in ShoreWatch)", "ticks afloat before the shore watch looks for land");
-        Tuning.def("shoreWatch.giveUpTicks", 1200, "rm-constants 0.39.u2 (inline literal in ShoreWatch)", "ticks before the shore watch asks again after a failure");
-        Tuning.def("shoreWatch.retryTicks", 200, "rm-constants 0.39.u2 (inline literal in ShoreWatch)", "ticks before the shore watch retries");
-        Tuning.def("shoreWatch.shoreDy", 3, "rm-constants 0.39.u2 (inline literal in ShoreWatch)", "blocks of height difference within which the spot counts as reached");
         Tuning.def("threatFacts.sprintFood", 6, "rm-constants 0.39.u2 (inline literal in ThreatFacts)", "food from which the bot may sprint (vanilla needs more than 6)");
         Tuning.def("threatRules.pathBudgetK", 1.6, "rm-constants 0.39.u2 (inline literal in ThreatRules)", "times the straight distance a path may take");
         Tuning.def("threatRuntime.errorLogMs", 60_000, "rm-constants 0.39.u2 (inline literal in ThreatRuntime)", "milliseconds between two error logs");
@@ -1062,7 +1023,6 @@ final class TuningDefs {
         Tuning.def("ghost.msPerTick", 2, "dry-run plan (m0j 2026-11-26: under 2 ms per game tick on average)", "milliseconds of ghost work one game tick may spend; it stops at the first step past it");
         Tuning.def("ghost.deadlineTicks", 40, "dry-run package 3, a guess (2 s: a part is usually still being walked)", "game ticks a part may wait for the ghost's verdict before it is marked unchecked (never pass)");
         // ghost steering S1 (plan to-do/nav-steer.md, m0j 2026-11-27: "do what you think makes sense"); first guesses, set by the S4 water course
-        Tuning.def("reflexes.on", 0, "m0j 2026-11-28 (to-do/no-reflexes.md: remove the reflexes, the brain decides)", "1: the old reflexes (swim up, lava and fire, creeper, hit back, eat, respawn, denied dimension); 0: off, only the facts and AA's danger moves run");
         Tuning.def("steer.on", 1, "steering S2 (m0j 2026-11-27)", "1: in water, or more than 2 blocks off the route, an aa nav go trip is steered by trying key choices on the ghost first; 0: the moves drive as before");
         Tuning.def("steer.horizon", 15, "steering S1, a guess (m0j 2026-11-27: 8 options x 10-20 ticks, about 3 ms at 0.02 ms a ghost tick)", "ticks each key choice is tried in the ghost before the steerer compares them");
         Tuning.def("steer.every", 2, "steering S1, a guess", "the steerer re-tests its options every this many game ticks");
