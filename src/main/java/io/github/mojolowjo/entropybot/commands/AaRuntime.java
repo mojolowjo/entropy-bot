@@ -3996,6 +3996,8 @@ public final class AaRuntime implements JobPort {
             var g = worldgen(mc);
             if (g != null) catalog = new io.github.mojolowjo.entropybot.aa.brain.Thing.Catalog(cat.items(), cat.blocks(), cat.names(), cat.tiers(), g, cat.dropsOf(), cat.droppedBy());
         }
+        // brain plan 6 step 0: the bottom-up recipe map, built in the background once the recipes and the loot book are in (logged; the planner does not use it yet)
+        io.github.mojolowjo.entropybot.craft.map.RecipeMapGame.INSTANCE.tick(mc, currentLootBook(), Core.INSTANCE.files() == null ? null : Core.INSTANCE.files().root());
         String world = Core.INSTANCE.files() == null ? "" : Core.INSTANCE.files().worldRoot().toString();
         if (world.equals(catalogTried)) return;
         catalogTried = world;
