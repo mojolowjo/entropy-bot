@@ -1026,6 +1026,9 @@ final class TuningDefs {
         Tuning.def("steer.hurtCost", 20, "steering S1, a guess (worse than any miss within the horizon)", "blocks added to a try that hurts (lava, fire, a hard fall, drowning); low air adds up to this much more");
         Tuning.def("steer.airLow", 100, "steering S1, a guess (a third of the lungs, about 5 s of air)", "air (300 = full) under which a try costs more as the air runs out");
         Tuning.def("steer.keepBonus", 0.1, "steering S1, a guess", "blocks taken off the held choice's score, so a near-tie does not switch");
+        // brain plan 6 step 1 (m0j 2026-11-28: the planner must not loop or freeze on a big modpack; keep the old search behind a switch)
+        Tuning.def("recipeMap.on", 1, "brain plan step 1 (m0j 2026-11-28)", "1: an item's recipes are trimmed by the bottom-up recipe map (the cheapest recipeMap.ways by the map's price kept, ties too; ones it cannot price kept after) before the planner prices them; 0: every recipe, the old search");
+        Tuning.def("recipeMap.ways", 4, "brain plan step 1, a guess (keeps coal and charcoal both in for a torch)", "recipes of one item the planner still prices by time after the recipe map's trim");
         Tuning.def("strip.areaMinFactor", 0.5, "0.39.z64 review 5 (a vein is several ore blocks together - 1.21 ore_iron_middle size 9 - so one vein in few faces is clumping, not a richer area)", "the lowest an area's seen yield may scale the band's blocks per ore: 0.5 = at most twice as rich as the band says, so one vein cannot make a strip look 30x richer");
     }
 }

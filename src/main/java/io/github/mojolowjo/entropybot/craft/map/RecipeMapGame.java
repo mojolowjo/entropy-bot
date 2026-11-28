@@ -12,8 +12,8 @@ import java.util.List;
 /**
  * The game side of the recipe map (brain plan 6 step 0): on the AA tick, when the server's recipes or the loot book
  * changed (a join, /reload, the book landing), copies the recipes into plain {@link RecipeData} on the client thread (the
- * same read {@link McRecipes} does) and hands them to {@link RecipeMapRuntime} on the jar-read pool. The planner does not
- * use the map yet: this step builds it, saves it and says it in the log.
+ * same read {@link McRecipes} does) and hands them to {@link RecipeMapRuntime} on the jar-read pool. The planner
+ * uses it through {@link RecipeMaps#trim} (switch {@code recipeMap.on}); only crafting and furnace recipes go in.
  *
  * <p>Pure: no (the adapter; the logic is RecipeMapRuntime, MapBuilder, RawItems). Loader notes: vanilla ClientLevel /
  * RecipeManager only, through McRecipes; the same calls on Fabric.
@@ -53,11 +53,16 @@ public final class RecipeMapGame {
         book = lootBook;
         Path file = dir == null ? null : dir.resolve("recipe-map.txt");
         if (runtime == null || !java.util.Objects.equals(file, runtimeFile)) {
-            runtime = new RecipeMapRuntime(io.github.mojolowjo.entropybot.JarPacks.POOL, file, line -> LOG.info("[entropybot] {}", line));
+            java.util.function.Consumer<String> say = line -> LOG.info("[entropybot] {}", line);
+            runtime = new RecipeMapRuntime(io.github.mojolowjo.entropybot.JarPacks.POOL, file, say);
             runtimeFile = file;
+            RecipeMaps.use(runtime, say);
         }
         recipes.invalidate();
-        List<RecipeData> all = recipes.allRecipes();
+        // only what the planner can run (the crafting grid, the furnace); machines come with plan 5c
+        List<RecipeData> all = new java.util.ArrayList<>();
+        for (RecipeData r : recipes.allRecipes())
+            if (RecipeData.CRAFTING.equals(r.type()) || RecipeData.SMELTING.equals(r.type())) all.add(r);
         runtime.offer(all, RawItems.of(all, lootBook.all()));
     }
 }

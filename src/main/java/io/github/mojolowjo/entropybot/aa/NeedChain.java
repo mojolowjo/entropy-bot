@@ -4486,15 +4486,41 @@ public final class NeedChain {
         return a;
     }
 
+    /**
+     * Brain plan 6 step 1 (m0j 2026-11-28: no loop or freeze on a big modpack): the item's crafting recipes (no packing)
+     * then its furnace recipes, trimmed by the bottom-up recipe map when {@code recipeMap.on} is 1 and the map is in
+     * ({@link io.github.mojolowjo.entropybot.craft.map.RecipeMaps#trim}): ordered by the map's price, the cheapest
+     * {@code recipeMap.ways} kept (ties too), the ones it cannot price after them. Off, or no
+     * map yet: every recipe, in the old order (the old search).
+     */
+    private static List<ItemWorth.Recipe> mapTrimmed(Ctx c, String item) {
+        List<ItemWorth.Recipe> all = new ArrayList<>();
+        for (ItemWorth.Recipe r : ItemWorth.recipes(item, ItemWorth.CRAFT)) if (!packing(item, r)) all.add(r);
+        all.addAll(ItemWorth.recipes(item, ItemWorth.SMELT));
+        if (Tuning.i("recipeMap.on") != 1) return all;
+        // review 1: only the recipes' own ingredients are read from the bag (a tracked read each), never the whole bag,
+        // so the plan node stays reusable when something else in the bag changes
+        Map<String, Integer> held = new java.util.HashMap<>();
+        for (ItemWorth.Recipe r : all) for (List<String> slot : r.options()) for (String a : slot) {
+            int n = c.bag.getOrDefault(a, 0);
+            if (n > 0) held.put(a, n);
+        }
+        var t = io.github.mojolowjo.entropybot.craft.map.RecipeMaps.trim(item, all, held, Tuning.i("recipeMap.ways"));
+        if (t == null) return all;
+        List<ItemWorth.Recipe> out = new ArrayList<>(t.keep().size());
+        for (int i : t.keep()) out.add(all.get(i));
+        if (!t.dropped().isEmpty()) c.note(() -> "recipe map: " + sh(item) + ": " + out.size() + " of " + all.size() + " recipes tried; left out " + String.join("; ", t.dropped()));
+        return out;
+    }
+
     /** The ways of an item need (the recipes, the furnace, the known blocks, the animals, the strip, the cave, the base block). */
     private static List<Alt> itemAlts(Ctx c, String item, int lack) {
         List<Alt> alts = new ArrayList<>();
         Want self = new Want(item);
-        for (ItemWorth.Recipe r : ItemWorth.recipes(item, ItemWorth.CRAFT)) {
-            if (packing(item, r)) continue;
-            alts.add(new Alt(sh(item) + " from " + ingredients(r), aside(c, self, () -> craft(c, item, lack, r))));
+        for (ItemWorth.Recipe r : mapTrimmed(c, item)) {
+            if (ItemWorth.SMELT.equals(r.kind())) alts.add(new Alt("smelting " + sh(item) + " from " + ingredients(r), aside(c, self, () -> smelt(c, item, lack, r))));
+            else alts.add(new Alt(sh(item) + " from " + ingredients(r), aside(c, self, () -> craft(c, item, lack, r))));
         }
-        for (ItemWorth.Recipe r : ItemWorth.recipes(item, ItemWorth.SMELT)) alts.add(new Alt("smelting " + sh(item) + " from " + ingredients(r), aside(c, self, () -> smelt(c, item, lack, r))));
         alts.addAll(sourceAlts(c, item, item, lack, c.w.seenAll().apply(item)));
         alts.addAll(huntAlts(c, item, lack));
         if (c.w.seenAll().apply(item).isEmpty()) alts.addAll(stripAlts(c, item, item, lack));   // 0.39.z43: mine at the ore's level

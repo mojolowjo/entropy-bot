@@ -911,6 +911,8 @@ strip.areaPriorFaces	200.0
 strip.areaLookCells	24.0
 strip.areaMinFaces	100.0
 strip.freshStartBlocks	48.0
+recipeMap.on	1.0
+recipeMap.ways	4.0
 strip.areaMinFactor	0.5
 cave.exploreMinutes	10.0
 cave.doneExplored	0.9

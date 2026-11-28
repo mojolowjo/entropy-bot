@@ -115,41 +115,51 @@ public final class RecipeMap {
      */
     public Pick pick(String item, Map<String, Integer> bag) {
         Pick best = null;
-        List<RecipeData> ways = byOutput.getOrDefault(item, List.of());
-        for (RecipeData r : ways) {
-            Map<String, Integer> left = new HashMap<>(bag);
-            double rawSpend = 0, steps = 1;
-            List<String> picks = new ArrayList<>();
-            boolean ok = true;
-            for (Crafter.Need n : r.needs()) {
-                String chosen = null;
-                double cRaw = 0, cSteps = 0;
-                int cUse = 0;
-                for (String alt : n.alts()) {
-                    int have = Math.min(left.getOrDefault(alt, 0), n.amount());
-                    int rest = n.amount() - have;
-                    Price p = prices.get(alt);
-                    if (rest > 0 && p == null) continue;
-                    double ar = rest == 0 ? 0 : rest * p.raw(), as = rest == 0 ? 0 : rest * p.steps();
-                    if (chosen == null || ar < cRaw - MapBuilder.tol(cRaw) || (Math.abs(ar - cRaw) <= MapBuilder.tol(cRaw) && as < cSteps - MapBuilder.tol(cSteps))) {
-                        chosen = alt;
-                        cRaw = ar;
-                        cSteps = as;
-                        cUse = have;
-                    }
-                }
-                if (chosen == null) { ok = false; break; }
-                if (cUse > 0) left.merge(chosen, -cUse, Integer::sum);
-                rawSpend += cRaw;
-                steps += cSteps;
-                picks.add(chosen);
-            }
-            if (!ok) continue;
-            Pick p = new Pick(r.id(), picks, rawSpend, steps);
-            if (best == null || p.rawSpend < best.rawSpend - MapBuilder.tol(best.rawSpend)
-                    || (Math.abs(p.rawSpend - best.rawSpend) <= MapBuilder.tol(best.rawSpend) && p.steps < best.steps - MapBuilder.tol(best.steps))) best = p;
+        for (RecipeData r : byOutput.getOrDefault(item, List.of())) {
+            Pick p = cost(r, bag);
+            if (p != null && (best == null || cheaper(p, best))) best = p;
         }
         return best;
+    }
+
+    /** The recipes in the map that make the item, by id. */
+    public List<RecipeData> recipesFor(String item) { return byOutput.getOrDefault(item, List.of()); }
+
+    /** One batch of the recipe given the bag (taken first), the rest at the map's price; null when a need has no way. */
+    public Pick cost(RecipeData r, Map<String, Integer> bag) {
+        Map<String, Integer> left = new HashMap<>(bag);
+        double rawSpend = 0, steps = 1;
+        List<String> picks = new ArrayList<>();
+        for (Crafter.Need n : r.needs()) {
+            String chosen = null;
+            double cRaw = 0, cSteps = 0;
+            int cUse = 0;
+            for (String alt : n.alts()) {
+                int have = Math.min(left.getOrDefault(alt, 0), n.amount());
+                int rest = n.amount() - have;
+                Price p = prices.get(alt);
+                if (rest > 0 && p == null) continue;
+                double ar = rest == 0 ? 0 : rest * p.raw(), as = rest == 0 ? 0 : rest * p.steps();
+                if (chosen == null || ar < cRaw - MapBuilder.tol(cRaw) || (Math.abs(ar - cRaw) <= MapBuilder.tol(cRaw) && as < cSteps - MapBuilder.tol(cSteps))) {
+                    chosen = alt;
+                    cRaw = ar;
+                    cSteps = as;
+                    cUse = have;
+                }
+            }
+            if (chosen == null) return null;
+            if (cUse > 0) left.merge(chosen, -cUse, Integer::sum);
+            rawSpend += cRaw;
+            steps += cSteps;
+            picks.add(chosen);
+        }
+        return new Pick(r.id(), picks, rawSpend, steps);
+    }
+
+    /** Fewer raw items to get, then fewer crafts. */
+    static boolean cheaper(Pick a, Pick b) {
+        return a.rawSpend < b.rawSpend - MapBuilder.tol(b.rawSpend)
+                || (Math.abs(a.rawSpend - b.rawSpend) <= MapBuilder.tol(b.rawSpend) && a.steps < b.steps - MapBuilder.tol(b.steps));
     }
 
     /** {@link #pick}'s answer: the recipe, the item per need, the raw items still to get and the crafts, for one batch. */
