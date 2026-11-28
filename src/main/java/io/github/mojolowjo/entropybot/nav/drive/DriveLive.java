@@ -73,7 +73,7 @@ public final class DriveLive {
                 case "status":
                     return "nav: " + (pilot.driving() ? pilot.name() + " driving, " + pilot.where() : driver.task() == null ? "idle" : Driver.name(driver.task()) + " running")
                             + ", keys " + keys + "; last: " + last + "; " + check.status() + "; " + pilot.steerStatus()
-                            + (steer == null ? "" : ", " + steer.status());
+                            + (steer == null ? "" : ", " + steer.status()) + "; " + failures.status() + " (failures: <world>/nav/nav-failures.jsonl)";
                 case "stop": {
                     String line = driver.stop("aa nav stop");
                     String route = stopRoute("aa nav stop");
@@ -93,7 +93,7 @@ public final class DriveLive {
                 case "place":
                     return start(new Driver.Place(new BetterBlockPos(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3]))));
                 case "go":
-                    return go(new BetterBlockPos(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3])),
+                    return go(new BetterBlockPos(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3])), 0,
                             java.util.Arrays.asList(a).subList(4, a.length).contains("parkour"), java.util.Arrays.asList(a).subList(4, a.length).contains("walk"));
                 default:
                     return USAGE;
@@ -125,16 +125,91 @@ public final class DriveLive {
         if (line != null) {
             check.realEnded(io.github.mojolowjo.entropybot.nav.check.CheckBook.Real.UNKNOWN, why);
         }
+        tripEnded(false, Trip.Stage.STOPPED, why);
         return line;
     }
 
-    private String go(BetterBlockPos goal, boolean parkour, boolean walk) {
+    // ---- front door F1 (to-do/nav-front-door.md): a trip a caller can read, and every failure logged ----
+
+    private Trip trip;
+    private long tripStart;
+    private final NavFailures failures = new NavFailures();
+
+    /** The last trip (running, arrived or failed), or null before the first. */
+    public Trip trip() { return trip; }
+
+    /**
+     * Front door: a walk to x y z (within {@code near}, 0 = the cell) with our planner and pilot, walk only (no break,
+     * no place: m0j 2026-11-28, "if the movement is pretty solid then we can add in breaking and placing"). Null when
+     * it started (read {@link #trip()}), else why not (the trip is then FAILED with that reason).
+     */
+    public String startTrip(int x, int y, int z, int near, String name) {
+        String r = go(new BetterBlockPos(x, y, z), near, false, true, name);
+        return trip != null && trip.running() ? null : r;
+    }
+
+    /** Ends the running trip once: ARRIVED, or FAILED at {@code stage}; a failure of our nav goes to the log file. */
+    private void tripEnded(boolean ok, Trip.Stage stage, String why) {
+        if (trip == null || !trip.running()) return;
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
+        int[] feet = p == null ? null : new int[]{p.getBlockX(), p.getBlockY(), p.getBlockZ()};
+        long ticks = mc.level == null ? 0 : mc.level.getGameTime() - tripStart;
+        trip = ok ? trip.arrived(feet, ticks) : trip.failed(stage, why, feet, ticks);
+        String line = failures.ended(trip, System.currentTimeMillis(), ground(mc, p));
+        if (line != null) {
+            LOG.info("[entropybot] nav failure ({}): {} - {}", Trip.text(stage), trip.name(), why);
+            writeFailure(line);
+        }
+    }
+
+    /** "feet air, under grass_block, in water, head under": the ground where a trip ended. */
+    private static String ground(Minecraft mc, LocalPlayer p) {
+        if (p == null || mc.level == null) return "no world";
+        BlockPos f = p.blockPosition();
+        return "feet " + name(mc.level.getBlockState(f)) + ", under " + name(mc.level.getBlockState(f.below()))
+                + (p.isInWater() ? ", in water" : "") + (p.isUnderWater() ? ", head under" : "") + (p.isInLava() ? ", in lava" : "")
+                + (p.onClimbable() ? ", on a climbable" : "") + (p.onGround() ? "" : ", in the air");
+    }
+
+    private static final java.util.concurrent.ExecutorService WRITER = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "entropybot-nav-failures");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private static void writeFailure(String line) {
+        var files = io.github.mojolowjo.entropybot.Core.INSTANCE.files();
+        if (files == null) {
+            LOG.warn("[entropybot] nav failure not written (no world folder yet): {}", line);
+            return;
+        }
+        java.nio.file.Path d = files.worldRoot().resolve("nav");
+        WRITER.submit(() -> {
+            try {
+                java.nio.file.Files.createDirectories(d);
+                java.nio.file.Files.writeString(d.resolve("nav-failures.jsonl"), line + "\n", java.nio.charset.StandardCharsets.UTF_8,
+                        java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+            } catch (java.io.IOException | RuntimeException e) {
+                LOG.warn("[entropybot] nav failure not written to {}: {} ({})", d, e.toString(), line);
+            }
+        });
+    }
+
+    private String go(BetterBlockPos goal, int near, boolean parkour, boolean walk) {
+        return go(goal, near, parkour, walk, null);
+    }
+
+    private String go(BetterBlockPos goal, int near, boolean parkour, boolean walk, String label) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer p = mc.player;
+        String name = (label != null ? label + ": " : "") + "route to " + goal.x + " " + goal.y + " " + goal.z + (near > 0 ? " near " + near : "");
         if (p == null || mc.level == null) {
+            stopRoute("replaced by " + name);                                    // F1 review 2: the old trip ends first
+            trip = Trip.running(name, null, new int[]{goal.x, goal.y, goal.z}, near);
+            tripEnded(false, Trip.Stage.WORLD_GONE, "no world");
             return "nav: not started, no world";
         }
-        String name = "route to " + goal.x + " " + goal.y + " " + goal.z;
         var reflexes = io.github.mojolowjo.entropybot.Core.INSTANCE.reflexes;
         baritoneGrace = 0;                                                       // S4 review: no grace left over from an earlier trip
         if (baritoneDriving() && reflexes.hold()) {                             // steering S4: the trip takes over from a reflex
@@ -142,16 +217,26 @@ public final class DriveLive {
             baritoneGrace = BARITONE_GRACE_TICKS;
         }
         if (baritoneDriving() && baritoneGrace == 0) {
+            String old = stopRoute("replaced by " + name);                       // F1 review 2: the old trip ends first
+            if (old != null) {
+                say(old);
+                letGo(mc);
+            }
+            trip = Trip.running(name, here(p), new int[]{goal.x, goal.y, goal.z}, near);
+            tripEnded(false, Trip.Stage.STOPPED, "Baritone is driving");
             return "nav " + name + ": not started, Baritone is driving (aa nav waits until it is idle)";
         }
         String was = driver.stop("replaced by " + name);
-        String trip = stopRoute("replaced by " + name);
-        if (was != null || trip != null) {
-            say(was != null ? was : trip);
+        String ended = stopRoute("replaced by " + name);
+        if (was != null || ended != null) {
+            say(was != null ? was : ended);
             letGo(mc);
         }
-        this.goal = new io.github.mojolowjo.entropybot.nav.search.goals.GoalBlock(goal.x, goal.y, goal.z);
+        this.goal = near > 0 ? new io.github.mojolowjo.entropybot.nav.search.goals.GoalNear(new BlockPos(goal.x, goal.y, goal.z), near)
+                : new io.github.mojolowjo.entropybot.nav.search.goals.GoalBlock(goal.x, goal.y, goal.z);
         level = mc.level;
+        trip = Trip.running(name, here(p), new int[]{goal.x, goal.y, goal.z}, near);
+        tripStart = mc.level.getGameTime();
         parts = 0;
         this.parkour = parkour;
         this.walkOnly = walk;
@@ -171,6 +256,7 @@ public final class DriveLive {
         var path = r.getPath().orElse(null);
         if (path == null || path.steps().isEmpty()) {
             String line = name + ": no route (" + r.getType().name().toLowerCase(java.util.Locale.ROOT) + (r.failure() == null ? "" : ", " + r.failure()) + ", " + ms + " ms) [failed]";
+            tripEnded(false, Trip.Stage.NO_ROUTE, line.substring(name.length() + 2).replace(" [failed]", ""));
             stopRoute("no route");
             say(line);
             return line;
@@ -300,6 +386,11 @@ public final class DriveLive {
     /** Review 2026-11-27: after a failed tick the driver stops and lets go, so no key stays held. */
     public void panic(Throwable why) {
         try {
+            // F1 review 3: the trip ends as an error, then the pilot and driver stop (each guarded, so a failing
+            // bookkeeping step never leaves the pilot driving into the same error every tick)
+            try { tripEnded(false, Trip.Stage.ERROR, "error: " + why); } catch (RuntimeException e) { Quiet.warn("DriveLive.panic: the trip's end was not recorded", e); }
+            String route = pilot.stop("error: " + why);
+            if (route != null) say(route + " [failed]");
             String line = driver.stop("error: " + why);
             letGo(Minecraft.getInstance());
             if (line != null) {
@@ -474,6 +565,7 @@ public final class DriveLive {
     /** One pilot tick: the move's keys, the head's yaw (walking turns at walkTurn a tick), sprint, the trip's next part. */
     private void pilotTick(Minecraft mc, LocalPlayer p) {
         if (p == null || mc.level == null) {
+            tripEnded(false, Trip.Stage.WORLD_GONE, "the world is gone");
             String line = stopRoute("the world is gone");
             keys.releaseAll();
             sprinting = false;
@@ -511,10 +603,12 @@ public final class DriveLive {
             keys.releaseAll();                                                 // nothing held while the next part is searched
             if (parts >= MAX_PARTS) {
                 letGo(mc);
+                tripEnded(false, Trip.Stage.GAVE_UP, "gave up after " + parts + " parts, the goal not reached");
+                pilot.stop("gave up");
                 say(pilot.name() + ": gave up after " + parts + " parts, the goal not reached [failed]");
                 return;
             }
-            String line = plan(p, pilot.name() == null ? "route" : pilot.name(), false);
+            plan(p, pilot.name() == null ? "route" : pilot.name(), false);
             if (!pilot.driving()) {
                 letGo(mc);
             }
@@ -545,6 +639,8 @@ public final class DriveLive {
                             : Pilot.letGo(act.ended()) ? io.github.mojolowjo.entropybot.nav.check.CheckBook.Real.UNKNOWN   // PR 6 review: not the route's fault
                             : io.github.mojolowjo.entropybot.nav.check.CheckBook.Real.FAILED,
                     act.ended().substring(Math.max(0, act.ended().indexOf(": ") + 2)));
+            tripEnded(act.ok(), Pilot.letGo(act.ended()) ? Trip.Stage.STOPPED : Trip.Stage.MOVE_FAILED,     // F1 review 1: a pause, Baritone or a world change is not our nav's failure
+                    act.ended().substring(Math.max(0, act.ended().indexOf(": ") + 2)));
             letGo(mc);
             say(act.ended() + (act.ok() ? "" : " [failed]"));
             return;
@@ -572,6 +668,7 @@ public final class DriveLive {
         boolean fresh = wish == null || wish.place() != h.place() || !wish.cell().equals(h.cell());
         wish = h;
         if (!h.place() && fresh && Guard.INSTANCE.vetoBreak(pos)) {
+            tripEnded(false, Trip.Stage.GUARD, "the guard refuses to break " + pos.toShortString());
             String line = stopRoute("the guard refuses to break " + pos.toShortString() + " (its log line says why)");
             letGo(mc);
             say(line + " [failed]");
@@ -646,6 +743,8 @@ public final class DriveLive {
             return true;
         }
     }
+
+    private static int[] here(LocalPlayer p) { return new int[]{p.getBlockX(), p.getBlockY(), p.getBlockZ()}; }
 
     private void say(String line) {
         last = line;
