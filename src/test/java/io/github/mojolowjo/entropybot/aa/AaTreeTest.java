@@ -315,7 +315,7 @@ class AaTreeTest {
         tree.tick(bb);
         String s = tracer.snapshot(clock.now(), true, tree.driver(), bb.taskJson(clock.now()), bb.in);
         assertTrue(s.contains("{\"id\":\"root\",\"s\":\"RUNNING\"}"), s);
-        assertTrue(s.contains("{\"id\":\"danger\",\"s\":\"FAILURE\"}"), s);
+        assertFalse(s.contains("{\"id\":\"danger\","), "no danger guard (m0j 2026-11-28): " + s);
         assertTrue(s.contains("{\"id\":\"needs.tableFurnace\",\"s\":\"RUNNING\"}"), s);
     }
 }
