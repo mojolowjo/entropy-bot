@@ -187,6 +187,35 @@ public enum MoveCatalog {
         public void apply(SearchContext context, int x, int y, int z, MutableMoveResult result) {
             ParkourCost.cost(context, x, y, z, Direction.WEST, result);
         }
+    },
+
+    /** Diagonal jumps (m0j 2026-11-29): ours, after the fork's moves (DiagJumpCost; level or one up). */
+    PARKOUR_DIAG_NORTHEAST(+2, 0, -2, false, true) {
+        @Override
+        public void apply(SearchContext context, int x, int y, int z, MutableMoveResult result) {
+            DiagJumpCost.cost(context, x, y, z, +1, -1, result);
+        }
+    },
+    /** Diagonal jumps (m0j 2026-11-29): ours, after the fork's moves (DiagJumpCost; level or one up). */
+    PARKOUR_DIAG_NORTHWEST(-2, 0, -2, false, true) {
+        @Override
+        public void apply(SearchContext context, int x, int y, int z, MutableMoveResult result) {
+            DiagJumpCost.cost(context, x, y, z, -1, -1, result);
+        }
+    },
+    /** Diagonal jumps (m0j 2026-11-29): ours, after the fork's moves (DiagJumpCost; level or one up). */
+    PARKOUR_DIAG_SOUTHEAST(+2, 0, +2, false, true) {
+        @Override
+        public void apply(SearchContext context, int x, int y, int z, MutableMoveResult result) {
+            DiagJumpCost.cost(context, x, y, z, +1, +1, result);
+        }
+    },
+    /** Diagonal jumps (m0j 2026-11-29): ours, after the fork's moves (DiagJumpCost; level or one up). */
+    PARKOUR_DIAG_SOUTHWEST(-2, 0, +2, false, true) {
+        @Override
+        public void apply(SearchContext context, int x, int y, int z, MutableMoveResult result) {
+            DiagJumpCost.cost(context, x, y, z, -1, +1, result);
+        }
     };
 
     /** The four sides and down: where a placed block can lean (Baritone's constant on {@code Movement}). */

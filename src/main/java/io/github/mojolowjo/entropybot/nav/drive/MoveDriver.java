@@ -149,6 +149,7 @@ public abstract class MoveDriver {
             case DOWNWARD -> new Downward(s);
             case PILLAR -> new Pillar(s);
             case PARKOUR_NORTH, PARKOUR_SOUTH, PARKOUR_EAST, PARKOUR_WEST -> new Parkour(s);
+            case PARKOUR_DIAG_NORTHEAST, PARKOUR_DIAG_NORTHWEST, PARKOUR_DIAG_SOUTHEAST, PARKOUR_DIAG_SOUTHWEST -> new DiagJump(s);
             case TRAVERSE_NORTH, TRAVERSE_SOUTH, TRAVERSE_EAST, TRAVERSE_WEST -> new Traverse(s);
             case ASCEND_NORTH, ASCEND_SOUTH, ASCEND_EAST, ASCEND_WEST -> new Ascend(s);
             case DESCEND_NORTH, DESCEND_SOUTH, DESCEND_EAST, DESCEND_WEST -> s.dest().y == s.src().y - 1 ? new Descend(s) : new Fall(s);
@@ -645,6 +646,63 @@ public abstract class MoveDriver {
                 }
             }
             return run(k, yaw);
+        }
+    }
+
+    /**
+     * Diagonal jumps (m0j 2026-11-29, DiagJumpCost): sprint at the landing cell and jump as the feet leave the start's
+     * cell (the corner gap is 1.41 blocks: no late take-off needed); over the landing cell the head keeps the jump's
+     * heading (the camera flick fix), and the move is done once the feet are down in it.
+     */
+    static final class DiagJump extends MoveDriver {
+        /** Past the start's centre along the jump (blocks); the 0.6-wide body is held up by the start until about 1.13. */
+        static final double JUMP_AT = 0.4;                                     // structural: hitbox geometry
+        /** Along the jump (blocks) where the keys let go in the air: the landing's centre is 2.83 on, its far edge 3.96. */
+        static final double LAND_AT = 2.4;                                     // structural: hitbox geometry
+
+        DiagJump(Step s) {
+            super(s);
+        }
+
+        @Override
+        protected MoveAct drive(Body b, MoveWorld w, Hands h) {
+            BetterBlockPos feet = b.feet();
+            if (feet.y < src.y) {
+                return fail("fell short of the jump (feet at y " + feet.y + ")");
+            }
+            EnumSet<Keys.Key> k = keys(Keys.Key.FORWARD);
+            k.add(Keys.Key.SPRINT);
+            float heading = LookMath.toward(src.x + 0.5, 0, src.z + 0.5, dest.x + 0.5, 0, dest.z + 0.5).yaw();
+            if (feet.x == dest.x && feet.z == dest.z && feet.y == dest.y && b.y() - feet.y < 0.094) {   // structural: the fork's lily-pad height
+                return done();
+            }
+            double dx = Integer.signum(dest.x - src.x), dz = Integer.signum(dest.z - src.z);
+            double along = ((b.x() - (src.x + 0.5)) * dx + (b.z() - (src.z + 0.5)) * dz) / Math.sqrt(2);
+            // cloud diagonal course (m0j 2026-11-29, trace at 3002 201 3002): a sprint jump flew over the 1x1 landing
+            // pillar and fell past it (0.2 a tick on each axis for 12 ticks). In the air, the keys let go once the body is
+            // near the landing's centre: with no push, air drag (0.91 a tick) eats the speed and it drops onto the cell.
+            // second trace: a level jump with the keys held to 2.4 still came down at x 3005.3, past the pillar's edge
+            // (taken off at 3003.0 with 0.2 a tick on each axis); letting go just after take-off drifts about 1.5 on each
+            // axis and lands near the centre.
+            if (!b.onGround() && b.y() - src.y > 0.0001 && along >= (dest.y == src.y ? io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.diagLetGo") : LAND_AT)) {
+                return run(keys(), heading);
+            }
+            // landed on the dest block with the centre just past its cell (the 0.6 body still stands on it): step back
+            // onto the cell's centre without a jump.
+            if (b.onGround() && feet.y == dest.y && Math.abs(b.x() - (dest.x + 0.5)) < 0.8 && Math.abs(b.z() - (dest.z + 0.5)) < 0.8   // structural: half a block + the half-body
+                    && (feet.x != dest.x || feet.z != dest.z) && along > 2.0) {    // structural: past the corner cell
+                return run(keys(Keys.Key.FORWARD), yawTo(b, dest));
+            }
+            if (feet.x == dest.x && feet.z == dest.z) {
+                return run(k, heading);
+            }
+            // cloud diagonal course: landing a jump on a 1x1 pillar at its near corner, the feet's cell was still the last
+            // one, and jumping "off the start's cell" there fell short. The jump goes once the body is this far past the
+            // start's centre along the jump (or it is already rising).
+            if (along >= JUMP_AT || b.y() - src.y > 0.0001) {                       // structural: rising
+                k.add(Keys.Key.JUMP);
+            }
+            return run(k, yawTo(b, dest));
         }
     }
 }

@@ -101,6 +101,25 @@ public record MoveShape(List<BetterBlockPos> breaks, BetterBlockPos place, Set<B
                 // MovementParkour: place = src.relative(dir, dist).below(ascend ? 0 : 1) = the cell under dest either way
                 return new MoveShape(List.of(), src.relative(dir, dist).below(dest.y > src.y ? 0 : 1), v);
             }
+            case PARKOUR_DIAG_NORTHEAST:
+            case PARKOUR_DIAG_NORTHWEST:
+            case PARKOUR_DIAG_SOUTHEAST:
+            case PARKOUR_DIAG_SOUTHWEST: {
+                // diagonal jumps (ours, DiagJumpCost): nothing broken or placed; the body may be over the corner cell and
+                // the four cells beside the line, feet or head high, and at the ends
+                int dx = Integer.signum(move.xOffset), dz = Integer.signum(move.zOffset);
+                Set<BetterBlockPos> v = new LinkedHashSet<>();
+                v.add(src);
+                int[][] sweep = {{dx, dz}, {dx, 0}, {0, dz}, {2 * dx, dz}, {dx, 2 * dz}};
+                for (int[] c : sweep) {
+                    for (int y = 0; y < 3; y++) {
+                        v.add(new BetterBlockPos(src.x + c[0], src.y + y, src.z + c[1]));
+                    }
+                }
+                v.add(dest);
+                v.add(dest.above());
+                return new MoveShape(List.of(), null, v);
+            }
             default:
                 throw new IllegalArgumentException("no shape for " + move);
         }

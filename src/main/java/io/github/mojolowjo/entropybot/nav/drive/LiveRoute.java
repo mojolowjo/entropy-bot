@@ -108,6 +108,7 @@ final class LiveRoute {
         // front door F2: the guard's prices (keep-out and danger boxes, protected blocks, lava) in our search, as in Baritone's
         SearchContext c = new SearchContext(CONFIGS[k], RULESETS[k], view, body, new io.github.mojolowjo.entropybot.baritone.CostAdvisorHook.Ours());
         if (parkour && Tuning.i("nav.longJump") != 0) c.parkourReach = 5;     // 4-block jumps (m0j 2026-11-29): a 4-air gap
+        if (parkour && Tuning.i("nav.diagJump") != 0) c.diagJump = true;      // diagonal jumps (m0j 2026-11-29)
         return new LiveRoute(view, c);
     }
 

@@ -68,6 +68,8 @@ public class SearchContext {
     public int parkourReach = 4;                                               // structural: the fork's farthest landing
     /** 4-block jumps review 2: the search's start cell (no 4-air jump from it: the bot may be standing); unset = none. */
     public int startX = Integer.MIN_VALUE, startY, startZ;
+    /** Diagonal jumps (m0j 2026-11-29): 2 by 2 jumps over one corner cell, flat or up one (DiagJumpCost). Set by the caller. */
+    public boolean diagJump;
 
     public boolean isSearchStart(int x, int y, int z) {
         return x == startX && y == startY && z == startZ;
