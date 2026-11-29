@@ -26,4 +26,6 @@ public record Choice(String name, int forward, int left, boolean jump, boolean s
 
     /** Standing still: what the body does before the first try. */
     public static final Choice STILL = new Choice("still", 0, 0, false, false, false, 0f);
+    /** The second parts of a finer try (m0j 2026-11-29: more precise): let go, or brake. */
+    public static final List<Choice> THEN = List.of(STILL, new Choice("back", -1, 0, false, false, false, 0f));
 }

@@ -162,7 +162,7 @@ public final class DriveLive {
         int fanAt = planning ? r.fans.size() - 1 : Math.min(at, r.fans.size() - 1);
         for (int i = fanAt; i >= 0 && i > fanAt - 3; i--) {                    // the tries are kept every other tick: the nearest
             if (!r.fans.get(i).isEmpty()) {
-                SimShow.fan(r.fans.get(i), plan.frames().get(Math.min(i, n - 1)).choice().name());
+                SimShow.fan(r.fans.get(i), plan.frames().get(Math.min(i, n - 1)).option());
                 break;
             }
         }
