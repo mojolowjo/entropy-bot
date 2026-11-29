@@ -659,8 +659,6 @@ public abstract class MoveDriver {
         static final double JUMP_AT = 0.4;                                     // structural: hitbox geometry
         /** Along the jump (blocks) where the keys let go in the air: the landing's centre is 2.83 on, its far edge 3.96. */
         static final double LAND_AT = 2.4;                                     // structural: hitbox geometry
-        /** The same for a level jump, which stays in the air longer: let go just after take-off (about 1.5 blocks of drift per axis). */
-        static final double LAND_AT_LEVEL = 1.0;                               // structural: air drag 0.91 over 12 ticks
 
         DiagJump(Step s) {
             super(s);
@@ -686,7 +684,7 @@ public abstract class MoveDriver {
             // second trace: a level jump with the keys held to 2.4 still came down at x 3005.3, past the pillar's edge
             // (taken off at 3003.0 with 0.2 a tick on each axis); letting go just after take-off drifts about 1.5 on each
             // axis and lands near the centre.
-            if (!b.onGround() && b.y() - src.y > 0.0001 && along >= (dest.y == src.y ? LAND_AT_LEVEL : LAND_AT)) {
+            if (!b.onGround() && b.y() - src.y > 0.0001 && along >= (dest.y == src.y ? io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.diagLetGo") : LAND_AT)) {
                 return run(keys(), heading);
             }
             // landed on the dest block with the centre just past its cell (the 0.6 body still stands on it): step back
