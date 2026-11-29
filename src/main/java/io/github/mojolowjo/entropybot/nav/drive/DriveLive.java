@@ -279,7 +279,7 @@ public final class DriveLive {
         if (book != null && f.equals(bookFile)) return book;
         saveBook();                                                             // another world: the old book first
         book = new io.github.mojolowjo.entropybot.nav.steer.ScenarioBook(io.github.mojolowjo.entropybot.aa.brain.Tuning.i("steer.bookMisses"),
-                io.github.mojolowjo.entropybot.aa.brain.Tuning.i("steer.bookMax"));
+                io.github.mojolowjo.entropybot.aa.brain.Tuning.i("steer.bookMax"), io.github.mojolowjo.entropybot.aa.brain.Tuning.i("steer.bookPerSpot"));
         bookFile = f;
         if (java.nio.file.Files.exists(f)) {
             try {
@@ -305,7 +305,8 @@ public final class DriveLive {
                 java.nio.file.Files.write(tmp, lines, java.nio.charset.StandardCharsets.UTF_8);
                 java.nio.file.Files.move(tmp, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             } catch (java.io.IOException | RuntimeException e) {
-                LOG.warn("[entropybot] scenario book not written to {}: {}", f, e.toString());
+                LOG.warn("[entropybot] scenario book not written to {}: {}; written again after the next trip", f, e.toString());
+                Minecraft.getInstance().execute(() -> { if (book != null && f.equals(bookFile)) book.unsaved(); });
             }
         });
     }

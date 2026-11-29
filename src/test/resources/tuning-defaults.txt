@@ -987,6 +987,7 @@ nav.retries	3.0
 steer.airLow	100.0
 steer.bookMax	20000.0
 steer.bookMisses	2.0
+steer.bookPerSpot	3.0
 steer.every	2.0
 steer.giveUpTicks	60.0
 steer.hold	4.0
