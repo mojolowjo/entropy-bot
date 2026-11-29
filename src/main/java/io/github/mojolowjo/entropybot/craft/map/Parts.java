@@ -158,12 +158,13 @@ public final class Parts {
         path.remove(item);
     }
 
-    /** A furnace-type recipe (it burns fuel): smelting, blasting, smoking. */
+    /**
+     * A furnace recipe (it burns fuel). The map holds only crafting and furnace recipes (RecipeMapGame), so the recipe's
+     * own type says it; blasting, smoking and machine types come with plan 5c and their station's own data.
+     */
     static boolean furnace(RecipeData r) {
-        return FURNACE_TYPES.contains(r.type());
+        return RecipeData.SMELTING.equals(r.type());
     }
-
-    static final Set<String> FURNACE_TYPES = Set.of(RecipeData.SMELTING, "minecraft:blasting", "minecraft:smoking");
 
     /** Coal, or charcoal when the bag holds more charcoal. */
     static String fuel(Map<String, Integer> bag) {

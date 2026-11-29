@@ -70,10 +70,8 @@ class PartsTest {
     void onlyFurnaceRecipesBurnFuel() {
         MapFixtures f = vanilla();
         f.recipes.add(new RecipeData(M + "stone_bricks_cut", "minecraft:stonecutting", M + "stone_bricks", 1, 0, 0, true, List.of(List.of(M + "cobblestone"))));
-        f.recipes.add(new RecipeData(M + "iron_blast", "minecraft:blasting", M + "iron_nugget", 1, 0, 0, true, List.of(List.of(M + "raw_iron"))));
         RecipeMap map = f.build();
         assertEquals(wants("cobblestone", 4), Parts.of(map, M + "stone_bricks", 4, Map.of(), false, 0).wants());
-        assertEquals(wants("raw_iron", 2, "coal", 1), Parts.of(map, M + "iron_nugget", 2, Map.of(), false, 0).wants());
     }
 
     @Test
