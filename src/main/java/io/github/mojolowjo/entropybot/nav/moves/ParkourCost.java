@@ -95,7 +95,7 @@ public final class ParkourCost implements ActionCosts {
         } else if (standingOn.getBlock() == Blocks.SOUL_SAND) {
             maxJump = 2; // 1 block gap
         } else if (context.canSprint) {
-            maxJump = 4;
+            maxJump = context.parkourReach;                                    // the fork's 4; 5 with nav.longJump (a 4-air gap)
         } else {
             maxJump = 3;
         }
@@ -134,7 +134,7 @@ public final class ParkourCost implements ActionCosts {
             if ((landingOn.getBlock() != Blocks.FARMLAND && BlockRules.canWalkOn(context, destX, y - 1, destZ, landingOn))
                     || (Math.min(16, context.frostWalker + 2) >= i && BlockRules.canUseFrostWalker(context, landingOn))
             ) {
-                if (checkOvershootSafety(context, destX + xDiff, y, destZ + zDiff)) {
+                if (checkOvershootSafety(context, destX + xDiff, y, destZ + zDiff) && (i < 5 || !context.isSearchStart(x, y, z) && runUp(context, x - xDiff, y, z - zDiff) && runUp(context, x - 2 * xDiff, y, z - 2 * zDiff))) {
                     res.x = destX;
                     res.y = y;
                     res.z = destZ;
@@ -156,7 +156,7 @@ public final class ParkourCost implements ActionCosts {
             return;
         }
         // check parkour jumps from largest to smallest for positions to place blocks
-        for (int i = verifiedMaxJump; i > 1; i--) {
+        for (int i = Math.min(verifiedMaxJump, 4); i > 1; i--) {              // review 2026-11-29: a placed landing is at most the fork's 4 (no run-up check here)
             int destX = x + i * xDiff;
             int destZ = z + i * zDiff;
             BlockState toReplace = context.get(destX, y - 1, destZ);
@@ -188,6 +188,16 @@ public final class ParkourCost implements ActionCosts {
         }
     }
 
+    /**
+     * 4-block jumps review 2: a 4-air jump needs full sprint speed, so it is never planned from the part's own start (the
+     * bot may be standing: 10 of 10 fell short from a standstill at the edge, backing up one or two cells too) and needs two
+     * run-up cells behind its start (floor, feet and head free).
+     */
+    private static boolean runUp(SearchContext context, int x, int y, int z) {
+        return BlockRules.canWalkOn(context, x, y - 1, z, context.bsi.get0(x, y - 1, z))
+                && BlockRules.fullyPassable(context, x, y, z) && BlockRules.fullyPassable(context, x, y + 1, z);
+    }
+
     private static boolean checkOvershootSafety(SearchContext context, int x, int y, int z) {
         BlockView bsi = context.bsi;
         // we're going to walk into these two blocks after the landing of the parkour anyway, so make sure they aren't avoidWalkingInto
@@ -202,6 +212,8 @@ public final class ParkourCost implements ActionCosts {
                 return WALK_ONE_BLOCK_COST * 3;
             case 4:
                 return SPRINT_ONE_BLOCK_COST * 4;
+            case 5:
+                return SPRINT_ONE_BLOCK_COST * 5;                             // 4-block jumps (m0j 2026-11-29)
             default:
                 throw new IllegalStateException("LOL " + dist);
         }

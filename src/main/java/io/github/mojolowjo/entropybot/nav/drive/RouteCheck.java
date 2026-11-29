@@ -46,7 +46,8 @@ final class RouteCheck {
         if (!on()) return;
         Job j = new Job(book.newPart(), gameTick);
         job = j;
-        long t0 = System.nanoTime();
+        long t0 = System.nanoTime(), gc0 = gcCount();
+        String what = "part " + j.part + " start";
         try {
             MoveDriver.MoveWorld w = route.world();
             int hands = firstHands(path, w);
@@ -56,7 +57,9 @@ final class RouteCheck {
                 j.verdict(CheckBook.Ghost.FLOWN, "move 1 needs the hands");
                 return;
             }
+            long g0 = System.nanoTime();
             j.ghost = GhostPlayer.of(p);
+            what += String.format(java.util.Locale.ROOT, ": ghost built in %.1f ms", (System.nanoTime() - g0) / 1e6);
             j.pilot.start(fly, "ghost");
             j.route = route;
             j.walkTurn = walkTurn;
@@ -66,8 +69,23 @@ final class RouteCheck {
         } catch (RuntimeException | LinkageError e) {
             error(j, e);
         } finally {
-            book.cost((System.nanoTime() - t0) / 1e6);                        // PR 6 review: the scan and the ghost's build count too
+            book.cost((System.nanoTime() - t0) / 1e6, what, gcCount() != gc0, -1, 0);   // PR 6 review: the scan and the ghost's build count too
         }
+    }
+
+    /** Slow tick (m0j 2026-11-29): the JVM's collections so far, to say when a slow tick had a GC in it. Loader notes: java.lang.management. */
+    private static long gcCount() {
+        long n = 0;
+        for (var b : java.lang.management.ManagementFactory.getGarbageCollectorMXBeans()) n += Math.max(0, b.getCollectionCount());
+        return n;
+    }
+
+    /** Bytes this thread has allocated so far, or -1 where the JVM does not say (com.sun.management, HotSpot). */
+    private static long allocated() {
+        if (java.lang.management.ManagementFactory.getThreadMXBean() instanceof com.sun.management.ThreadMXBean t && t.isThreadAllocatedMemorySupported()) {
+            return t.getCurrentThreadAllocatedBytes();
+        }
+        return -1;
     }
 
     /** One game tick: the ghost flies under the budget. Never throws. */
@@ -75,7 +93,8 @@ final class RouteCheck {
         gameTick++;
         Job j = job;
         if (j == null || j.ghostDone()) return;
-        long t0 = System.nanoTime();
+        long t0 = System.nanoTime(), gc0 = gcCount(), a0 = allocated();
+        int steps = 0;
         try {
             CheckBudget budget = new CheckBudget(Tuning.i("ghost.ticksPerTick"), Tuning.get("ghost.msPerTick"), Tuning.i("ghost.deadlineTicks"));
             if (budget.late(gameTick - j.startTick)) {
@@ -83,7 +102,6 @@ final class RouteCheck {
                 return;
             }
             MoveDriver.MoveWorld w = j.route.world();
-            int steps = 0;
             while (!j.ghostDone() && budget.mayStep(steps, (System.nanoTime() - t0) / 1e6)) {
                 j.step(w);
                 steps++;
@@ -91,7 +109,8 @@ final class RouteCheck {
         } catch (RuntimeException | LinkageError e) {
             error(j, e);
         } finally {
-            book.cost((System.nanoTime() - t0) / 1e6);
+            long a1 = allocated();
+            book.cost((System.nanoTime() - t0) / 1e6, "part " + j.part + ": " + steps + " ghost steps", gcCount() != gc0, a0 < 0 || a1 < 0 ? -1 : a1 - a0, steps);
             j.tryClose();
         }
     }
