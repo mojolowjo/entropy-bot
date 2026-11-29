@@ -88,6 +88,8 @@ public final class DriveLive {
                     return start(new Driver.Break(new BetterBlockPos(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3]))));
                 case "place":
                     return start(new Driver.Place(new BetterBlockPos(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3]))));
+                case "show":
+                    return show(a.length > 1 ? a[1] : "on");
                 case "go":
                     return go(new BetterBlockPos(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3])), 0,
                             java.util.Arrays.asList(a).subList(4, a.length).contains("parkour"), java.util.Arrays.asList(a).subList(4, a.length).contains("walk"));
@@ -99,7 +101,44 @@ public final class DriveLive {
         }
     }
 
-    static final String USAGE = "usage: aa nav look <yaw> <pitch> | walk <blocks> | break <x y z> | place <x y z> | go <x y z> [parkour] [walk] | travel <x y z> [near <n>] | stop | status";
+    static final String USAGE = "usage: aa nav look <yaw> <pitch> | walk <blocks> | break <x y z> | place <x y z> | go <x y z> [parkour] [walk] | travel <x y z> [near <n>] | stop | status | show [on|slow|off]";
+
+    /** The tick rate {@code aa nav show slow} sets (the client follows a slower server tick rate: ClockMixinMinecraft). */
+    static final int SLOW_RATE = 4;                                           // structural: a fifth of normal speed, slow enough to follow a jump by eye
+    private boolean slowSet;
+
+    /**
+     * aa nav show (m0j 2026-11-29: see the simulation before it decides): on draws the steerer's tries and the route
+     * checker's flight in the world (SimShowRender); slow also sets the game's tick rate to {@link #SLOW_RATE} with the
+     * vanilla {@code tick rate} command (needs commands allowed); off clears the drawing and puts the rate back to 20.
+     */
+    private String show(String how) {
+        LocalPlayer p = Minecraft.getInstance().player;
+        switch (how) {
+            case "on", "slow" -> {
+                SimShow.set(true);
+                if (how.equals("slow")) {
+                    if (p == null) return "nav show: on, but no world to slow down";
+                    p.connection.sendCommand("tick rate " + SLOW_RATE);
+                    slowSet = true;
+                    return "nav show: on, slow (tick rate " + SLOW_RATE + "; needs commands allowed): steerer tries green = held, white = not, red = hurts; blue = the route checker's ghost";
+                }
+                return "nav show: on: steerer tries green = held, white = not, red = hurts; blue = the route checker's ghost over the planned cells";
+            }
+            case "off" -> {
+                SimShow.set(false);
+                if (slowSet && p != null) {
+                    p.connection.sendCommand("tick rate 20");
+                    slowSet = false;
+                    return "nav show: off, tick rate 20 again";
+                }
+                return "nav show: off";
+            }
+            default -> {
+                return USAGE;
+            }
+        }
+    }
 
     /** Step 9a: parts of one trip planned at most this many times (a part ends where the search's budget ran out). */
     static final int MAX_PARTS = 20;                                         // structural: a test verb's guard against a loop
@@ -348,6 +387,7 @@ public final class DriveLive {
     public void preTick() {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
+        if (SimShow.on) SimShow.tick();
         if (pilot.driving()) {
             pilotTick(mc, p);
             return;
@@ -627,6 +667,7 @@ public final class DriveLive {
             say("steer: OFF for this trip, the ghost failed (" + e + ")");
             act = pilot.tick(b, w, hands, mc.isPaused(), baritoneDriving(), mc.level == level, r::impossible);
         }
+        if (SimShow.on && pilot.steering() != Pilot.Steer.OFF) SimShow.publishTest(pilot.heldChoice());   // aa nav show: this tick's tries
         if (pilot.steering() != lastSteer) {
             say("steer: " + pilot.steering().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ') + " at " + pilot.where()
                     + String.format(java.util.Locale.ROOT, " (feet %.1f %.1f %.1f)", p.getX(), p.getY(), p.getZ()));

@@ -61,6 +61,7 @@ final class RouteCheck {
             j.ghost = GhostPlayer.of(p);
             what += String.format(java.util.Locale.ROOT, ": ghost built in %.1f ms", (System.nanoTime() - g0) / 1e6);
             j.pilot.start(fly, "ghost");
+            if (SimShow.on) SimShow.routeStart(cells(fly));                     // aa nav show: the part's cells
             j.route = route;
             j.walkTurn = walkTurn;
             j.sensitivity = sensitivity;
@@ -110,6 +111,7 @@ final class RouteCheck {
             error(j, e);
         } finally {
             long a1 = allocated();
+            SimShow.routeFlush();
             book.cost((System.nanoTime() - t0) / 1e6, "part " + j.part + ": " + steps + " ghost steps", gcCount() != gc0, a0 < 0 || a1 < 0 ? -1 : a1 - a0, steps);
             j.tryClose();
         }
@@ -134,6 +136,18 @@ final class RouteCheck {
         if (errors == 1) LOG.warn("[entropybot] nav check: the ghost failed; this part is unchecked (error)", e);
         else if (errors % 100 == 0) LOG.warn("[entropybot] nav check: the ghost failed {} times: {}", errors, e.toString());   // structural: a count line now and then
         j.verdict(CheckBook.Ghost.UNCHECKED, "error: " + e);
+    }
+
+    /** The path's cells as x, y, z triples (aa nav show). */
+    static int[] cells(Path path) {
+        List<BetterBlockPos> ps = path.positions();
+        int[] c = new int[ps.size() * 3];
+        for (int i = 0; i < ps.size(); i++) {
+            c[i * 3] = ps.get(i).x;
+            c[i * 3 + 1] = ps.get(i).y;
+            c[i * 3 + 2] = ps.get(i).z;
+        }
+        return c;
     }
 
     /** The index of the first move that needs the hands now (a break in the way, a block to place), or -1. */
@@ -185,6 +199,7 @@ final class RouteCheck {
             ghostSays = g;
             why = reason;
             ghost = null;
+            if (job == this) SimShow.routeVerdict(g.name().toLowerCase(Locale.ROOT) + ": " + reason, g == CheckBook.Ghost.REFUSE);
             if (g == CheckBook.Ghost.REFUSE) LOG.info("[entropybot] nav check part {}: ghost refuses: {}", part, reason);
         }
 
@@ -222,6 +237,7 @@ final class RouteCheck {
             Keys.Impulse i = k.impulse(sneak);                                  // as NavInput: the sneak key scales (PR 6 review)
             boolean sprint = k.isDown(Keys.Key.SPRINT) && k.isDown(Keys.Key.FORWARD) && food && !g.horizontalCollision;
             g.step(new GhostInput(i.forward(), i.left(), k.isDown(Keys.Key.JUMP), sprint, k.isDown(Keys.Key.SNEAK), yaw, pitch));
+            SimShow.routePoint(g.getX(), g.getY(), g.getZ());
         }
 
         void tryClose() {

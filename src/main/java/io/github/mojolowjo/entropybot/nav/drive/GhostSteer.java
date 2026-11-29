@@ -80,6 +80,7 @@ final class GhostSteer implements Pilot.Ghost, Sim {
         if (g == null || g.level() != real.level()) g = GhostPlayer.of(real);
         else g.copyFrom(real);
         hurt = false;
+        SimShow.tryStart();                                                    // aa nav show: a new try's path
     }
 
     @Override public void step(Choice c, float yaw) {
@@ -94,6 +95,7 @@ final class GhostSteer implements Pilot.Ghost, Sim {
         g.step(new GhostInput(i.forward(), i.left(), c.jump(), sprint, c.sneak(), n.yaw(), n.pitch()));
         if (g.isInLava() || g.isOnFire() || g.drowned()) hurt = true;
         for (GhostPlayer.Fall f : g.falls()) if (f.damage() > 0) hurt = true;
+        SimShow.tryPoint(c.name(), g.getX(), g.getY(), g.getZ(), hurt);
         lastStepEnd = System.nanoTime();
     }
 
