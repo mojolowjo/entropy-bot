@@ -148,4 +148,14 @@ class MoveDriverHandsTest {
         MoveDriver four = d(MoveCatalog.PARKOUR_SOUTH, c(0, 64, 0), c(0, 64, 4));
         assertTrue(four.tick(at(0.5, 64, 0.5), w, h).keys().contains(Keys.Key.SPRINT), "a 3-gap (dist 4): sprint");
     }
+
+    /** Camera flick (m0j 2026-11-29): flying past the landing cell's centre, the head keeps the jump's heading. */
+    @Test
+    void landingPastTheCentreKeepsTheJumpsHeading() {
+        FakeMoveWorld w = new FakeMoveWorld().hole(0, 1);
+        FakeHands h = new FakeHands();
+        MoveDriver pk = d(MoveCatalog.PARKOUR_SOUTH, c(0, 64, 0), c(0, 64, 2));
+        MoveDriver.MoveAct a = pk.tick(at(0.5, 64.5, 2.74, false, 0f, 0f), w, h);   // over dest, 0.24 past its centre, in the air
+        assertEquals(0f, a.yaw(), 1e-3, "south (0), not back north at the centre");
+    }
 }

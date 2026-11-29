@@ -612,7 +612,11 @@ public abstract class MoveDriver {
             if (dist >= 4 || ascend) {                                             // structural: the fork's sprint rule
                 k.add(Keys.Key.SPRINT);
             }
-            float yaw = yawTo(b, dest);
+            // Camera flick (m0j 2026-11-29, "100% it is turning around for a frame"): landing, the body flies past the
+            // landing cell's centre before it touches down, and facing that centre turned the head round (cloud log,
+            // course z 430: feet 204.74 over dest 204, target yaw 90 against -90, then 90 degrees a tick, 4 times).
+            // Over the landing cell the head keeps the jump's heading.
+            float yaw = feet.equals(dest) ? LookMath.toward(src.x + 0.5, 0, src.z + 0.5, dest.x + 0.5, 0, dest.z + 0.5).yaw() : yawTo(b, dest);
             if (feet.equals(dest)) {
                 if (b.y() - feet.y < 0.094) {                                      // structural: the fork's lily-pad height
                     return done();
