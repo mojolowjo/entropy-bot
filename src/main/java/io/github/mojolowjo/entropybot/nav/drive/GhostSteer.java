@@ -25,7 +25,7 @@ import java.util.Locale;
  * counted from {@link #newTick}. Ghost steps and ms are counted for {@code aa nav status}.
  *
  * <p>Pure: no (the game side; the choosing is {@code nav.steer.Steerer}, JUnit SteererTest). Loader notes: vanilla
- * {@code LocalPlayer}, {@code Attributes.SNEAKING_SPEED}, {@code FluidTags}/{@code BlockTags.FIRE} and collision shapes (the scene); the ghost's own notes ({@link GhostPlayer}).
+ * {@code LocalPlayer}, {@code Attributes.SNEAKING_SPEED}, {@code FluidTags}, {@code BlockTags.FIRE}/{@code CLIMBABLE}, collision shapes and the bounding box (the scene); the ghost's own notes ({@link GhostPlayer}).
  */
 final class GhostSteer implements Pilot.Ghost, Sim {
     private final LocalPlayer real;
@@ -114,6 +114,8 @@ final class GhostSteer implements Pilot.Ghost, Sim {
         if (g == null || g.level() != real.level()) g = GhostPlayer.of(source);
         else g.copyFrom(source);
         hurt = false;
+        nBoxes = 0;
+        keepBox(g.getBoundingBox());                                           // the start: the floor it stands on counts
         if (show) SimShow.tryStart();                                          // aa nav show: a new try's path
     }
 
@@ -134,6 +136,7 @@ final class GhostSteer implements Pilot.Ghost, Sim {
         boolean food = real.getFoodData().getFoodLevel() > 6 || real.getAbilities().mayfly;   // structural: LocalPlayer.hasEnoughFoodToStartSprinting
         boolean sprint = c.sprint() && c.forward() > 0 && food && !g.horizontalCollision;
         g.step(new GhostInput(i.forward(), i.left(), c.jump(), sprint, c.sneak(), n.yaw(), n.pitch()));
+        keepBox(g.getBoundingBox());
         if (g.isInLava() || g.isOnFire() || g.drowned()) hurt = true;
         for (GhostPlayer.Fall f : g.falls()) if (f.damage() > 0) hurt = true;
         if (show) SimShow.tryPoint(label == null ? c.name() : label, g.getX(), g.getY(), g.getZ(), hurt);
@@ -141,22 +144,63 @@ final class GhostSteer implements Pilot.Ghost, Sim {
     }
 
     /**
-     * Scenario library: the fingerprint of the spot a try starts from (the source body), its cells read from the level:
-     * lava or fire (fluid tag, block tag) is danger, water (fluid tag) water, a block with a collision box solid.
+     * Scenario library (m0j 2026-11-29: "anything the hitbox touches should be saved"): the spot a try starts from (the
+     * source body). A cell's kind: lava or fire (fluid tag, block tag) is danger, water (fluid tag) water, a climbable
+     * (block tag) climb, no collision box air, a full cube solid, any other box PART plus a number from its boxes.
      */
-    @Override public String scene(io.github.mojolowjo.entropybot.nav.steer.Target t) {
+    @Override public io.github.mojolowjo.entropybot.nav.steer.Scene.Spot spot(io.github.mojolowjo.entropybot.nav.steer.Target t) {
         var level = source.level();
         net.minecraft.core.BlockPos.MutableBlockPos m = new net.minecraft.core.BlockPos.MutableBlockPos();
         var v = source.getDeltaMovement();
-        return io.github.mojolowjo.entropybot.nav.steer.Scene.key((x, y, z) -> {
+        return io.github.mojolowjo.entropybot.nav.steer.Scene.spot((x, y, z) -> {
             m.set(x, y, z);
             var st = level.getBlockState(m);
             var f = st.getFluidState();
             if (f.is(net.minecraft.tags.FluidTags.LAVA) || st.is(net.minecraft.tags.BlockTags.FIRE)) return io.github.mojolowjo.entropybot.nav.steer.Scene.DANGER;
+            if (st.is(net.minecraft.tags.BlockTags.CLIMBABLE)) return io.github.mojolowjo.entropybot.nav.steer.Scene.CLIMB;
             if (f.is(net.minecraft.tags.FluidTags.WATER)) return io.github.mojolowjo.entropybot.nav.steer.Scene.WATER;
-            return st.getCollisionShape(level, m).isEmpty() ? io.github.mojolowjo.entropybot.nav.steer.Scene.AIR : io.github.mojolowjo.entropybot.nav.steer.Scene.SOLID;
+            var shape = st.getCollisionShape(level, m);
+            if (shape.isEmpty()) return io.github.mojolowjo.entropybot.nav.steer.Scene.AIR;
+            if (shape == net.minecraft.world.phys.shapes.Shapes.block()) return io.github.mojolowjo.entropybot.nav.steer.Scene.SOLID;
+            int h = 0;                                                         // a slab, stairs, a fence: its boxes in sixteenths
+            for (var bb : shape.toAabbs()) {
+                h = h * 31 + (int) Math.round(bb.minX * 16) * 4913 + (int) Math.round(bb.minY * 16) * 289 + (int) Math.round(bb.minZ * 16) * 17;
+                h = h * 31 + (int) Math.round(bb.maxX * 16) * 4913 + (int) Math.round(bb.maxY * 16) * 289 + (int) Math.round(bb.maxZ * 16) * 17;
+            }
+            return io.github.mojolowjo.entropybot.nav.steer.Scene.PART + (h & 0xFFFFFF);
         }, source.getX(), source.getY(), source.getZ(), v.x, v.y, v.z, source.getYRot(), source.onGround(),
                 source.isInWater() || source.isUnderWater(), t);
+    }
+
+    /** The hitbox after each step of this try (6 numbers a step), for {@link #touched}. */
+    private double[] boxes = new double[6 * 64];
+    private int nBoxes;
+
+    private void keepBox(net.minecraft.world.phys.AABB bb) {
+        if (6 * nBoxes + 6 > boxes.length) boxes = java.util.Arrays.copyOf(boxes, boxes.length * 2);
+        int i = 6 * nBoxes++;
+        boxes[i] = bb.minX; boxes[i + 1] = bb.minY; boxes[i + 2] = bb.minZ; boxes[i + 3] = bb.maxX; boxes[i + 4] = bb.maxY; boxes[i + 5] = bb.maxZ;
+    }
+
+    /** Every cell a hitbox of this try overlapped or rested against (grown by a hair, so a floor, a ceiling, a wall count). */
+    @Override public int[] touched() {
+        final double eps = 1e-3;                                               // structural: "resting against" is within this
+        java.util.LinkedHashSet<Long> seen = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < nBoxes; i++) {
+            int o = 6 * i;
+            for (int x = (int) Math.floor(boxes[o] - eps); x <= (int) Math.floor(boxes[o + 3] + eps); x++)
+                for (int y = (int) Math.floor(boxes[o + 1] - eps); y <= (int) Math.floor(boxes[o + 4] + eps); y++)
+                    for (int z = (int) Math.floor(boxes[o + 2] - eps); z <= (int) Math.floor(boxes[o + 5] + eps); z++)
+                        seen.add(net.minecraft.core.BlockPos.asLong(x, y, z));
+        }
+        int[] out = new int[3 * seen.size()];
+        int k = 0;
+        for (long p : seen) {
+            out[k++] = net.minecraft.core.BlockPos.getX(p);
+            out[k++] = net.minecraft.core.BlockPos.getY(p);
+            out[k++] = net.minecraft.core.BlockPos.getZ(p);
+        }
+        return out;
     }
 
     @Override public double x() { return g.getX(); }

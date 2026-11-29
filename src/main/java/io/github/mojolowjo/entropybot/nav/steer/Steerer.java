@@ -88,17 +88,18 @@ public final class Steerer {
         Tried r = new Tried(rest);
         // scenario library (m0j 2026-11-29): the try that got there from a spot like this one goes first; if the ghost
         // gets there with it again, that is the pick and the search is skipped
-        String key = book == null ? null : sim.scene(t);
-        Option kept = key == null ? null : book.get(key);
+        Scene.Spot spot = book == null ? null : sim.spot(t);
+        r.capture = spot != null;
         boolean lookedUp = false, whole = true;
-        if (kept != null) {
-            whole = r.run(java.util.List.of(kept), t, sim, budget);
-            if (whole && r.pick != null && r.pickRaw < 0) {
-                book.hit(key);
+        for (ScenarioBook.Entry e : book == null ? java.util.List.<ScenarioBook.Entry>of() : book.find(spot)) {
+            whole = r.run(java.util.List.of(e.option()), t, sim, budget);
+            if (!whole) break;
+            if (r.lastRaw < 0) {                                               // the ghost got there with it again: that is the pick
+                book.hit(e);
                 lookedUp = true;
-            } else if (whole) {
-                book.miss(key);
+                break;
             }
+            book.miss(e);
         }
         if (whole && !lookedUp) whole = r.run(base, t, sim, budget);
         if (whole && !lookedUp && cfg.refine() && r.pick != null) {
@@ -114,7 +115,7 @@ public final class Steerer {
             whole = r.run(fine, t, sim, budget);
         }
         if (!whole) cuts++;
-        if (whole && !lookedUp && key != null && r.pick != null && r.pickRaw < 0) book.put(key, r.pick);   // it got there: keep it
+        if (whole && !lookedUp && spot != null && r.pick != null && r.pickRaw < 0) book.put(spot, r.pick, r.touched.get(r.pick));   // it got there: keep it, with what it touched
         if (lookedUp) lookups++;
         if (r.pick == null) {
             last = "budget cut before any try; holding " + (held == null ? "still" : held.name());
@@ -146,6 +147,10 @@ public final class Steerer {
         int full, total;
         final java.util.List<Option> order = new java.util.ArrayList<>();
         final java.util.List<Double> scores = new java.util.ArrayList<>();
+        /** Scenario library: keep the cells each try that got there touched; the last try's raw score. */
+        boolean capture;
+        final java.util.Map<Option, int[]> touched = new java.util.HashMap<>();
+        double lastRaw;
 
         Tried(Option rest) {
             this.rest = rest;
@@ -180,6 +185,8 @@ public final class Steerer {
                 full++;
                 tries++;
                 double s = Score.of(reachedAt, t.distance(sim.x(), sim.y(), sim.z(), cfg.upWeight()), sim.hurt(), sim.air(), cfg);
+                lastRaw = s;
+                if (capture && s < 0) touched.put(o, sim.touched());
                 order.add(o);
                 scores.add(s);
                 if (o.equals(rest)) {
