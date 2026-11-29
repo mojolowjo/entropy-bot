@@ -134,7 +134,7 @@ public final class ParkourCost implements ActionCosts {
             if ((landingOn.getBlock() != Blocks.FARMLAND && BlockRules.canWalkOn(context, destX, y - 1, destZ, landingOn))
                     || (Math.min(16, context.frostWalker + 2) >= i && BlockRules.canUseFrostWalker(context, landingOn))
             ) {
-                if (checkOvershootSafety(context, destX + xDiff, y, destZ + zDiff)) {
+                if (checkOvershootSafety(context, destX + xDiff, y, destZ + zDiff) && (i < 5 || !context.isSearchStart(x, y, z) && runUp(context, x - xDiff, y, z - zDiff) && runUp(context, x - 2 * xDiff, y, z - 2 * zDiff))) {
                     res.x = destX;
                     res.y = y;
                     res.z = destZ;
@@ -186,6 +186,16 @@ public final class ParkourCost implements ActionCosts {
                 }
             }
         }
+    }
+
+    /**
+     * 4-block jumps review 2: a 4-air jump needs full sprint speed, so it is never planned from the part's own start (the
+     * bot may be standing: 10 of 10 fell short from a standstill at the edge, backing up one or two cells too) and needs two
+     * run-up cells behind its start (floor, feet and head free).
+     */
+    private static boolean runUp(SearchContext context, int x, int y, int z) {
+        return BlockRules.canWalkOn(context, x, y - 1, z, context.bsi.get0(x, y - 1, z))
+                && BlockRules.fullyPassable(context, x, y, z) && BlockRules.fullyPassable(context, x, y + 1, z);
     }
 
     private static boolean checkOvershootSafety(SearchContext context, int x, int y, int z) {

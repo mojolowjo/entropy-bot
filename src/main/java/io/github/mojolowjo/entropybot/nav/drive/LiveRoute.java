@@ -113,6 +113,9 @@ final class LiveRoute {
 
     /** Plans from the feet to the goal. */
     PathCalculationResult plan(BetterBlockPos feet, Goal goal) {
+        context.startX = feet.x;                                               // 4-block jumps review 2: none from where it stands
+        context.startY = feet.y;
+        context.startZ = feet.z;
         AStarPathFinder f = new AStarPathFinder(feet, feet.x, feet.y, feet.z, goal, Favoring.none(), context).costQuery(MAX_NODES, Double.POSITIVE_INFINITY);
         return f.calculate(PRIMARY_MS, FAILURE_MS);
     }

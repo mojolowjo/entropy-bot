@@ -625,9 +625,13 @@ public abstract class MoveDriver {
                             return run(k, yaw);
                         }
                     }
-                    // 4-block jumps (m0j 2026-11-29): a 4-air gap needs the take-off off the last sliver of the block: the
-                    // 0.6-wide body stands until its centre is 0.8 past the start's centre, so jump at 0.75
-                    if (dist >= 5 && !ascend && b.onGround() && flatMax(b, src.x + 0.5, src.z + 0.5) < 0.75) {   // structural: hitbox geometry
+                    // 4-block jumps (m0j 2026-11-29: "jump at the last like 2 ticks while at sprinting"): a 4-air gap needs
+                    // the latest take-off there is. The 0.6-wide body is over the block until its centre is 0.8 past the
+                    // start's centre, and the tick that carries it past still ends on the ground (vanilla moves y before x),
+                    // so the jump goes on the first tick at 0.8 or more with the ground under it. Cloud trace (course, gap 4
+                    // from x 213): jumping at 0.70 or 0.75 fell short; the one tick later arrived.
+                    double off = flatMax(b, src.x + 0.5, src.z + 0.5);
+                    if (dist >= 5 && !ascend && b.onGround() && off < 0.8) {       // structural: hitbox geometry
                         return run(k, yaw);
                     }
                     k.add(Keys.Key.JUMP);
