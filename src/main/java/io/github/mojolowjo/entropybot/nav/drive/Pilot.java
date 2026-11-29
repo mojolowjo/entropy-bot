@@ -187,7 +187,7 @@ public final class Pilot {
         Set<Keys.Key> none = EnumSet.noneOf(Keys.Key.class);
         if (plan == null) {
             if (targets == null) targets = steerTargets();
-            plan = new SteerPlan(SteerConfig.live(), targets, planFrom, ghost.rollout(), Tuning.i("steer.tripMaxTicks"), Tuning.i("steer.tripWait"));
+            plan = new SteerPlan(SteerConfig.live().withRefine(Tuning.i("steer.tripRefine") != 0).withSettle(Tuning.i("steer.tripSettle")), targets, planFrom, ghost.rollout(), Tuning.i("steer.tripMaxTicks"), Tuning.i("steer.tripWait"));
             frame = 0;
             waited = 0;
             startX = b.x();

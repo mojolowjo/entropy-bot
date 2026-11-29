@@ -10,7 +10,7 @@ import java.util.Map;
  * at a wall) close to vanilla's, air 300 that runs down with the eyes in water, lava and falls over 3 blocks hurt. It is
  * not the game: the live steerer uses the ghost player (S2), which runs the game's own code.
  */
-final class FakeWaterSim implements Sim {
+class FakeWaterSim implements Sim {
     enum Kind { AIR, SOLID, WATER, LAVA }
 
     /** The world: cells by packed key, AIR when missing; water cells may carry a current (+x, +z per tick). */

@@ -117,6 +117,13 @@ final class GhostSteer implements Pilot.Ghost, Sim {
         if (show) SimShow.tryStart();                                          // aa nav show: a new try's path
     }
 
+    /** The try running now (a two-part try keeps one name). */
+    private String label;
+
+    @Override public void label(String name) {
+        label = name;
+    }
+
     @Override public void step(Choice c, float yaw) {
         tickSteps++;
         steps++;
@@ -129,7 +136,7 @@ final class GhostSteer implements Pilot.Ghost, Sim {
         g.step(new GhostInput(i.forward(), i.left(), c.jump(), sprint, c.sneak(), n.yaw(), n.pitch()));
         if (g.isInLava() || g.isOnFire() || g.drowned()) hurt = true;
         for (GhostPlayer.Fall f : g.falls()) if (f.damage() > 0) hurt = true;
-        if (show) SimShow.tryPoint(c.name(), g.getX(), g.getY(), g.getZ(), hurt);
+        if (show) SimShow.tryPoint(label == null ? c.name() : label, g.getX(), g.getY(), g.getZ(), hurt);
         lastStepEnd = System.nanoTime();
     }
 

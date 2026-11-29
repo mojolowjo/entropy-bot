@@ -102,4 +102,31 @@ class SteererTest {
         assertTrue(Target.cell(3, 7, 0).holds(3.5, 7.0, 0.2));
         assertFalse(Target.cell(3, 7, 0).holds(3.5, 6.99, 0.2));
     }
+
+    @Test void anOptionSwitchesKeysPartwayAndKeepsItsRest() {
+        Choice sj = Choice.OPTIONS.get(2);
+        Option o = new Option(sj, 4, Choice.STILL);
+        assertEquals(sj, o.at(3));
+        assertEquals(Choice.STILL, o.at(4));
+        assertEquals(new Option(sj, 1, Choice.STILL), o.from(3));
+        assertEquals(Option.of(Choice.STILL), o.from(4));
+        assertEquals("sprint jump, let go at 4", o.name());
+        assertEquals("sprint jump", Option.of(sj).name());
+    }
+
+    @Test void finerTriesRunTheBestPlainChoicesAgainWithASecondPart() {
+        FakeWaterSim real = new FakeWaterSim(floor(), 0.5, 1, 0.5);
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        FakeWaterSim ghost = new FakeWaterSim(real) {
+            @Override public void label(String name) { labels.add(name); }
+        };
+        new Steerer(CFG.withRefine(true)).tick(real.x, real.y, real.z, Target.cell(6, 1, 0), ghost, Steerer.Budget.NONE);
+        long fine = labels.stream().filter(l -> l.contains(" at ")).count();
+        assertEquals(8, labels.size() - fine, "the plain choices first");
+        // 2 best x switch at 3, 6, 9, 12 x (let go, back) less a back-then-back
+        assertTrue(fine >= 14 && fine <= 16, "finer tries: " + fine + " " + labels);
+        labels.clear();
+        new Steerer(CFG).tick(real.x, real.y, real.z, Target.cell(6, 1, 0), ghost, Steerer.Budget.NONE);
+        assertEquals(8, labels.size(), "off: plain choices only");
+    }
 }

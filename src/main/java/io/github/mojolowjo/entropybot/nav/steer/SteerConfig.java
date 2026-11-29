@@ -15,15 +15,35 @@ import io.github.mojolowjo.entropybot.aa.brain.Tuning;
  * @param hurtCost    blocks added to a try that hurts
  * @param airLow      air under this (300 = full) costs, scaled by how low
  * @param keepBonus   blocks taken off the held choice's score, so near-ties don't flip
+ * @param refine      finer tries (m0j 2026-11-29): the best plain choices again with a second part (let go, brake)
+ * @param refineTop   how many of the best plain choices get finer tries
+ * @param refineStep  the second part may start every this many ticks into the try
+ * @param settle      a try that reaches a target cell runs this many ticks more and counts only if still in one (0: off)
  *
  * <p>Pure (JUnit: SteererTest). Loader notes: none.
  */
 public record SteerConfig(int horizon, int every, int hold, int giveUpTicks, double progress, double upWeight,
-                          double hurtCost, int airLow, double keepBonus) {
+                          double hurtCost, int airLow, double keepBonus, boolean refine, int refineTop, int refineStep, int settle) {
+    /** Without finer tries (the tests' and the walk steerer's form). */
+    public SteerConfig(int horizon, int every, int hold, int giveUpTicks, double progress, double upWeight, double hurtCost, int airLow, double keepBonus) {
+        this(horizon, every, hold, giveUpTicks, progress, upWeight, hurtCost, airLow, keepBonus, false, 2, 3, 0);   // structural: off
+    }
+
+    /** The same numbers with finer tries on or off. */
+    public SteerConfig withRefine(boolean on) {
+        return new SteerConfig(horizon, every, hold, giveUpTicks, progress, upWeight, hurtCost, airLow, keepBonus, on, refineTop, refineStep, settle);
+    }
+
+    /** The same numbers with this settle. */
+    public SteerConfig withSettle(int ticks) {
+        return new SteerConfig(horizon, every, hold, giveUpTicks, progress, upWeight, hurtCost, airLow, keepBonus, refine, refineTop, refineStep, ticks);
+    }
+
     /** The live numbers. */
     public static SteerConfig live() {
         return new SteerConfig(Tuning.i("steer.horizon"), Tuning.i("steer.every"), Tuning.i("steer.hold"),
                 Tuning.i("steer.giveUpTicks"), Tuning.get("steer.progress"), Tuning.get("steer.upWeight"),
-                Tuning.get("steer.hurtCost"), Tuning.i("steer.airLow"), Tuning.get("steer.keepBonus"));
+                Tuning.get("steer.hurtCost"), Tuning.i("steer.airLow"), Tuning.get("steer.keepBonus"),
+                Tuning.i("steer.refine") != 0, Tuning.i("steer.refineTop"), Math.max(1, Tuning.i("steer.refineStep")), 0);
     }
 }

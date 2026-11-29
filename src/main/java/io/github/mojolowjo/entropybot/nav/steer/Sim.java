@@ -11,6 +11,9 @@ public interface Sim {
     /** Copies the real body's state in again (position, speed, air, flags). */
     void reset();
 
+    /** The try about to run (after reset), for the drawing; a two-part try's keys change partway. */
+    default void label(String name) {}
+
     /** One game tick with these keys, the body facing {@code yaw} degrees (the game's convention: 0 = south, +z). */
     void step(Choice c, float yaw);
 

@@ -39,7 +39,7 @@ public final class SteerPlan {
     public enum Status { RUNNING, DONE, FAILED }
 
     /** One body tick: the choice and facing to play, the target it was heading for, and where the ghost's feet ended. */
-    public record Frame(Choice choice, float yaw, int target, double x, double y, double z) {}
+    public record Frame(Choice choice, float yaw, int target, double x, double y, double z, String option) {}
 
     private final Steerer steerer;
     private final List<Target> targets;
@@ -77,7 +77,7 @@ public final class SteerPlan {
     private void tickOnce() {
         if (frames.size() < idle) {                                            // the wait, mirrored
             body.step(Choice.STILL, body.yaw());
-            frames.add(new Frame(Choice.STILL, body.yaw(), target, body.x(), body.y(), body.z()));
+            frames.add(new Frame(Choice.STILL, body.yaw(), target, body.x(), body.y(), body.z(), "wait"));
             return;
         }
         if (frames.size() >= maxTicks + idle) {
@@ -95,7 +95,7 @@ public final class SteerPlan {
             case GAVE_UP -> fail("the steerer gave up at target " + (target + 1) + " of " + targets.size() + ": " + d.why());
             default -> {
                 body.step(d.choice(), d.yaw());
-                frames.add(new Frame(d.choice(), d.yaw(), target, body.x(), body.y(), body.z()));
+                frames.add(new Frame(d.choice(), d.yaw(), target, body.x(), body.y(), body.z(), steerer.held() == null ? d.choice().name() : steerer.held().name()));
                 if (body.hurt()) {
                     fail(String.format(Locale.ROOT, "the ghost got hurt at %.1f %.1f %.1f (target %d of %d, %s)", body.x(), body.y(), body.z(),
                             target + 1, targets.size(), d.choice().name()));
