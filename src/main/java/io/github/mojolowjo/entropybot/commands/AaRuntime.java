@@ -3985,7 +3985,7 @@ public final class AaRuntime implements JobPort {
             return book == null ? List.of() : book.blocksDropping(i);
         };
         catalog = new io.github.mojolowjo.entropybot.aa.brain.Thing.Catalog(items, blocks, names, tiers, gen, dropsOf, dropping,
-                i -> itemTags.getOrDefault(i, List.of()));
+                i -> itemTags.getOrDefault(i, List.of()), AaRuntime::alikeInRecipes);
         catalogWorld = world;
         LOG.info("[entropybot] aa: resolver catalog: {} items, {} blocks, worldgen {}", items.size(), blocks.size(),
                 gen == null ? "not loaded yet (the jars' world-gen read runs; taken when it lands)" : gen.size() + " ore blocks");
@@ -4014,7 +4014,7 @@ public final class AaRuntime implements JobPort {
         var cat = catalog;                    // 0.39.z45: the jars' world-gen read landed after the catalog: take it now
         if (cat != null && cat.gen() == null && io.github.mojolowjo.entropybot.guard.WorldGenReader.ores() != null) {
             var g = worldgen(mc);
-            if (g != null) catalog = new io.github.mojolowjo.entropybot.aa.brain.Thing.Catalog(cat.items(), cat.blocks(), cat.names(), cat.tiers(), g, cat.dropsOf(), cat.droppedBy(), cat.tagsOf());
+            if (g != null) catalog = new io.github.mojolowjo.entropybot.aa.brain.Thing.Catalog(cat.items(), cat.blocks(), cat.names(), cat.tiers(), g, cat.dropsOf(), cat.droppedBy(), cat.tagsOf(), cat.oneItem());
         }
         // brain plan 6 step 0: the bottom-up recipe map, built in the background once the recipes and the loot book are in (logged; the planner does not use it yet)
         io.github.mojolowjo.entropybot.craft.map.RecipeMapGame.INSTANCE.tick(mc, currentLootBook(), Core.INSTANCE.files() == null ? null : Core.INSTANCE.files().root());
@@ -4535,6 +4535,19 @@ public final class AaRuntime implements JobPort {
     }
 
     static final String PARTS_USAGE = "usage: aa want parts <item> [n] [-raw] [-d] [high|low] (e.g. aa want parts furnace; -raw: down to raw items)";
+
+    /** item-name matcher (m0j 2026-11-29): same-named items are one when the recipe map's slots take them alike; no map: told apart. */
+    private static boolean alikeInRecipes(List<String> ids) {
+        var rt = io.github.mojolowjo.entropybot.craft.map.RecipeMaps.runtime();
+        var map = rt == null ? null : rt.map();
+        if (map == null) {
+            LOG.info("[entropybot] aa: {} share a name; the recipe map is not loaded, so I ask which one", ids);
+            return false;
+        }
+        List<List<String>> slots = new ArrayList<>();
+        for (var r : map.recipes()) slots.addAll(r.cells());
+        return io.github.mojolowjo.entropybot.aa.brain.ItemMatch.alikeInRecipes(ids, slots);
+    }
 
     private static long ms(long nanos) { return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(nanos); }
 

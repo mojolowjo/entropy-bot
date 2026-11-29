@@ -49,6 +49,24 @@ class ItemMatchTest {
         assertTrue(r.question().contains("mod_a:gear") && r.question().contains("mod_b:gear"), r.question());
     }
 
+    @Test void sameNamedItemsTheRecipesTakeAlikeAreOne() {
+        // m0j 2026-11-29: "all copper ingots work no matter from what mod" - when the recipes say so
+        List<List<String>> alike = List.of(List.of("mod_a:gear", "mod_b:gear"), List.of("minecraft:torch"), List.of("mod_b:gear", "mod_a:gear", "x:other"));
+        var ix = new ItemMatch.Index(List.of(new ItemMatch.Item("mod_a:gear", "Gear", List.of()), new ItemMatch.Item("mod_b:gear", "Gear", List.of())),
+                ids -> ItemMatch.alikeInRecipes(ids, alike));
+        var r = ItemMatch.match("gear", ix, 30, 5);
+        assertEquals(ItemMatch.Kind.EXACT, r.kind());
+        assertEquals("mod_a:gear", r.id());
+        assertTrue(r.note().contains("every recipe takes them alike"), r.note());
+        // one recipe takes only mod_b's gear: the recipes tell them apart, so it asks
+        List<List<String>> apart = List.of(List.of("mod_a:gear", "mod_b:gear"), List.of("mod_b:gear"));
+        ix = new ItemMatch.Index(List.of(new ItemMatch.Item("mod_a:gear", "Gear", List.of()), new ItemMatch.Item("mod_b:gear", "Gear", List.of())),
+                ids -> ItemMatch.alikeInRecipes(ids, apart));
+        assertEquals(ItemMatch.Kind.ASK, ItemMatch.match("gear", ix, 30, 5).kind());
+        // no recipe names them at all: nothing says they are alike, so it asks
+        assertFalse(ItemMatch.alikeInRecipes(List.of("mod_a:gear", "mod_b:gear"), List.of(List.of("minecraft:torch"))));
+    }
+
     @Test void nothingLikeItSaysSo() {
         var r = ItemMatch.match("banana", IX, 30, 5);
         assertEquals(ItemMatch.Kind.NONE, r.kind());

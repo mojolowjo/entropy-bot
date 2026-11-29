@@ -34,16 +34,23 @@ public final class Thing {
      */
     public record Catalog(Collection<String> items, Collection<String> blocks, Map<String, String> names,
                           Map<String, Integer> tiers, Map<String, Gen> gen, Function<String, List<String>> dropsOf,
-                          Function<String, List<String>> droppedBy, Function<String, Collection<String>> tagsOf) {
+                          Function<String, List<String>> droppedBy, Function<String, Collection<String>> tagsOf,
+                          java.util.function.Predicate<List<String>> oneItem) {
+        public Catalog(Collection<String> items, Collection<String> blocks, Map<String, String> names,
+                       Map<String, Integer> tiers, Map<String, Gen> gen, Function<String, List<String>> dropsOf,
+                       Function<String, List<String>> droppedBy, Function<String, Collection<String>> tagsOf) {
+            this(items, blocks, names, tiers, gen, dropsOf, droppedBy, tagsOf, null);
+        }
+
         public Catalog(Collection<String> items, Collection<String> blocks, Map<String, String> names,
                        Map<String, Integer> tiers, Map<String, Gen> gen, Function<String, List<String>> dropsOf,
                        Function<String, List<String>> droppedBy) {
-            this(items, blocks, names, tiers, gen, dropsOf, droppedBy, null);
+            this(items, blocks, names, tiers, gen, dropsOf, droppedBy, null, null);
         }
 
         public Catalog(Collection<String> items, Collection<String> blocks, Map<String, String> names,
                        Map<String, Integer> tiers, Map<String, Gen> gen) {
-            this(items, blocks, names, tiers, gen, null, null, null);
+            this(items, blocks, names, tiers, gen, null, null, null, null);
         }
     }
 
@@ -86,7 +93,7 @@ public final class Thing {
         // brain plan 3 (item-name matcher): the words against every item's id, name and tags; one exact item resolves,
         // anything else is a question with the best few, never a silent guess
         ItemMatch.Result m = ask(word, c);
-        if (m.kind() == ItemMatch.Kind.EXACT) return thing(word, m.id(), c, "from the name \"" + w.replace('_', ' ') + "\"");
+        if (m.kind() == ItemMatch.Kind.EXACT) return thing(word, m.id(), c, m.note() != null ? m.note() : "from the name \"" + w.replace('_', ' ') + "\"");
         // a block with no item of its own, by its display name (one only), before a question about the items
         String spaced = w.replace('_', ' ');
         List<String> hits = new ArrayList<>();
@@ -110,7 +117,7 @@ public final class Thing {
                 List<ItemMatch.Item> items = new ArrayList<>();
                 for (String id : c.items())
                     items.add(new ItemMatch.Item(id, c.names().get(id), c.tagsOf() == null ? List.of() : c.tagsOf().apply(id)));
-                index = new ItemMatch.Index(items);
+                index = new ItemMatch.Index(items, c.oneItem());
                 indexed = c;
             }
             ix = index;

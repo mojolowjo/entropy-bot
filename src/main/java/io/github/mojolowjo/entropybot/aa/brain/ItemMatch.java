@@ -7,13 +7,15 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Brain plan section 3 steps 1, 2 and 4 (m0j 2026-11-29, no model yet): which real item the owner's words name. The words
  * are matched against every item's id, display name and item tags. An exact hit (the id, the id's path, or the display
  * name, singular or plural, one item only) resolves at once; anything else is a ranked shortlist (the best
  * {@code words.shortlist}, kept for the words helper) and a short question naming the best {@code words.askMax}: never a
- * silent guess. Only items of the index can come out.
+ * silent guess. Only items of the index can come out. Two items with one name (two mods) are one when the pack's
+ * recipes take them alike ({@link #alikeInRecipes}, m0j 2026-11-29); else the owner says which.
  *
  * <p>Ranking is an order of plain facts, no weights: words found in the item's name or id, then words found anywhere
  * (a word start, one typo in a long word, the item's tags), then fewest name words the owner did not say, then the
@@ -32,9 +34,11 @@ public final class ItemMatch {
 
     /**
      * {@code EXACT}: {@code id} is the item. {@code ASK}: {@code question} names the best few, {@code shortlist} holds the ranked
-     * ids. {@code NONE}: nothing matches, {@code question} says so.
+     * ids. {@code NONE}: nothing matches, {@code question} says so. {@code note}: why an exact answer stands for several items.
      */
-    public record Result(Kind kind, String id, List<String> shortlist, String question) {}
+    public record Result(Kind kind, String id, List<String> shortlist, String question, String note) {
+        public Result(Kind kind, String id, List<String> shortlist, String question) { this(kind, id, shortlist, question, null); }
+    }
 
     /** Filler words of a request, not part of an item's name (the owner's English, no item). */
     static final Set<String> FILLER = Set.of("a", "an", "the", "some", "any", "of", "me", "my", "please", "few", "couple", "bunch", "stack", "stacks", "piece", "pieces");
@@ -42,8 +46,13 @@ public final class ItemMatch {
     /** The index: each item's words, read once. */
     public static final class Index {
         final List<Entry> entries = new ArrayList<>();
+        /** Are these same-named items one item to the recipes? (null: no recipes known, so they are told apart). */
+        final Predicate<List<String>> oneItem;
 
-        public Index(Collection<Item> items) {
+        public Index(Collection<Item> items) { this(items, null); }
+
+        public Index(Collection<Item> items, Predicate<List<String>> oneItem) {
+            this.oneItem = oneItem;
             for (Item it : items) {
                 if (it == null || it.id() == null || !it.id().contains(":")) continue;
                 String path = it.id().substring(it.id().indexOf(':') + 1);
@@ -95,6 +104,10 @@ public final class ItemMatch {
             exact.sort(ORDER_TIE);
             List<String> ids = new ArrayList<>();
             for (Entry e : exact) ids.add(e.id);
+            // m0j 2026-11-29: unless the pack's recipes take them all alike ("all copper ingots work no matter what mod")
+            if (ix.oneItem != null && ix.oneItem.test(ids))
+                return new Result(Kind.EXACT, ids.get(0), ids, null, "\"" + key + "\" is " + String.join(", ", ids)
+                        + "; every recipe takes them alike, so I take " + Thing.shortId(ids.get(0)));
             return new Result(Kind.ASK, null, ids, "\"" + key + "\" is " + exact.size() + " items: " + names(exact, askMax, true) + ". Which one? " + HOW);
         }
 
@@ -138,6 +151,21 @@ public final class ItemMatch {
         for (String n : e.nameW) if (!q.contains(n)) extra++;
         for (String w : q) if (e.leafW.contains(w)) made++;
         return new Scored(e, full, any, extra, made);
+    }
+
+    /**
+     * The same-name check (m0j 2026-11-29): these items are one item to the recipes when some recipe slot takes them all
+     * and no slot takes one of them without the others. {@code slots}: every recipe slot as the item ids it accepts.
+     */
+    public static boolean alikeInRecipes(List<String> ids, Iterable<? extends Collection<String>> slots) {
+        boolean shared = false;
+        for (Collection<String> slot : slots) {
+            int in = 0;
+            for (String id : ids) if (slot.contains(id)) in++;
+            if (in == ids.size()) shared = true;
+            else if (in > 0) return false;     // a slot tells them apart
+        }
+        return shared;
     }
 
     /** A word start (3 letters or more) or one typo in a word of 4 letters or more. */
