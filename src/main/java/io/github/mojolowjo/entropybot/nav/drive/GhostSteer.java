@@ -33,14 +33,30 @@ final class GhostSteer implements Pilot.Ghost, Sim {
     private final double sensitivity;
     private GhostPlayer g;
     private boolean hurt;
+    /** Who a try starts from: the real player, or for a steer-only trip the plan's ghost body (GhostRollout). */
+    private final net.minecraft.world.entity.player.Player source;
+    /** False for a steer-only trip's ghost body: its ticks are not a try to draw. */
+    private final boolean show;
     private long tickStart, lastStepEnd;
     private int tickSteps;
     private long steps, maxNanos, sumNanos, ticks;
 
     GhostSteer(LocalPlayer real, float walkTurn, double sensitivity) {
+        this(real, real, true, walkTurn, sensitivity);
+    }
+
+    /** A ghost whose tries start from {@code source} (steer-only trip: the plan's ghost body); {@code show} draws its tries. */
+    GhostSteer(LocalPlayer real, net.minecraft.world.entity.player.Player source, boolean show, float walkTurn, double sensitivity) {
         this.real = real;
+        this.source = source;
+        this.show = show;
         this.walkTurn = walkTurn;
         this.sensitivity = sensitivity;
+    }
+
+    /** The ghost itself (a steer-only trip's body is this ghost, never reset again). */
+    GhostPlayer ghostPlayer() {
+        return g;
     }
 
     /** Is this the ghost for that player (a respawn or a new world makes a new player)? */
@@ -63,6 +79,7 @@ final class GhostSteer implements Pilot.Ghost, Sim {
         }
         tickStart = System.nanoTime();
         tickSteps = 0;
+        if (rollout != null) rollout.newTick();
     }
 
     @Override public boolean inWater() {
@@ -71,16 +88,33 @@ final class GhostSteer implements Pilot.Ghost, Sim {
 
     @Override public Sim sim() { return this; }
 
+    /** Steer-only trip: the last ghost body made (its tries' budget is the plan's). */
+    private GhostRollout rollout;
+
+    @Override public io.github.mojolowjo.entropybot.nav.steer.SteerPlan.Rollout rollout() {
+        rollout = new GhostRollout(real, walkTurn, sensitivity);
+        return rollout;
+    }
+
+    @Override public Steerer.Budget rolloutBudget() {
+        return rollout == null ? budget() : rollout.budget();
+    }
+
+    /** The steer-only trip's ghost body, for the drawing (null before the first). */
+    GhostRollout lastRollout() {
+        return rollout;
+    }
+
     @Override public Steerer.Budget budget() {
         CheckBudget b = new CheckBudget(Tuning.i("ghost.ticksPerTick"), Tuning.get("ghost.msPerTick"), Integer.MAX_VALUE);
         return () -> b.mayStep(tickSteps, (System.nanoTime() - tickStart) / 1e6);
     }
 
     @Override public void reset() {
-        if (g == null || g.level() != real.level()) g = GhostPlayer.of(real);
-        else g.copyFrom(real);
+        if (g == null || g.level() != real.level()) g = GhostPlayer.of(source);
+        else g.copyFrom(source);
         hurt = false;
-        SimShow.tryStart();                                                    // aa nav show: a new try's path
+        if (show) SimShow.tryStart();                                          // aa nav show: a new try's path
     }
 
     @Override public void step(Choice c, float yaw) {
@@ -95,7 +129,7 @@ final class GhostSteer implements Pilot.Ghost, Sim {
         g.step(new GhostInput(i.forward(), i.left(), c.jump(), sprint, c.sneak(), n.yaw(), n.pitch()));
         if (g.isInLava() || g.isOnFire() || g.drowned()) hurt = true;
         for (GhostPlayer.Fall f : g.falls()) if (f.damage() > 0) hurt = true;
-        SimShow.tryPoint(c.name(), g.getX(), g.getY(), g.getZ(), hurt);
+        if (show) SimShow.tryPoint(c.name(), g.getX(), g.getY(), g.getZ(), hurt);
         lastStepEnd = System.nanoTime();
     }
 

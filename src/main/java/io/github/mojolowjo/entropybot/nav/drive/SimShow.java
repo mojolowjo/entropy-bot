@@ -52,6 +52,7 @@ final class SimShow {
         on = v;
         test = null;
         route = null;
+        trip = null;
         building.clear();
         tryName = null;
     }
@@ -101,6 +102,33 @@ final class SimShow {
 
     private static double[] flight = new double[96];
     private static int flightN;
+
+    /** Steer-only trip: the ghost body's track, what the trip is doing, and the frame the real body plays (-1: planning). */
+    record Trip(double[] track, String state, int at) {}
+
+    static volatile Trip trip;
+
+    /** GhostRollout after a body tick: the tries the steerer ran for it (closed and taken; empty when it held). */
+    static List<Try> takeTries() {
+        closeTry();
+        List<Try> l = List.copyOf(building);
+        building.clear();
+        return l;
+    }
+
+    /** DriveLive on a steer-only trip: the ghost body's track so far and the trip's state. */
+    static void trip(List<double[]> track, String state, int at) {
+        if (!on) return;
+        double[] t = new double[track.size() * 3];
+        for (int i = 0; i < track.size(); i++) System.arraycopy(track.get(i), 0, t, i * 3, 3);
+        trip = new Trip(t, state, at);
+    }
+
+    /** A fan to draw now (a steer-only trip shows the tries kept with the frame being played or planned). */
+    static void fan(List<Try> tries, String held) {
+        if (!on || tries.isEmpty()) return;
+        test = new Test(tries, held, tick);
+    }
 
     /** RouteCheck.start: a new part (its planned cells); the flight starts empty. */
     static void routeStart(int[] cells) {

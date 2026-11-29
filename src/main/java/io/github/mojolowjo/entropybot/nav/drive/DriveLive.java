@@ -88,6 +88,10 @@ public final class DriveLive {
                     return start(new Driver.Break(new BetterBlockPos(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3]))));
                 case "place":
                     return start(new Driver.Place(new BetterBlockPos(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3]))));
+                case "steer":                                                   // m0j 2026-11-29: watch the steerer navigate the whole way first
+                    steerNext = true;
+                    return go(new BetterBlockPos(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3])), 0,
+                            java.util.Arrays.asList(a).subList(4, a.length).contains("parkour"), true);
                 case "show":
                     return show(a.length > 1 ? a[1] : "on");
                 case "go":
@@ -101,13 +105,15 @@ public final class DriveLive {
         }
     }
 
-    static final String USAGE = "usage: aa nav look <yaw> <pitch> | walk <blocks> | break <x y z> | place <x y z> | go <x y z> [parkour] [walk] | travel <x y z> [near <n>] | stop | status | show [on|slow|off]";
+    static final String USAGE = "usage: aa nav look <yaw> <pitch> | walk <blocks> | break <x y z> | place <x y z> | go <x y z> [parkour] [walk] | travel <x y z> [near <n>] | stop | status | steer <x y z> [parkour] | show [on|slow|off]";
 
     /** The tick rate {@code aa nav show slow} sets (the client follows a slower server tick rate: ClockMixinMinecraft). */
     static final int SLOW_RATE = 4;                                           // structural: a fifth of normal speed, slow enough to follow a jump by eye
     /** Vanilla's tick rate, put back by aa nav show off. */
     static final int NORMAL_RATE = 20;                                        // structural: the game's own ticks a second
     private boolean slowSet;
+    /** aa nav steer (m0j 2026-11-29): the next go is a steer-only trip; the running trip is one. */
+    private boolean steerNext, steerTrip;
 
     /**
      * aa nav show (m0j 2026-11-29: see the simulation before it decides): on draws the steerer's tries and the route
@@ -140,6 +146,24 @@ public final class DriveLive {
                 return USAGE;
             }
         }
+    }
+
+    /** aa nav show on a steer-only trip: the ghost body's track, the fan for the tick being planned or played, and the state. */
+    private void showSteerTrip(GhostRollout r) {
+        io.github.mojolowjo.entropybot.nav.steer.SteerPlan plan = pilot.steerPlan();
+        if (plan == null) return;
+        int n = plan.frames().size(), k = pilot.steerFrame();
+        boolean planning = plan.status() == io.github.mojolowjo.entropybot.nav.steer.SteerPlan.Status.RUNNING;
+        int at = planning ? -1 : Math.max(0, k - 1);
+        int fanAt = planning ? r.fans.size() - 1 : Math.min(at, r.fans.size() - 1);
+        for (int i = fanAt; i >= 0 && i > fanAt - 3; i--) {                    // the tries are kept every other tick: the nearest
+            if (!r.fans.get(i).isEmpty()) {
+                SimShow.fan(r.fans.get(i), plan.frames().get(Math.min(i, n - 1)).choice().name());
+                break;
+            }
+        }
+        SimShow.trip(r.track, planning ? "steer trip: the ghost is steering, " + n + " ticks so far"
+                : "steer trip: playing tick " + k + " of " + n, at);
     }
 
     /** Step 9a: parts of one trip planned at most this many times (a part ends where the search's budget ran out). */
@@ -299,6 +323,8 @@ public final class DriveLive {
             tripEnded(false, Trip.Stage.STOPPED, "Baritone is driving");
             return "nav " + name + ": not started, Baritone is driving (aa nav waits until it is idle)";
         }
+        steerTrip = steerNext;                                                   // aa nav steer: this trip is a steer-only one
+        steerNext = false;
         String was = driver.stop("replaced by " + name);
         String ended = stopRoute("replaced by " + name);
         if (was != null || ended != null) {
@@ -337,12 +363,14 @@ public final class DriveLive {
             say(line);
             return line;
         }
-        if (first) {
+        if (first && steerTrip) {
+            pilot.startSteer(path, name);                                        // the steerer walks a ghost the whole way first
+        } else if (first) {
             pilot.start(path, name);
         } else {
             pilot.next(path);
         }
-        check.start(path, route, p, config.walkTurn(), Minecraft.getInstance().options.sensitivity().get());   // 9c: the ghost flies it first
+        if (!steerTrip) check.start(path, route, p, config.walkTurn(), Minecraft.getInstance().options.sensitivity().get());   // 9c: the ghost flies it first
         if (first) {                                                             // steering S2: one ghost for the trip
             if (steer == null || !steer.isFor(p)) {                              // one per player, so its counters add up over trips
                 steer = GhostSteer.ready() ? new GhostSteer(p, config.walkTurn(), Minecraft.getInstance().options.sensitivity().get()) : null;
@@ -670,6 +698,9 @@ public final class DriveLive {
             act = pilot.tick(b, w, hands, mc.isPaused(), baritoneDriving(), mc.level == level, r::impossible);
         }
         if (SimShow.on) SimShow.publishTest(pilot.heldChoice());                // aa nav show: this tick's tries (none: the last test stays)
+        String news = pilot.takeNews();
+        if (news != null) say(news);
+        if (SimShow.on && pilot.steerOnly() && steer != null && steer.lastRollout() != null) showSteerTrip(steer.lastRollout());
         if (pilot.steering() != lastSteer) {
             say("steer: " + pilot.steering().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ') + " at " + pilot.where()
                     + String.format(java.util.Locale.ROOT, " (feet %.1f %.1f %.1f)", p.getX(), p.getY(), p.getZ()));
