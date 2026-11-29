@@ -7,7 +7,7 @@ the game's own data (recipes, tags, loot tables, world-gen, burn times), prices 
 cheapest and re-plans when a step fails. No AI model is needed to run it.
 
 ## What it does
-- **Orders** (`aa want <item> [n]`, `aa want strip <ore> ...`, `aa want deposit`): craft, smelt, dig, hunt or explore
+- **Orders** (`aa want <item> [n]`, `aa want parts <item>` (what its recipe takes), `aa want strip <ore> ...`, `aa want deposit`): craft, smelt, dig, hunt or explore
   for anything the recipes and loot tables know, vanilla or modded, with the stations and tools it needs made on
   the way. `aa why` and `aa debug want <item>` show every way considered, its price and why the losers lost.
 - **Legit play.** It only uses ore it has seen with an exposed face (no x-ray), finds caves from the surface shape

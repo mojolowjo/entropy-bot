@@ -1705,6 +1705,12 @@ public final class AaRuntime implements JobPort {
                 return "ok: aa ask " + a + (man.ask ? " - before each task I show my options and wait " + io.github.mojolowjo.entropybot.aa.AaManual.askMs() / 1000 + " s for aa pick <n>, then take my first" : "");  // structural: milliseconds per second
             }
             case "pick" -> {
+                if (man.pending == null && partsAsk != null) {          // brain plan 6 step 1: a parts order asked which way
+                    int k;
+                    try { k = Integer.parseInt(a); } catch (NumberFormatException e) { k = -1; }
+                    if (k < 1) return "usage: aa pick <n> (the way the parts order listed)";
+                    return pickParts(k);
+                }
                 if (man.pending == null) return "nothing to pick: no rung is asking now (aa ask on makes them ask)";
                 int n;
                 try { n = Integer.parseInt(a); } catch (NumberFormatException e) { n = -1; }
@@ -4370,6 +4376,7 @@ public final class AaRuntime implements JobPort {
             return out.toString();
         }
         if (arg != null && arg.trim().equalsIgnoreCase("deposit")) return io.github.mojolowjo.entropybot.aa.brain.Goals.WANT_DEPOSIT_GONE;   // deposit-words
+        if (partsWord(arg)) return wantParts(arg, false, 0);          // brain plan 6 step 1: aa want parts <item>
         // round 7 probe (runs FR/FS/FT: the one tick near 500 ms is the first tick after aa want, ~330 ms of it in this command):
         // the want's own splits on its log line - resolve / add / chain / blocked / score - so the fix follows the numbers
         long tStart = System.nanoTime();
@@ -4427,6 +4434,76 @@ public final class AaRuntime implements JobPort {
                 + score + "): " + r.text()
                 + lootLine + (blocked != null ? " - parked: " + blocked : "") + (on() ? "" : " (aa is off: aa on to work on it)");
     }
+
+    // ---- brain plan 6 step 1 (m0j 2026-11-28): aa want parts <item> [n] [-raw] [-d] [high|low] - gather a recipe's inputs ----
+
+    /** The parts order that asked which way (two tied recipes), answered by aa pick n; null when none asks. */
+    private String partsAsk;
+
+    static boolean partsWord(String arg) {
+        return arg != null && arg.trim().toLowerCase(java.util.Locale.ROOT).matches("^(parts|ingredients)(\\s.*)?$");
+    }
+
+    /**
+     * aa want parts: the inputs of one recipe for the item (craft/map/Parts), ordered as one batch of plain wants
+     * ("cobblestone 8, coal 1"), so each counts the bag ("hold n") and the planner makes intermediates as usual. -raw: the
+     * map's best ways down to raw items. Two tied ways: asked (aa pick n), never guessed. dry: aa debug want, writes nothing.
+     */
+    String wantParts(String arg, boolean dry, int choice) {
+        String rest = arg.trim().replaceFirst("(?i)^(parts|ingredients)", "").trim();
+        boolean raw = false;
+        StringBuilder words = new StringBuilder();
+        for (String t : rest.split("\\s+")) {
+            if (t.equalsIgnoreCase("-raw")) raw = true;
+            else if (!t.isEmpty()) words.append(words.length() == 0 ? "" : " ").append(t);
+        }
+        if (words.length() == 0) return PARTS_USAGE;
+        var a = io.github.mojolowjo.entropybot.aa.brain.Goals.parse(words.toString());
+        if (a.err() != null) return a.err().startsWith("usage:") ? PARTS_USAGE : "aa want parts: " + a.err();
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null) return "error: no world";
+        var r = io.github.mojolowjo.entropybot.aa.brain.Thing.resolve(a.word(), catalog(mc));
+        if (r.err() != null) return "aa want parts: " + r.err();
+        if (r.group() || r.ids().size() != 1) return "aa want parts takes one item: " + r.key() + " is a group (" + r.ids().size() + " items)";
+        String id = r.ids().get(0).contains(":") ? r.ids().get(0) : "minecraft:" + r.ids().get(0);
+        if (Tuning.i("recipeMap.on") != 1) return "aa want parts needs the recipe map (recipeMap.on is 0)";
+        var rt = io.github.mojolowjo.entropybot.craft.map.RecipeMaps.runtime();
+        String wait = rt == null ? io.github.mojolowjo.entropybot.craft.map.RecipeMapRuntime.LOADING : rt.waiting(id);
+        if (wait != null) return "aa want parts " + r.key() + ": " + wait + " - ask again in a moment";
+        Map<String, Integer> bag = new java.util.HashMap<>();
+        if (bb.in != null && bb.in.bag != null)
+            for (var e : bb.in.bag.entrySet()) bag.merge(e.getKey().contains(":") ? e.getKey() : "minecraft:" + e.getKey(), e.getValue(), Integer::sum);
+        int n = Math.max(1, a.n());
+        var ans = io.github.mojolowjo.entropybot.craft.map.Parts.of(rt.map(), id, n, bag, raw, choice);
+        if (ans.err() != null) {
+            if (choice > 0 && !dry && ans.err().startsWith("pick ")) partsAsk = arg;   // a wrong number: still asking
+            return "aa want parts: " + ans.err();
+        }
+        if (ans.asks()) {
+            if (!dry) partsAsk = arg;
+            LOG.info("[entropybot] aa: parts {} asks: {}", r.key(), ans.text());
+            return ans.text();
+        }
+        if (!dry) partsAsk = null;
+        if (ans.wants().isEmpty()) return ans.text() + " - nothing to get (the bag holds it all)";
+        StringBuilder line = new StringBuilder();
+        String flags = (a.deposit() ? " -d" : "") + (a.prio() > 0 ? " high" : a.prio() < 0 ? " low" : "");
+        for (var e : ans.wants().entrySet())
+            line.append(line.length() == 0 ? "" : ", ").append(io.github.mojolowjo.entropybot.aa.brain.Thing.path(e.getKey())).append(' ').append(e.getValue()).append(flags);
+        if (dry) return "aa debug want " + arg + " " + io.github.mojolowjo.entropybot.aa.DebugTree.DRY + "\n" + ans.text() + "\nwould run: aa want " + line + "\n" + debugWant(line.toString());
+        LOG.info("[entropybot] aa: {} -> aa want {}", ans.text(), line);
+        return ans.text() + "\n" + want(line.toString());
+    }
+
+    /** aa pick n for a parts order that asked; null when no parts order asks. */
+    String pickParts(int n) {
+        if (partsAsk == null) return null;
+        String arg = partsAsk;
+        partsAsk = null;
+        return wantParts(arg, false, n);
+    }
+
+    static final String PARTS_USAGE = "usage: aa want parts <item> [n] [-raw] [-d] [high|low] (e.g. aa want parts furnace; -raw: down to raw items)";
 
     private static long ms(long nanos) { return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(nanos); }
 
@@ -4533,6 +4610,7 @@ public final class AaRuntime implements JobPort {
             for (String one : many) out.append(out.length() == 0 ? "" : "\n").append(debugWant(one));
             return out.toString();
         }
+        if (partsWord(arg)) return wantParts(arg, true, 0);
         if (arg != null && arg.trim().equalsIgnoreCase("deposit")) return io.github.mojolowjo.entropybot.aa.brain.Goals.WANT_DEPOSIT_GONE;   // deposit-words
         WantAsk ask = wantAsk(arg);
         if (ask.refusal() != null) return ask.refusal();
