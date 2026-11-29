@@ -246,13 +246,8 @@ public abstract class MoveDriver {
 
     /** MovementHelper.moveTowards: face the cell's centre (yaw only), forward. */
     protected static float yawTo(Body b, double x, double z) {
-        double dx = x - b.x(), dz = z - b.z();
-        if (dx * dx + dz * dz < NEAR * NEAR) return b.yaw();                   // camera flick (m0j 2026-11-29): see NEAR
         return LookMath.toward(b.x(), 0, b.z(), x, 0, z).yaw();
     }
-
-    /** Camera flick (m0j 2026-11-29): right over the point, the direction to it is noise; the head keeps its facing. */
-    static final double NEAR = 0.2;                                            // structural: well inside the 0.6 body
 
     protected static float yawTo(Body b, BetterBlockPos c) {
         return yawTo(b, c.x + 0.5, c.z + 0.5);
