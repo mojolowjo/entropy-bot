@@ -105,6 +105,8 @@ public final class DriveLive {
 
     /** The tick rate {@code aa nav show slow} sets (the client follows a slower server tick rate: ClockMixinMinecraft). */
     static final int SLOW_RATE = 4;                                           // structural: a fifth of normal speed, slow enough to follow a jump by eye
+    /** Vanilla's tick rate, put back by aa nav show off. */
+    static final int NORMAL_RATE = 20;                                        // structural: the game's own ticks a second
     private boolean slowSet;
 
     /**
@@ -128,7 +130,7 @@ public final class DriveLive {
             case "off" -> {
                 SimShow.set(false);
                 if (slowSet && p != null) {
-                    p.connection.sendCommand("tick rate 20");
+                    p.connection.sendCommand("tick rate " + NORMAL_RATE);
                     slowSet = false;
                     return "nav show: off, tick rate 20 again";
                 }
@@ -667,7 +669,7 @@ public final class DriveLive {
             say("steer: OFF for this trip, the ghost failed (" + e + ")");
             act = pilot.tick(b, w, hands, mc.isPaused(), baritoneDriving(), mc.level == level, r::impossible);
         }
-        if (SimShow.on && pilot.steering() != Pilot.Steer.OFF) SimShow.publishTest(pilot.heldChoice());   // aa nav show: this tick's tries
+        if (SimShow.on) SimShow.publishTest(pilot.heldChoice());                // aa nav show: this tick's tries (none: the last test stays)
         if (pilot.steering() != lastSteer) {
             say("steer: " + pilot.steering().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ') + " at " + pilot.where()
                     + String.format(java.util.Locale.ROOT, " (feet %.1f %.1f %.1f)", p.getX(), p.getY(), p.getZ()));

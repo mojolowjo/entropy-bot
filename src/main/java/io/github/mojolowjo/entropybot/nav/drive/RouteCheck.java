@@ -43,6 +43,7 @@ final class RouteCheck {
     /** A new part for the real pilot: the ghost starts flying it (an older unfinished part ends as unknown). */
     void start(Path path, LiveRoute route, LocalPlayer p, float walkTurn, double sensitivity) {
         realEnded(CheckBook.Real.UNKNOWN, "replaced by the next part");
+        if (SimShow.on) SimShow.routeStart(cells(path));                         // aa nav show: the part's cells, before any verdict on it (review)
         if (!on()) return;
         Job j = new Job(book.newPart(), gameTick);
         job = j;
@@ -61,7 +62,6 @@ final class RouteCheck {
             j.ghost = GhostPlayer.of(p);
             what += String.format(java.util.Locale.ROOT, ": ghost built in %.1f ms", (System.nanoTime() - g0) / 1e6);
             j.pilot.start(fly, "ghost");
-            if (SimShow.on) SimShow.routeStart(cells(fly));                     // aa nav show: the part's cells
             j.route = route;
             j.walkTurn = walkTurn;
             j.sensitivity = sensitivity;
