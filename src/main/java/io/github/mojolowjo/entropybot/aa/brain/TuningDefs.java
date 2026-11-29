@@ -1036,6 +1036,9 @@ final class TuningDefs {
         Tuning.def("steer.refineStep", 3, "scenario library step 1, a guess (a jump's air time is about 12 ticks)", "a finer try's second part may start every this many ticks into the try");
         Tuning.def("steer.tripRefine", 1, "scenario library step 1 (m0j 2026-11-29)", "1: a steer-only trip (aa nav steer) uses the finer two-part tries; 0: plain choices only");
         Tuning.def("steer.tripSettle", 6, "scenario library step 1 (cloud pillar course: a sprint jump passing through the landing cell mid-air scored as there and fell past it)", "a steer trip's try that reaches a target cell runs this many ticks more and counts only if still in one; 0: off");
+        Tuning.def("steer.library", 1, "scenario library (m0j 2026-11-29: save simulated scenarios, find one that is similar)", "1: the walk steerer (water, back to the route) asks the world's scenario book first and fills it; 0: the full search every time (aa nav steer always uses the book)");
+        Tuning.def("steer.bookMisses", 2, "scenario library, a guess", "a kept try that fails to get there this many times in a row is dropped from the book");
+        Tuning.def("steer.bookMax", 20000, "scenario library, a guess (a line is about 110 bytes: 2 MB)", "the most spots the scenario book keeps per world; full, it keeps what it has");
         Tuning.def("steer.every", 2, "steering S1, a guess", "the steerer re-tests its options every this many game ticks");
         Tuning.def("steer.hold", 4, "steering S1, a guess (keeps it from flip-flopping)", "a newly picked key choice is kept at least this many ticks, unless the held one now hurts");
         Tuning.def("steer.giveUpTicks", 60, "steering S1 plan, error catching (3 s)", "ticks the real body may go without getting closer to the aim before the steerer gives up with a reason");

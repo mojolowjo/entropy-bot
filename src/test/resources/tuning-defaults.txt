@@ -985,12 +985,15 @@ nav.longJump	0.0
 nav.parkour	1.0
 nav.retries	3.0
 steer.airLow	100.0
+steer.bookMax	20000.0
+steer.bookMisses	2.0
 steer.every	2.0
 steer.giveUpTicks	60.0
 steer.hold	4.0
 steer.horizon	15.0
 steer.hurtCost	20.0
 steer.keepBonus	0.1
+steer.library	1.0
 steer.on	1.0
 steer.progress	0.25
 steer.refine	0.0

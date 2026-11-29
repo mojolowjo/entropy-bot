@@ -25,7 +25,7 @@ import java.util.Locale;
  * counted from {@link #newTick}. Ghost steps and ms are counted for {@code aa nav status}.
  *
  * <p>Pure: no (the game side; the choosing is {@code nav.steer.Steerer}, JUnit SteererTest). Loader notes: vanilla
- * {@code LocalPlayer}, {@code Attributes.SNEAKING_SPEED}; the ghost's own notes ({@link GhostPlayer}).
+ * {@code LocalPlayer}, {@code Attributes.SNEAKING_SPEED}, {@code FluidTags}/{@code BlockTags.FIRE} and collision shapes (the scene); the ghost's own notes ({@link GhostPlayer}).
  */
 final class GhostSteer implements Pilot.Ghost, Sim {
     private final LocalPlayer real;
@@ -138,6 +138,25 @@ final class GhostSteer implements Pilot.Ghost, Sim {
         for (GhostPlayer.Fall f : g.falls()) if (f.damage() > 0) hurt = true;
         if (show) SimShow.tryPoint(label == null ? c.name() : label, g.getX(), g.getY(), g.getZ(), hurt);
         lastStepEnd = System.nanoTime();
+    }
+
+    /**
+     * Scenario library: the fingerprint of the spot a try starts from (the source body), its cells read from the level:
+     * lava or fire (fluid tag, block tag) is danger, water (fluid tag) water, a block with a collision box solid.
+     */
+    @Override public String scene(io.github.mojolowjo.entropybot.nav.steer.Target t) {
+        var level = source.level();
+        net.minecraft.core.BlockPos.MutableBlockPos m = new net.minecraft.core.BlockPos.MutableBlockPos();
+        var v = source.getDeltaMovement();
+        return io.github.mojolowjo.entropybot.nav.steer.Scene.key((x, y, z) -> {
+            m.set(x, y, z);
+            var st = level.getBlockState(m);
+            var f = st.getFluidState();
+            if (f.is(net.minecraft.tags.FluidTags.LAVA) || st.is(net.minecraft.tags.BlockTags.FIRE)) return io.github.mojolowjo.entropybot.nav.steer.Scene.DANGER;
+            if (f.is(net.minecraft.tags.FluidTags.WATER)) return io.github.mojolowjo.entropybot.nav.steer.Scene.WATER;
+            return st.getCollisionShape(level, m).isEmpty() ? io.github.mojolowjo.entropybot.nav.steer.Scene.AIR : io.github.mojolowjo.entropybot.nav.steer.Scene.SOLID;
+        }, source.getX(), source.getY(), source.getZ(), v.x, v.y, v.z, source.getYRot(), source.onGround(),
+                source.isInWater() || source.isUnderWater(), t);
     }
 
     @Override public double x() { return g.getX(); }
