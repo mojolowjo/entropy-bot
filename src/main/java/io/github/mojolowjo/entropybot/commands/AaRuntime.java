@@ -4399,7 +4399,7 @@ public final class AaRuntime implements JobPort {
         if (ask.choices() != null) {       // asked back which item: aa pick n answers (the latest question wins)
             wantAskOpen = ask;
             partsAsk = null;
-        }
+        } else if (wantBatch == null) wantAskOpen = null;   // review: a later order that resolved drops the old question (aa pick must not revive it)
         if (ask.refusal() != null) return ask.refusal();
         var a = ask.a();
         var r = ask.r();

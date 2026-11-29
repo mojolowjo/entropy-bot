@@ -198,12 +198,19 @@ public final class ItemMatch {
         return out;
     }
 
-    /** English plural to singular, the same on both sides (so "leaves" and "leave" meet; only equality matters). */
+    /**
+     * One form for a word and its plural, the same on both sides (only equality and word starts matter, so the form need not
+     * be a real word): the plural ending goes, then a word that ends like a plural stem gets its "e" back, so cookie and
+     * cookies, berry and berries, torch and torches, pickaxe and pickaxes, potato and potatoes each meet.
+     */
     static String singular(String w) {
-        if (w.length() > 4 && w.endsWith("ies")) return w.substring(0, w.length() - 3) + "y";   // structural: letters of an English plural ending
-        if (w.length() > 4 && (w.endsWith("ches") || w.endsWith("shes") || w.endsWith("xes") || w.endsWith("sses") || w.endsWith("toes")))return w.substring(0, w.length() - 2);   // structural: letters of an English plural ending
-        if (w.length() > 3 && w.endsWith("s") && !w.endsWith("ss") && !w.endsWith("us")) return w.substring(0, w.length() - 1);   // structural: letters of an English plural ending
-        return w;
+        String s = w;
+        if (s.length() > 4 && s.endsWith("sses")) s = s.substring(0, s.length() - 2);   // structural: glasses -> glass
+        else if (s.length() > 3 && s.endsWith("s") && !s.endsWith("ss") && !s.endsWith("us")) s = s.substring(0, s.length() - 1);   // structural: the plural s
+        int n = s.length();
+        if (n > 2 && s.endsWith("y") && "aeiou".indexOf(s.charAt(n - 2)) < 0) return s.substring(0, n - 1) + "ie";   // structural: berry -> berrie, as berries
+        if (n > 2 && (s.endsWith("ch") || s.endsWith("sh") || s.endsWith("x") || s.endsWith("to"))) return s + "e";   // structural: torch -> torche, as torches
+        return s;
     }
 
     static boolean oneEdit(String a, String b) {

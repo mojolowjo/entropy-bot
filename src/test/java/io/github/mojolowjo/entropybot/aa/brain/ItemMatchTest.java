@@ -102,10 +102,11 @@ class ItemMatchTest {
     }
 
     @Test void singularAndTypoRules() {
-        assertEquals("berry", ItemMatch.singular("berries"));
-        assertEquals("potato", ItemMatch.singular("potatoes"));
-        assertEquals("torch", ItemMatch.singular("torches"));
+        for (String[] p : new String[][]{{"berry", "berries"}, {"cookie", "cookies"}, {"torch", "torches"}, {"pickaxe", "pickaxes"},
+                {"potato", "potatoes"}, {"glass", "glasses"}, {"bush", "bushes"}, {"ingot", "ingots"}, {"zombie", "zombies"}, {"box", "boxes"}})
+            assertEquals(ItemMatch.singular(p[0]), ItemMatch.singular(p[1]), p[0] + " and " + p[1] + " meet");
         assertEquals("glass", ItemMatch.singular("glass"));
+        assertNotEquals(ItemMatch.singular("glass"), ItemMatch.singular("gla"));
         assertTrue(ItemMatch.oneEdit("cobblestne", "cobblestone"));
         assertTrue(ItemMatch.oneEdit("aloy", "alloy"));
         assertTrue(ItemMatch.oneEdit("furnace", "furnaec"));

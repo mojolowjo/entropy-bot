@@ -60,6 +60,9 @@ leather	= minecraft:leather
 string	= minecraft:string
 dough	= create:dough
 zinc ingots	= create:zinc_ingot
+cookies	= minecraft:cookie
+iron pickaxes	= minecraft:iron_pickaxe
+wooden pickaxes	= minecraft:wooden_pickaxe
 # one word that names many items: asks back with the likely ones first (a word that is itself an item's name resolves)
 copper	? minecraft:copper_ingot,minecraft:raw_copper
 iron	? minecraft:iron_ingot
