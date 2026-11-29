@@ -675,7 +675,7 @@ public final class DriveLive {
             retries++;
             String why = act.ended().substring(Math.max(0, act.ended().indexOf(": ") + 2));
             check.realEnded(io.github.mojolowjo.entropybot.nav.check.CheckBook.Real.FAILED, why);
-            keys.releaseAll();
+            letGo(mc);                                                         // review: the old hand wish, sprint and break end too
             LOG.info("[entropybot] nav failure (move failed, planning again {} of {}): {} - {}", retries, io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.retries"), trip.name(), why);
             say(act.ended() + " - planning again from here (" + retries + " of " + io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.retries") + ")");
             plan(p, trip.name(), true);
