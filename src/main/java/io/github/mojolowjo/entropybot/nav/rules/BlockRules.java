@@ -88,7 +88,8 @@ public final class BlockRules implements ActionCosts {
 
     /**
      * Steering S4 (ours, not the fork's): with {@code swimFlowing}, flowing water is a cell the body may pass through,
-     * as still water is; the steerer swims the current. The fork (and every fork-equality check) keeps it false.
+     * as still water is; the steerer swims the current. So is a bubble column (cloud water lane 8: magma under a pool
+     * made every cell of it a wall, no route). The fork (and every fork-equality check) keeps it false.
      */
     public BlockRules(NavConfig config, Cells kept, boolean swimFlowing) {
         this.swimFlowing = swimFlowing;
@@ -215,6 +216,9 @@ public final class BlockRules implements ActionCosts {
         Block block = state.getBlock();
         if (block instanceof AirBlock) {
             return YES;
+        }
+        if (block == Blocks.BUBBLE_COLUMN && swimFlowing) {
+            return MAYBE;                                                      // m0j 2026-11-29 harder water: a bubble column is moving water the steerer swims (the ghost runs its push)
         }
         if (block instanceof BaseFireBlock || block == Blocks.COBWEB || block == Blocks.END_PORTAL || block == Blocks.COCOA || block instanceof AbstractSkullBlock || block == Blocks.BUBBLE_COLUMN || block instanceof ShulkerBoxBlock || block instanceof SlabBlock || block instanceof TrapDoorBlock || block == Blocks.HONEY_BLOCK || block == Blocks.END_ROD || block == Blocks.SWEET_BERRY_BUSH || block == Blocks.POINTED_DRIPSTONE || block instanceof AmethystClusterBlock || block instanceof AzaleaBlock) {
             return NO;
