@@ -114,6 +114,11 @@ public final class Pilot {
     /** What the steerer is doing now, for the status line and the log. */
     public Steer steering() { return steer; }
 
+    /** The choice the steerer holds now, or null when it has not steered (aa nav show). */
+    String heldChoice() {
+        return steerer == null || steerer.held() == null ? null : steerer.held().name();
+    }
+
     /** The steerer's counters and its last choice. */
     public String steerStatus() {
         return steerer == null ? "steer: not used yet" : "steer " + steer.name().toLowerCase(Locale.ROOT).replace('_', ' ') + "; " + steerer.status();
