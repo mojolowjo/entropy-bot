@@ -60,6 +60,8 @@ public final class DriveLive {
     private LiveRoute route;
     private io.github.mojolowjo.entropybot.nav.search.goals.Goal goal;
     private int parts;
+    /** No Baritone (m0j 2026-11-29): failed moves planned again on this trip (at most Tuning nav.retries). */
+    private int retries;
     private String last = "nothing yet";
 
     private DriveLive() {}
@@ -164,14 +166,15 @@ public final class DriveLive {
 
     /**
      * Front door: a walk to x y z (within {@code near}, 0 = the cell) with our planner and pilot, gap jumps with Tuning
-     * nav.parkour, walk only (no break,
-     * no place: m0j 2026-11-28, "if the movement is pretty solid then we can add in breaking and placing"). Null when
-     * it started (read {@link #trip()}), else why not (the trip is then FAILED with that reason).
+     * nav.parkour, breaking and placing with Tuning nav.hands (m0j 2026-11-29 chose "turn our hands on": with the Baritone
+     * backup off, the only lanes that failed needed a break or a place; 0 is the old walk only). Null when it started
+     * (read {@link #trip()}), else why not (the trip is then FAILED with that reason).
      */
     public String startTrip(int x, int y, int z, int near, String name) {
         // gap jumps (m0j 2026-11-28: the gap lanes fell back to Baritone, which bridged them): our parkour, no mid-jump placing
         boolean parkour = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.parkour") != 0;
-        String r = go(new BetterBlockPos(x, y, z), near, parkour, true, name);
+        boolean walkOnly = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.hands") == 0;
+        String r = go(new BetterBlockPos(x, y, z), near, parkour, walkOnly, name);
         return trip != null && trip.running() ? null : r;
     }
 
@@ -268,6 +271,7 @@ public final class DriveLive {
             trip = Trip.running(name, here(p), new int[]{goal.x, goal.y, goal.z}, near);
         tripStart = mc.level.getGameTime();
         parts = 0;
+        retries = 0;
         this.parkour = parkour;
         this.walkOnly = walk;
         pilot.resetCounts();
@@ -664,6 +668,21 @@ public final class DriveLive {
             LookMath.Turn n = LookMath.step(p.getYRot(), p.getXRot(), ty, tp, config.walkTurn(), mc.options.sensitivity().get());
             p.setYRot(n.yaw());
             p.setXRot(n.pitch());
+        }
+        if (act.ended() != null && !act.ok() && !Pilot.letGo(act.ended()) && retries < io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.retries") && parts < MAX_PARTS) {
+            // no Baritone (m0j 2026-11-29): a failed move plans again from where the body stands, as Baritone recalculates
+            // (cloud lane 11: a route priced two places with one block in the bag failed at the second place)
+            retries++;
+            String why = act.ended().substring(Math.max(0, act.ended().indexOf(": ") + 2));
+            check.realEnded(io.github.mojolowjo.entropybot.nav.check.CheckBook.Real.FAILED, why);
+            letGo(mc);                                                         // review: the old hand wish, sprint and break end too
+            LOG.info("[entropybot] nav failure (move failed, planning again {} of {}): {} - {}", retries, io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.retries"), trip.name(), why);
+            say(act.ended() + " - planning again from here (" + retries + " of " + io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.retries") + ")");
+            plan(p, trip.name(), true);
+            if (!pilot.driving()) {
+                letGo(mc);
+            }
+            return;
         }
         if (act.ended() != null) {
             check.realEnded(act.ok() ? io.github.mojolowjo.entropybot.nav.check.CheckBook.Real.ARRIVED
