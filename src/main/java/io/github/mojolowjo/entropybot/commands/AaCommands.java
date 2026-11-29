@@ -59,7 +59,7 @@ final class AaCommands {
         String O = "orders", S = "status", T = "tuning";
         // ---- orders
         v("want", (c, aa, vb, a) -> aa.want(a),
-                f(O, "want <item|group> [n] [-d] [high|low]", "get that item or group; -d = into the main chest when the line ends; high|low = priority"),
+                f(O, "want <item|group> [n] [-d] [high|low]", "get it (want parts <item> [-raw]: its recipe inputs); -d: main chest at line end; high|low: priority"),
                 f(O, "want <item> [n] [-d], <item> [n], ... [deposit]", "several orders at once, in list order; a trailing deposit = all of them into the main chest"),
                 f(O, "want strip <ore[ amount]>[,...] [<feet y>] [<heading>]", "dig a strip mine for those ores (at that feet height, that way)"));
         // owner 2026-11-13: "drop" throws items on the floor; "cancel" is what drop was (the order leaves the list)
