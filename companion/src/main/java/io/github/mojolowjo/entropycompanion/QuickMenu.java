@@ -33,19 +33,9 @@ final class QuickMenu extends Screen {
     protected void init() {
         lines.clear();
         Map<String, String> entries = new LinkedHashMap<>();
-        entries.put("come", "come");
-        entries.put(c.following ? "stop following" : "follow me", c.following ? "stop" : "follow");
-        entries.put("stop", "stop");
-        entries.put("deposit", "deposit");
-        entries.put("eat", "eat");
-        entries.put("escort me", "escort");                  // 0.2.2 (V1b): escort until dismiss
+        // 0.7.0: only lines the bot still knows (the old direct verbs were deleted there; orders are aa want ...)
         entries.put("dismiss", "dismiss");
-        entries.put("assist me", "assist");                  // 0.3.1: help with what I'm doing
-        entries.put("assist off", "assist off");
-        entries.put("cut 16 logs", "cut 16 logs");
         entries.put("done (free time)", "done");
-        entries.put("fetch food", "fetch food 8");
-        entries.put("scan base", "scan base");
         entries.put("status", "status");
         ItemStack held = minecraft != null && minecraft.player != null ? minecraft.player.getMainHandItem() : ItemStack.EMPTY;
         if (!held.isEmpty()) {
@@ -83,8 +73,6 @@ final class QuickMenu extends Screen {
 
     private void run(String cmd) {
         onClose();
-        if (cmd.equals("follow")) c.following = true;
-        if (cmd.equals("stop")) c.following = false;
         if (cmd.equals("status")) c.handle("status");
         else c.send(cmd);
     }

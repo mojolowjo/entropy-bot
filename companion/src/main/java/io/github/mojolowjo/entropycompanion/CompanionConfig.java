@@ -35,64 +35,6 @@ public final class CompanionConfig {
     public int pointChopCount = 16;
     /** 0.2.0: seconds a reply stays in the overlay (0 to 30; 0 = chat only). */
     public int overlaySeconds = 6;
-    /** 0.3.0: share the surface of the chunks this client has loaded with the bot (through the dashboard). */
-    public boolean shareChunks = true;
-    /** 0.4.0: record the owner's action log (config/entropy-companion/log/, and posted to the dashboard when set up). */
-    public boolean actionLog = true;
-    /**
-     * 0.5.0 heavy log: context, inventory snapshots, what was in view, the crosshair, fight details, column sketches.
-     * (Top-level keys beside {@code actionLog}, which stays a plain true/false so 0.4.0 config files still read.)
-     */
-    public boolean actionLogHeavy = true;
-    /** 0.5.0: a quiet overlay line asking "why?" when the log sees you switch activity (never blocks input). */
-    public boolean actionLogPrompt = false;
-    /** 0.5.0: the heavy log's intervals in seconds. */
-    public Rate actionLogRate = new Rate();
-
-    /** 0.5.0: the heavy log's intervals (seconds), clamped by {@link #normalised}. */
-    public static final class Rate {
-        public int posSeconds = 5;
-        public int fightPosSeconds = 1;
-        public int ctxSeconds = 3;
-        public int mobScanSeconds = 1;
-        public int seenSeconds = 5;
-        public int invSeconds = 60;
-
-        Rate normalised() {
-            posSeconds = Math.max(1, Math.min(60, posSeconds));
-            fightPosSeconds = Math.max(1, Math.min(10, fightPosSeconds));
-            ctxSeconds = Math.max(2, Math.min(60, ctxSeconds));
-            mobScanSeconds = Math.max(1, Math.min(10, mobScanSeconds));
-            seenSeconds = Math.max(3, Math.min(120, seenSeconds));
-            invSeconds = Math.max(10, Math.min(600, invSeconds));
-            return this;
-        }
-    }
-
-    /**
-     * 0.3.0: sets shareChunks in the file, keeping every other value as written (the file is read again on its next
-     * change). Returns null when saved, else why not.
-     */
-    public static String saveShareChunks(Path file, boolean on) {
-        return saveBoolean(file, "shareChunks", on);
-    }
-
-    /** 0.4.0: sets one true/false value in the file, keeping every other value. Returns null when saved, else why not. */
-    public static String saveBoolean(Path file, String name, boolean on) {
-        try {
-            com.google.gson.JsonObject o = Files.exists(file)
-                    ? com.google.gson.JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject()
-                    : GSON.toJsonTree(new CompanionConfig()).getAsJsonObject();
-            o.addProperty(name, on);
-            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(tmp, GSON.toJson(o) + "\n", StandardCharsets.UTF_8);
-            Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            return null;
-        } catch (IOException | RuntimeException e) {
-            return e.getClass().getSimpleName();
-        }
-    }
-
     /** Reads the file, writing the defaults first when there is none. A broken file gives the defaults and is left alone. */
     public static CompanionConfig load(Path file) {
         try {
@@ -125,7 +67,6 @@ public final class CompanionConfig {
         pointMineCount = Math.max(1, Math.min(64, pointMineCount));
         pointChopCount = Math.max(1, Math.min(256, pointChopCount));
         overlaySeconds = Math.max(0, Math.min(30, overlaySeconds));
-        actionLogRate = actionLogRate == null ? new Rate() : actionLogRate.normalised();
         return this;
     }
 
