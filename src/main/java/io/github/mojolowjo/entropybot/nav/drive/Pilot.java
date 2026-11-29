@@ -32,6 +32,7 @@ import io.github.mojolowjo.entropybot.nav.util.BetterBlockPos;
 import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 import io.github.mojolowjo.entropybot.nav.steer.Choice;
 import io.github.mojolowjo.entropybot.nav.steer.Sim;
+import io.github.mojolowjo.entropybot.nav.steer.ScenarioBook;
 import io.github.mojolowjo.entropybot.nav.steer.SteerConfig;
 import io.github.mojolowjo.entropybot.nav.steer.SteerPlan;
 import io.github.mojolowjo.entropybot.nav.steer.Steerer;
@@ -112,6 +113,19 @@ public final class Pilot {
     private Steer steer = Steer.OFF;
     private String steerWhy = "";
 
+    /** Scenario library (m0j 2026-11-29): the world's book the steerers ask first and fill (null: none). */
+    private ScenarioBook book;
+
+    public void book(ScenarioBook b) {
+        this.book = b;
+        if (steerer != null) steerer.book(walkBook());
+    }
+
+    /** The walk steerer's book: only with {@code steer.library} on (the steer-only trip always uses it). */
+    private ScenarioBook walkBook() {
+        return Tuning.i("steer.library") != 0 ? book : null;
+    }
+
     /** Sets the ghost the steerer tries options on (null: no steering). */
     public void ghost(Ghost g) {
         this.ghost = g;
@@ -188,6 +202,7 @@ public final class Pilot {
         if (plan == null) {
             if (targets == null) targets = steerTargets();
             plan = new SteerPlan(SteerConfig.live().withRefine(Tuning.i("steer.tripRefine") != 0).withSettle(Tuning.i("steer.tripSettle")), targets, planFrom, ghost.rollout(), Tuning.i("steer.tripMaxTicks"), Tuning.i("steer.tripWait"));
+            plan.steerer().book(book);
             frame = 0;
             waited = 0;
             startX = b.x();
@@ -201,7 +216,8 @@ public final class Pilot {
             if (plan.status() == SteerPlan.Status.DONE) {
                 frame = Math.min(waited, plan.idle());                         // the body waited this many of the idle ticks
                 news = "steer trip: the ghost steered " + (plan.target() - planFrom) + " moves in " + (plan.frames().size() - plan.idle()) + " ticks (worked out in "
-                        + waited + " game ticks" + (waited > plan.idle() ? ", longer than the " + plan.idle() + " it waits for: the start may drift" : "") + "); playing it back";
+                        + waited + " game ticks" + (waited > plan.idle() ? ", longer than the " + plan.idle() + " it waits for: the start may drift" : "") + "); playing it back; "
+                        + plan.steerer().status() + (book == null ? "" : "; " + book.status());
             }
             return new Act(none, null, null, false, false);                    // the body waits for the whole plan
         }
@@ -417,7 +433,10 @@ public final class Pilot {
 
     /** One steered tick. Null when the steerer got there (the caller goes on with the next move or the driver). */
     private Act steerTick(MoveDriver.Body b, Steer want) {
-        if (steerer == null) steerer = new Steerer(SteerConfig.live());
+        if (steerer == null) {
+            steerer = new Steerer(SteerConfig.live());
+            steerer.book(walkBook());
+        }
         if (want != steer) {
             steerer.restart();
             steer = want;

@@ -14,6 +14,9 @@ public interface Sim {
     /** The try about to run (after reset), for the drawing; a two-part try's keys change partway. */
     default void label(String name) {}
 
+    /** The {@link Scene} fingerprint of the body a try starts from, heading for {@code t}; null when it has none. */
+    default String scene(Target t) { return null; }
+
     /** One game tick with these keys, the body facing {@code yaw} degrees (the game's convention: 0 = south, +z). */
     void step(Choice c, float yaw);
 

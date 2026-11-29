@@ -75,7 +75,7 @@ public final class DriveLive {
                 case "status":
                     return "nav: " + (pilot.driving() ? pilot.name() + " driving, " + pilot.where() : driver.task() == null ? "idle" : Driver.name(driver.task()) + " running")
                             + ", keys " + keys + "; last: " + last + "; " + check.status() + "; " + pilot.steerStatus()
-                            + (steer == null ? "" : ", " + steer.status()) + "; " + failures.status() + " (failures: <world>/nav/nav-failures.jsonl); " + door.status();
+                            + (steer == null ? "" : ", " + steer.status()) + (book == null ? "" : "; " + book.status()) + "; " + failures.status() + " (failures: <world>/nav/nav-failures.jsonl); " + door.status();
                 case "stop": {
                     String line = stopTrip("aa nav stop");
                     return line == null ? "nav: nothing running" : "nav " + line;
@@ -255,11 +255,59 @@ public final class DriveLive {
         int[] feet = p == null ? null : new int[]{p.getBlockX(), p.getBlockY(), p.getBlockZ()};
         long ticks = mc.level == null ? 0 : mc.level.getGameTime() - tripStart;
         trip = ok ? trip.arrived(feet, ticks) : trip.failed(stage, why, feet, ticks);
+        if (book != null) {
+            LOG.info("[entropybot] {}", book.status());
+            saveBook();
+        }
         String line = failures.ended(trip, System.currentTimeMillis(), ground(mc, p));
         if (line != null) {
             LOG.info("[entropybot] nav failure ({}): {} - {}", Trip.text(stage), trip.name(), why);
             writeFailure(line);
         }
+    }
+
+    // ---- scenario library (m0j 2026-11-29): one book per world, <world>/nav/scenarios.tsv, read at the first trip,
+    // written (off the tick) when a trip ends with something new in it ----
+    private io.github.mojolowjo.entropybot.nav.steer.ScenarioBook book;
+    private java.nio.file.Path bookFile;
+
+    /** The book for this world's folder (read from its file the first time), or null with no world folder yet. */
+    private io.github.mojolowjo.entropybot.nav.steer.ScenarioBook book() {
+        var files = io.github.mojolowjo.entropybot.Core.INSTANCE.files();
+        if (files == null) return null;
+        java.nio.file.Path f = files.worldRoot().resolve("nav").resolve("scenarios.tsv");
+        if (book != null && f.equals(bookFile)) return book;
+        saveBook();                                                             // another world: the old book first
+        book = new io.github.mojolowjo.entropybot.nav.steer.ScenarioBook(io.github.mojolowjo.entropybot.aa.brain.Tuning.i("steer.bookMisses"),
+                io.github.mojolowjo.entropybot.aa.brain.Tuning.i("steer.bookMax"));
+        bookFile = f;
+        if (java.nio.file.Files.exists(f)) {
+            try {
+                book.read(java.nio.file.Files.readAllLines(f, java.nio.charset.StandardCharsets.UTF_8));
+            } catch (java.io.IOException | RuntimeException e) {
+                Quiet.warn("scenario book not read from " + f + " (" + e + "); starting an empty one", e);
+            }
+        }
+        LOG.info("[entropybot] {} (from {})", book.status(), f);
+        return book;
+    }
+
+    /** Writes the book if it changed: the lines are taken on this thread, the file is written off it. */
+    private void saveBook() {
+        if (book == null || !book.changed()) return;
+        List<String> lines = book.lines();
+        java.nio.file.Path f = bookFile;
+        book.saved();
+        WRITER.submit(() -> {
+            try {
+                java.nio.file.Files.createDirectories(f.getParent());
+                java.nio.file.Path tmp = f.resolveSibling("scenarios.tsv.tmp");
+                java.nio.file.Files.write(tmp, lines, java.nio.charset.StandardCharsets.UTF_8);
+                java.nio.file.Files.move(tmp, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.io.IOException | RuntimeException e) {
+                LOG.warn("[entropybot] scenario book not written to {}: {}", f, e.toString());
+            }
+        });
     }
 
     /** "feet air, under grass_block, in water, head under": the ground where a trip ended. */
@@ -383,6 +431,7 @@ public final class DriveLive {
             lastSteer = Pilot.Steer.OFF;
         }
         pilot.ghost(steer);
+        if (first) pilot.book(book());
         String line = name + ": part " + parts + " planned, " + path.steps().size() + " moves, " + Math.round(path.ticksRemainingFrom(0)) + " ticks priced, "
                 + (r.getType() == io.github.mojolowjo.entropybot.nav.search.PathCalculationResult.Type.SUCCESS_TO_GOAL ? "to the goal" : "a part of the way") + " (" + ms + " ms)";
         say(line);

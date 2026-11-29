@@ -38,7 +38,14 @@ public final class Steerer {
     /** Ticks into the held option (its keys change at its switch tick); heldTicks counts since it was picked, for the hold. */
     private int optTick;
     private double best = Double.MAX_VALUE;
-    private long tests, tries, cuts, switches;
+    private long tests, tries, cuts, switches, lookups;
+    /** Scenario library: asked first when set (null: the search only). */
+    private ScenarioBook book;
+
+    /** Sets the scenario book the steerer asks first and fills (null: none). */
+    public void book(ScenarioBook b) {
+        this.book = b;
+    }
     private String last = "none yet";
 
     public Steerer(SteerConfig cfg) {
@@ -79,8 +86,22 @@ public final class Steerer {
         for (Choice o : Choice.OPTIONS) base.add(Option.of(o));
         if (rest != null && !base.contains(rest)) base.add(rest);
         Tried r = new Tried(rest);
-        boolean whole = r.run(base, t, sim, budget);
-        if (whole && cfg.refine() && r.pick != null) {
+        // scenario library (m0j 2026-11-29): the try that got there from a spot like this one goes first; if the ghost
+        // gets there with it again, that is the pick and the search is skipped
+        String key = book == null ? null : sim.scene(t);
+        Option kept = key == null ? null : book.get(key);
+        boolean lookedUp = false, whole = true;
+        if (kept != null) {
+            whole = r.run(java.util.List.of(kept), t, sim, budget);
+            if (whole && r.pick != null && r.pickRaw < 0) {
+                book.hit(key);
+                lookedUp = true;
+            } else if (whole) {
+                book.miss(key);
+            }
+        }
+        if (whole && !lookedUp) whole = r.run(base, t, sim, budget);
+        if (whole && !lookedUp && cfg.refine() && r.pick != null) {
             // finer tries (m0j 2026-11-29): the best few plain choices again, letting go or braking partway through
             java.util.List<Option> top = r.best(cfg.refineTop());
             java.util.List<Option> fine = new java.util.ArrayList<>();
@@ -93,6 +114,8 @@ public final class Steerer {
             whole = r.run(fine, t, sim, budget);
         }
         if (!whole) cuts++;
+        if (whole && !lookedUp && key != null && r.pick != null && r.pickRaw < 0) book.put(key, r.pick);   // it got there: keep it
+        if (lookedUp) lookups++;
         if (r.pick == null) {
             last = "budget cut before any try; holding " + (held == null ? "still" : held.name());
             return;
@@ -194,7 +217,7 @@ public final class Steerer {
 
     /** The counters for {@code aa nav status}. */
     public String status() {
-        return String.format(Locale.ROOT, "steer: %d tests, %d tries, %d cut short, %d switches; last %s", tests, tries, cuts, switches, last);
+        return String.format(Locale.ROOT, "steer: %d tests (%d from the scenario book), %d tries, %d cut short, %d switches; last %s", tests, lookups, tries, cuts, switches, last);
     }
 
     /** The option held now (its name names the whole try, two parts included), or null. */
