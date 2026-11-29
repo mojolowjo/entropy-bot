@@ -26,6 +26,8 @@ public final class DiagJumpCost implements ActionCosts {
         if (!c.diagJump || !c.allowParkour || !c.canSprint) return;
         if (!c.allowJumpAtBuildLimit && y >= c.minBuildHeight() + c.dimensionHeight()) return;
         int mx = x + dx, mz = z + dz, tx = x + 2 * dx, tz = z + 2 * dz;
+        // review: the search checks only the landing's chunk; the side cells can sit in a third chunk at a chunk corner
+        if (!c.isLoaded(tx, mz) || !c.isLoaded(mx, tz) || !c.isLoaded(mx, z) || !c.isLoaded(x, mz)) return;
         BlockState midFloor = c.get(mx, y - 1, mz);
         if (BlockRules.canWalkOn(c, mx, y - 1, mz, midFloor)) return;                 // a plain diagonal step does it
         if (c.rules.avoidWalkingInto(midFloor) && midFloor.getFluidState().isEmpty()) return;
