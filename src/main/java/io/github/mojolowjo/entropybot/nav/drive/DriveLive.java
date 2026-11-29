@@ -395,6 +395,7 @@ public final class DriveLive {
         this.parkour = parkour;
         this.walkOnly = walk;
         pilot.resetCounts();
+        plugOff = false;
         String planned = plan(p, name, true);
         return "nav " + planned;
     }
@@ -406,8 +407,37 @@ public final class DriveLive {
         route = LiveRoute.of(p, parkour, walkOnly);
         BetterBlockPos feet = new MoveDriver.Body(p.getX(), p.getY(), p.getZ(), 0, 0, 0, true, false, 0, 0).feet();
         var r = route.plan(feet, goal);
-        long ms = (System.nanoTime() - t0) / 1_000_000;
         var path = r.getPath().orElse(null);
+        // water plugging (m0j 2026-11-29): plan again as if the holes feeding flowing water were plugged, and take that
+        // route when it reaches the goal and the first does not, or it is cheaper with the plugging priced in
+        PlugPlan plugPlan = null;
+        String plugNote = null;
+        boolean toGoal = r.getType() == io.github.mojolowjo.entropybot.nav.search.PathCalculationResult.Type.SUCCESS_TO_GOAL && path != null && !path.steps().isEmpty();
+        if (plugAllowed(p) && (!toGoal || wet(path))) {
+            LiveRoute pr = LiveRoute.of(p, parkour, walkOnly, true);
+            var r2 = pr.plan(feet, goal);
+            var path2 = r2.getPath().orElse(null);
+            if (path2 != null && !path2.steps().isEmpty()) {
+                PlugPlan pp = PlugPlan.of(path2.steps(), pr.plugView.dried(), io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugReach"));
+                boolean toGoal2 = r2.getType() == io.github.mojolowjo.entropybot.nav.search.PathCalculationResult.Type.SUCCESS_TO_GOAL;
+                double c1 = toGoal ? path.ticksRemainingFrom(0) : Double.POSITIVE_INFINITY;
+                double c2 = path2.ticksRemainingFrom(0) + pp.sources * (io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugTicks")
+                        + io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugCost"));
+                if (!pp.ok()) {
+                    plugNote = "plug: not used, " + pp.why;
+                } else if (pp.sources > 0 && toGoal2 && c2 < c1) {
+                    plugNote = String.format(java.util.Locale.ROOT, "plug: %d hole%s to plug, %.0f ticks priced with the plugging, against %s without", pp.sources,
+                            pp.sources == 1 ? "" : "s", c2, toGoal ? String.format(java.util.Locale.ROOT, "%.0f", c1) : "no route to the goal");
+                    route = pr;
+                    r = r2;
+                    path = path2;
+                    plugPlan = pp;
+                } else if (pp.sources > 0) {
+                    plugNote = String.format(java.util.Locale.ROOT, "plug: not worth it (%.0f ticks with %d hole%s plugged, %.0f without)", c2, pp.sources, pp.sources == 1 ? "" : "s", c1);
+                }
+            }
+        }
+        long ms = (System.nanoTime() - t0) / 1_000_000;
         if (path == null || path.steps().isEmpty()) {
             String line = name + ": no route (" + r.getType().name().toLowerCase(java.util.Locale.ROOT) + (r.failure() == null ? "" : ", " + r.failure())
                     + (route.context.advisorFailure() == null ? "" : ", the guard's prices failed: " + route.context.advisorFailure()) + ", " + ms + " ms) [failed]";
@@ -423,7 +453,11 @@ public final class DriveLive {
         } else {
             pilot.next(path);
         }
-        if (!steerTrip) check.start(path, route, p, config.walkTurn(), Minecraft.getInstance().options.sensitivity().get());   // 9c: the ghost flies it first
+        if (!steerTrip && plugPlan == null) {                                     // 9c: the ghost flies it first (not a plugged route: it flies the water as it is now)
+            check.start(path, route, p, config.walkTurn(), Minecraft.getInstance().options.sensitivity().get());
+        } else if (plugPlan != null) {
+            check.realEnded(io.github.mojolowjo.entropybot.nav.check.CheckBook.Real.UNKNOWN, "replaced by a plugged part (not checked)");
+        }
         if (first) {                                                             // steering S2: one ghost for the trip
             if (steer == null || !steer.isFor(p)) {                              // one per player, so its counters add up over trips
                 steer = GhostSteer.ready() ? new GhostSteer(p, config.walkTurn(), Minecraft.getInstance().options.sensitivity().get()) : null;
@@ -432,11 +466,36 @@ public final class DriveLive {
             lastSteer = Pilot.Steer.OFF;
         }
         pilot.ghost(steer);
+        pilot.plugs(plugPlan == null ? List.of() : plugPlan.tasks);
+        if (plugNote != null) say(plugNote);
         if (first) pilot.book(book());
         String line = name + ": part " + parts + " planned, " + path.steps().size() + " moves, " + Math.round(path.ticksRemainingFrom(0)) + " ticks priced, "
                 + (r.getType() == io.github.mojolowjo.entropybot.nav.search.PathCalculationResult.Type.SUCCESS_TO_GOAL ? "to the goal" : "a part of the way") + " (" + ms + " ms)";
         say(line);
         return line;
+    }
+
+    /** Water plugging: off with nav.plug 0, on walk-only trips (no hands), steer trips, after a failed plug, and with no block in the bag. */
+    private boolean plugAllowed(LocalPlayer p) {
+        if (io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.plug") == 0 || walkOnly || steerTrip || plugOff) return false;
+        for (int i = 0; i < 36; i++) {                                           // structural: the player inventory's 36 slots
+            if (fullBlock(p.getInventory().getItem(i))) return true;
+        }
+        return false;
+    }
+
+    /** A plug failed on this trip: no more plugging until the next trip. */
+    private boolean plugOff;
+
+    /** The route passes flowing or falling water (feet or head). */
+    private boolean wet(io.github.mojolowjo.entropybot.nav.search.Path path) {
+        for (var s : path.steps()) {
+            for (var c : PlugPlan.cells(s)) {
+                int l = io.github.mojolowjo.entropybot.nav.world.PlugView.level(route.view.get0(c.x, c.y, c.z));
+                if (l != io.github.mojolowjo.entropybot.nav.world.Plugs.NONE && l != io.github.mojolowjo.entropybot.nav.world.Plugs.SOURCE) return true;
+            }
+        }
+        return false;
     }
 
     private String start(Driver.Task t) {
@@ -805,6 +864,7 @@ public final class DriveLive {
             // (cloud lane 11: a route priced two places with one block in the bag failed at the second place)
             retries++;
             String why = act.ended().substring(Math.max(0, act.ended().indexOf(": ") + 2));
+            if (why.startsWith(Pilot.PLUG)) plugOff = true;                     // a plug that failed is not tried again this trip
             check.realEnded(io.github.mojolowjo.entropybot.nav.check.CheckBook.Real.FAILED, why);
             letGo(mc);                                                         // review: the old hand wish, sprint and break end too
             LOG.info("[entropybot] nav failure (move failed, planning again {} of {}): {} - {}", retries, io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.retries"), trip.name(), why);
