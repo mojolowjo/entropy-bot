@@ -61,6 +61,11 @@ public class SearchContext {
     public final boolean hasWaterBucket;
     public final boolean hasThrowaway;
     public final boolean canSprint;
+    /**
+     * 4-block jumps (m0j 2026-11-29): the farthest sprint-parkour landing, in cells from the start (4 = the fork's: 3 air
+     * cells between; 5 = a 4-air gap, the longest flat sprint jump in vanilla physics). Set by the caller after building.
+     */
+    public int parkourReach = 4;                                               // structural: the fork's farthest landing
     protected final double placeBlockCost; // protected because you should call the function instead
     public final boolean allowBreak;
     public final List<Block> allowBreakAnyway;

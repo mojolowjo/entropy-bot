@@ -95,7 +95,7 @@ public final class ParkourCost implements ActionCosts {
         } else if (standingOn.getBlock() == Blocks.SOUL_SAND) {
             maxJump = 2; // 1 block gap
         } else if (context.canSprint) {
-            maxJump = 4;
+            maxJump = context.parkourReach;                                    // the fork's 4; 5 with nav.longJump (a 4-air gap)
         } else {
             maxJump = 3;
         }
@@ -202,6 +202,8 @@ public final class ParkourCost implements ActionCosts {
                 return WALK_ONE_BLOCK_COST * 3;
             case 4:
                 return SPRINT_ONE_BLOCK_COST * 4;
+            case 5:
+                return SPRINT_ONE_BLOCK_COST * 5;                             // 4-block jumps (m0j 2026-11-29)
             default:
                 throw new IllegalStateException("LOL " + dist);
         }

@@ -625,6 +625,11 @@ public abstract class MoveDriver {
                             return run(k, yaw);
                         }
                     }
+                    // 4-block jumps (m0j 2026-11-29): a 4-air gap needs the take-off off the last sliver of the block: the
+                    // 0.6-wide body stands until its centre is 0.8 past the start's centre, so jump at 0.75
+                    if (dist >= 5 && !ascend && b.onGround() && flatMax(b, src.x + 0.5, src.z + 0.5) < 0.75) {   // structural: hitbox geometry
+                        return run(k, yaw);
+                    }
                     k.add(Keys.Key.JUMP);
                 } else if (!feet.equals(at(dest, -dx, 0, -dz))) {
                     k.remove(Keys.Key.SPRINT);
