@@ -126,7 +126,10 @@ class MovesMatchForkTest {
 
     @Test
     void theCatalogIsTheForksMovesInOrder() {
-        assertArrayEquals(Arrays.stream(Moves.values()).map(Enum::name).toArray(), Arrays.stream(MoveCatalog.values()).map(Enum::name).toArray());
+        // diagonal jumps (m0j 2026-11-29): our own moves come after the fork's, which stay in the fork's order
+        assertArrayEquals(Arrays.stream(Moves.values()).map(Enum::name).toArray(), Arrays.stream(MoveCatalog.values()).limit(Moves.values().length).map(Enum::name).toArray());
+        assertArrayEquals(new String[]{"PARKOUR_DIAG_NORTHEAST", "PARKOUR_DIAG_NORTHWEST", "PARKOUR_DIAG_SOUTHEAST", "PARKOUR_DIAG_SOUTHWEST"},
+                Arrays.stream(MoveCatalog.values()).skip(Moves.values().length).map(Enum::name).toArray());
         for (int i = 0; i < Moves.values().length; i++) {
             Moves f = Moves.values()[i];
             MoveCatalog o = MoveCatalog.values()[i];
@@ -154,7 +157,7 @@ class MovesMatchForkTest {
                     for (int x = 0; x < 10; x++)
                         for (int y = 61; y < 71; y++)
                             for (int z = 0; z < 10; z++)
-                                for (int i = 0; i < ours.length; i++) {
+                                for (int i = 0; i < forks.length; i++) {
                                     or.reset();
                                     fr.reset();
                                     ours[i].apply(oc, x, y, z, or);

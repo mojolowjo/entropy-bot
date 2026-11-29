@@ -149,6 +149,7 @@ public abstract class MoveDriver {
             case DOWNWARD -> new Downward(s);
             case PILLAR -> new Pillar(s);
             case PARKOUR_NORTH, PARKOUR_SOUTH, PARKOUR_EAST, PARKOUR_WEST -> new Parkour(s);
+            case PARKOUR_DIAG_NORTHEAST, PARKOUR_DIAG_NORTHWEST, PARKOUR_DIAG_SOUTHEAST, PARKOUR_DIAG_SOUTHWEST -> new DiagJump(s);
             case TRAVERSE_NORTH, TRAVERSE_SOUTH, TRAVERSE_EAST, TRAVERSE_WEST -> new Traverse(s);
             case ASCEND_NORTH, ASCEND_SOUTH, ASCEND_EAST, ASCEND_WEST -> new Ascend(s);
             case DESCEND_NORTH, DESCEND_SOUTH, DESCEND_EAST, DESCEND_WEST -> s.dest().y == s.src().y - 1 ? new Descend(s) : new Fall(s);
@@ -645,6 +646,37 @@ public abstract class MoveDriver {
                 }
             }
             return run(k, yaw);
+        }
+    }
+
+    /**
+     * Diagonal jumps (m0j 2026-11-29, DiagJumpCost): sprint at the landing cell and jump as the feet leave the start's
+     * cell (the corner gap is 1.41 blocks: no late take-off needed); over the landing cell the head keeps the jump's
+     * heading (the camera flick fix), and the move is done once the feet are down in it.
+     */
+    static final class DiagJump extends MoveDriver {
+        DiagJump(Step s) {
+            super(s);
+        }
+
+        @Override
+        protected MoveAct drive(Body b, MoveWorld w, Hands h) {
+            BetterBlockPos feet = b.feet();
+            if (feet.y < src.y) {
+                return fail("fell short of the jump (feet at y " + feet.y + ")");
+            }
+            EnumSet<Keys.Key> k = keys(Keys.Key.FORWARD);
+            k.add(Keys.Key.SPRINT);
+            if (feet.x == dest.x && feet.z == dest.z) {
+                if (feet.y == dest.y && b.y() - feet.y < 0.094) {                     // structural: the fork's lily-pad height
+                    return done();
+                }
+                return run(k, LookMath.toward(src.x + 0.5, 0, src.z + 0.5, dest.x + 0.5, 0, dest.z + 0.5).yaw());
+            }
+            if (!feet.equals(src) || b.y() - src.y > 0.0001) {                         // structural: off the start's cell, or rising
+                k.add(Keys.Key.JUMP);
+            }
+            return run(k, yawTo(b, dest));
         }
     }
 }
