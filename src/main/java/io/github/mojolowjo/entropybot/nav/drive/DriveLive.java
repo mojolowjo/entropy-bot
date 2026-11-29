@@ -90,8 +90,12 @@ public final class DriveLive {
                     return start(new Driver.Place(new BetterBlockPos(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3]))));
                 case "steer":                                                   // m0j 2026-11-29: watch the steerer navigate the whole way first
                     steerNext = true;
-                    return go(new BetterBlockPos(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3])), 0,
-                            java.util.Arrays.asList(a).subList(4, a.length).contains("parkour"), true);
+                    try {
+                        return go(new BetterBlockPos(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3])), 0,
+                                java.util.Arrays.asList(a).subList(4, a.length).contains("parkour"), true);
+                    } finally {
+                        steerNext = false;                                       // review: an early "not started" leaves no steer flag behind
+                    }
                 case "show":
                     return show(a.length > 1 ? a[1] : "on");
                 case "go":
@@ -417,7 +421,10 @@ public final class DriveLive {
     public void preTick() {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
-        if (SimShow.on) SimShow.tick();
+        if (SimShow.on) {
+            SimShow.tick();
+            if (SimShow.trip != null && !pilot.steerOnly()) SimShow.trip = null;   // review: the steer trip's track goes when the trip ends
+        }
         if (pilot.driving()) {
             pilotTick(mc, p);
             return;
