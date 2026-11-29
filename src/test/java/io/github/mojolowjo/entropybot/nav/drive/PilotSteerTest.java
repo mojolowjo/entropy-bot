@@ -37,6 +37,25 @@ class PilotSteerTest {
         @Override public boolean inWater() { return water; }
         @Override public Sim sim() { return sim; }
         @Override public Steerer.Budget budget() { return Steerer.Budget.NONE; }
+        Flat real;
+        int rollouts;
+        @Override public io.github.mojolowjo.entropybot.nav.steer.SteerPlan.Rollout rollout() {
+            rollouts++;
+            Flat body = new Flat();
+            body.x = real.x; body.y = real.y; body.z = real.z;
+            Flat tries = new Flat();
+            tries.real = body;
+            return new io.github.mojolowjo.entropybot.nav.steer.SteerPlan.Rollout() {
+                @Override public void step(Choice c, float yaw) { body.step(c, yaw); }
+                @Override public double x() { return body.x; }
+                @Override public double y() { return body.y; }
+                @Override public double z() { return body.z; }
+                @Override public float yaw() { return 0f; }
+                @Override public boolean hurt() { return false; }
+                @Override public Sim tries() { return tries; }
+            };
+        }
+        @Override public Steerer.Budget rolloutBudget() { return () -> false; }
     }
 
     final FakeMoveWorld w = new FakeMoveWorld();
@@ -62,6 +81,53 @@ class PilotSteerTest {
         StubGhost g = new StubGhost();
         g.sim.real = real;
         return g;
+    }
+
+    @Test void aSteerTripWaitsForTheWholeGhostRunThenPlaysItBack() {
+        Flat real = new Flat();
+        real.x = 0.5; real.z = 0.5;
+        StubGhost g = ghost(real);
+        g.real = real;
+        Pilot p = new Pilot();
+        p.ghost(g);
+        p.startSteer(PilotTest.slowSouth(4), "steer");
+        int still = 0;
+        Pilot.Act a;
+        do {                                                                   // one ghost-body tick a game tick: the body waits
+            a = p.tick(new MoveDriver.Body(real.x, real.y, real.z, 0, 0, 0, true, false, 0f, 0f), w, false, false, true, s -> null);
+            if (a.keys().isEmpty()) still++;
+        } while (a.keys().isEmpty() && a.ended() == null && still < 500);
+        double r0 = Math.toRadians(a.yaw());                                   // the first played tick moves the body too
+        real.x += -Math.sin(r0) * 0.25;
+        real.z += Math.cos(r0) * 0.25;
+        assertTrue(still > 5, "the body stood still while the ghost steered (" + still + " ticks)");
+        assertNotNull(p.takeNews(), "the plan's done line");
+        assertTrue(still - 1 >= p.steerPlan().frames().size(), "a ghost tick (or a target reached) each game tick, then one tick to start playing");
+        String end = run(p, real, w, 400);
+        assertTrue(end != null && end.contains(": arrived"), "the playback walked it: " + end);
+        assertEquals(1, g.rollouts);
+    }
+
+    @Test void aShoveDuringPlaybackSteersTheRestAgainFromThere() {
+        Flat real = new Flat();
+        real.x = 0.5; real.z = 0.5;
+        StubGhost g = ghost(real);
+        g.real = real;
+        Pilot p = new Pilot();
+        p.ghost(g);
+        p.startSteer(PilotTest.slowSouth(6), "steer");
+        Pilot.Act a;
+        do {
+            a = p.tick(new MoveDriver.Body(real.x, real.y, real.z, 0, 0, 0, true, false, 0f, 0f), w, false, false, true, s -> null);
+        } while (a.keys().isEmpty() && a.ended() == null);
+        p.takeNews();
+        real.x += 2;                                                          // shoved east mid-playback
+        a = p.tick(new MoveDriver.Body(real.x, real.y, real.z, 0, 0, 0, true, false, 0f, 0f), w, false, false, true, s -> null);
+        assertTrue(a.keys().isEmpty(), "stops to steer again");
+        assertTrue(p.takeNews().contains("off the ghost's track"));
+        String end = run(p, real, w, 800);
+        assertTrue(end != null && end.contains(": arrived"), end);
+        assertEquals(2, g.rollouts);
     }
 
     @Test void inWaterTheSteererDrivesEachMoveToTheGoal() {

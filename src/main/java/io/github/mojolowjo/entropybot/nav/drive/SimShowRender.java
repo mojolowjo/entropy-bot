@@ -19,6 +19,8 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
  * <ul>
  *   <li>The steerer's last test: one line per key choice tried, along the ghost's feet tick by tick, its name at the end;
  *       green for the choice it holds, white for the rest, red for a try that hurt.</li>
+ *   <li>A steer-only trip ({@code aa nav steer}): the ghost body's whole way as a purple line, a body-sized box where
+ *       the real body should be in the playback, and the trip's state over the end.</li>
  *   <li>The route checker's part: a flat square on each planned cell, and the ghost's flight over them as a blue line
  *       (red once it refuses), its verdict at the end.</li>
  * </ul>
@@ -49,7 +51,8 @@ public final class SimShowRender {
         if (!SimShow.on || e.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) return;
         SimShow.Test test = SimShow.test;
         SimShow.Route route = SimShow.route;
-        if (test == null && route == null) return;
+        SimShow.Trip trip = SimShow.trip;
+        if (test == null && route == null && trip == null) return;
         try {
             Minecraft mc = Minecraft.getInstance();
             if (mc.player == null || mc.level == null) return;
@@ -67,6 +70,14 @@ public final class SimShowRender {
                     }
                     float r = route.refused() ? 1f : 0.25f, g = route.refused() ? 0.25f : 0.55f, b = route.refused() ? 0.25f : 1f;
                     line(ps, vc, route.flight(), r, g, b);
+                }
+                if (trip != null) {                                             // steer-only trip: the ghost body's whole way, purple
+                    line(ps, vc, trip.track(), 0.8f, 0.35f, 1f);
+                    int at = trip.at(), n = trip.track().length / 3;
+                    if (at >= 0 && at < n) {
+                        double x = trip.track()[at * 3], y = trip.track()[at * 3 + 1], z = trip.track()[at * 3 + 2];
+                        LevelRenderer.renderLineBox(ps, vc, new AABB(x - 0.3, y, z - 0.3, x + 0.3, y + 1.8, z + 0.3), 0.8f, 0.35f, 1f, 1f);
+                    }
                 }
                 if (test != null) {
                     for (SimShow.Try t : test.tries()) {
@@ -98,6 +109,10 @@ public final class SimShowRender {
                         String s = t.name() + (t.name().equals(test.held()) ? " (held)" : "") + (t.hurt() ? " (hurts)" : "");
                         label(ps, e, font, buf, s, t.points()[n * 3 - 3], t.points()[n * 3 - 2] + up, t.points()[n * 3 - 1], col);
                     }
+                }
+                if (trip != null && trip.track().length >= 3) {
+                    double[] f = trip.track();
+                    label(ps, e, font, buf, trip.state(), f[f.length - 3], f[f.length - 2] + 2.4, f[f.length - 1], new float[]{0.85f, 0.5f, 1f});
                 }
                 if (route != null && route.verdict() != null && route.flight().length >= 3) {
                     double[] f = route.flight();

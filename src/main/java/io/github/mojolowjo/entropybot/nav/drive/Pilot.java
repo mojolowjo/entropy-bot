@@ -33,6 +33,7 @@ import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 import io.github.mojolowjo.entropybot.nav.steer.Choice;
 import io.github.mojolowjo.entropybot.nav.steer.Sim;
 import io.github.mojolowjo.entropybot.nav.steer.SteerConfig;
+import io.github.mojolowjo.entropybot.nav.steer.SteerPlan;
 import io.github.mojolowjo.entropybot.nav.steer.Steerer;
 import io.github.mojolowjo.entropybot.nav.steer.Target;
 import java.util.ArrayList;
@@ -96,6 +97,12 @@ public final class Pilot {
 
         /** This game tick's budget for ghost steps. */
         Steerer.Budget budget();
+
+        /** Steer-only trip: a new ghost body copied from the real one, for a {@link SteerPlan} to walk the whole way. */
+        SteerPlan.Rollout rollout();
+
+        /** Steer-only trip: this game tick's budget for the plan's ghost body (the last {@link #rollout}). */
+        Steerer.Budget rolloutBudget();
     }
 
     public enum Steer { OFF, WATER, BACK_TO_ROUTE }
@@ -128,7 +135,104 @@ public final class Pilot {
     public void start(Path p, String name) {
         this.path = p;
         this.name = name;
+        steerOnly = false;
         begin();
+    }
+
+    // ---- steer-only trip (m0j 2026-11-29: "for fun I want to see the steerer navigate ... wait until it navigates the
+    // whole thing before actually starting the movement"): the steerer walks a ghost body the whole route first
+    // (SteerPlan), then the real body plays the frames back; drifting off the ghost's track plans again from there ----
+
+    private boolean steerOnly;
+    private SteerPlan plan;
+    private List<Target> targets;
+    private int frame, planFrom, replans, waited;
+    private double startX, startY, startZ;
+    private String news;
+
+    /** A steer-only trip's line for the log since the last call (the plan done, a drift), or null. */
+    String takeNews() {
+        String n = news;
+        news = null;
+        return n;
+    }
+
+    /** Starts a steer-only trip on this route: nothing moves until the ghost has steered the whole way. */
+    public void startSteer(Path p, String name) {
+        start(p, name);
+        steerOnly = true;
+        replans = 0;
+    }
+
+    /** The steer-only trip's plan (null when none), and the frame being played: for the drawing. */
+    SteerPlan steerPlan() { return steerOnly ? plan : null; }
+    int steerFrame() { return frame; }
+    boolean steerOnly() { return steerOnly && path != null; }
+
+    /** Each move's end cell, or any cell of the next move (as the water steerer aims), aimed at the end cell's centre. */
+    private List<Target> steerTargets() {
+        List<Target> ts = new ArrayList<>();
+        for (int i = 0; i < path.steps().size(); i++) {
+            Step s = path.steps().get(i);
+            List<Target.Cell> cells = new ArrayList<>();
+            cells.add(new Target.Cell(s.dest().x, s.dest().y, s.dest().z));
+            if (i + 1 < valid.size()) for (BetterBlockPos c : valid.get(i + 1)) cells.add(new Target.Cell(c.x, c.y, c.z));
+            ts.add(new Target(cells, s.dest().x + 0.5, s.dest().y, s.dest().z + 0.5));
+        }
+        return ts;
+    }
+
+    private Act steerOnlyTick(MoveDriver.Body b) {
+        if (ghost == null) return end("steer trip: no ghost to steer (its accessor mixins did not apply)", false);
+        Set<Keys.Key> none = EnumSet.noneOf(Keys.Key.class);
+        if (plan == null) {
+            if (targets == null) targets = steerTargets();
+            plan = new SteerPlan(SteerConfig.live(), targets, planFrom, ghost.rollout(), Tuning.i("steer.tripMaxTicks"), Tuning.i("steer.tripWait"));
+            frame = 0;
+            waited = 0;
+            startX = b.x();
+            startY = b.y();
+            startZ = b.z();
+        }
+        if (plan.status() == SteerPlan.Status.RUNNING) {
+            waited++;                                                          // this tick the body waits with no keys
+            plan.advance(ghost.rolloutBudget());
+            if (plan.status() == SteerPlan.Status.FAILED) return end("steer trip: " + plan.why(), false);
+            if (plan.status() == SteerPlan.Status.DONE) {
+                frame = Math.min(waited, plan.idle());                         // the body waited this many of the idle ticks
+                news = "steer trip: the ghost steered " + (plan.target() - planFrom) + " moves in " + (plan.frames().size() - plan.idle()) + " ticks (worked out in "
+                        + waited + " game ticks" + (waited > plan.idle() ? ", longer than the " + plan.idle() + " it waits for: the start may drift" : "") + "); playing it back";
+            }
+            return new Act(none, null, null, false, false);                    // the body waits for the whole plan
+        }
+        List<SteerPlan.Frame> fs = plan.frames();
+        if (frame >= fs.size()) {                                              // played to the end: the route's goal, or the next part
+            BetterBlockPos feet = b.feet();
+            if (path.getGoal().isInGoal(feet.x, feet.y, feet.z)) {                // cloud swim: in the goal cell but bobbing, not on ground
+                return end("arrived in " + ticks + " ticks, " + moves + " moves", true);
+            }
+            index = path.steps().size();
+            Act a = new Act(none, null, null, false, true);
+            path = null;
+            return a;
+        }
+        SteerPlan.Frame f = fs.get(frame);
+        double ex = frame == 0 ? startX : fs.get(frame - 1).x(), ey = frame == 0 ? startY : fs.get(frame - 1).y(), ez = frame == 0 ? startZ : fs.get(frame - 1).z();
+        double drift = Math.sqrt((b.x() - ex) * (b.x() - ex) + (b.y() - ey) * (b.y() - ey) + (b.z() - ez) * (b.z() - ez));
+        if (drift > Tuning.get("steer.tripDrift")) {
+            if (++replans > Tuning.i("steer.tripReplans")) {
+                return end(String.format(Locale.ROOT, "steer trip: the body kept drifting off the ghost's track (%.2f blocks at tick %d of %d, %d plans)", drift, frame + 1, fs.size(), replans), false);
+            }
+            news = (String.format(Locale.ROOT, "steer trip: the body is %.2f blocks off the ghost's track at tick %d of %d; steering the rest again from here (%d of %d)",
+                    drift, frame + 1, fs.size(), replans, Tuning.i("steer.tripReplans")));
+            planFrom = f.target();
+            plan = null;
+            return new Act(none, null, null, false, false);
+        }
+        frame++;
+        index = f.target();
+        moves = Math.max(moves, f.target());
+        return new Act(keysOf(f.choice()), f.yaw(), null, false, false);
     }
 
     /** A new route for the same trip (the next part): the tick and move counts carry on. */
@@ -138,6 +242,10 @@ public final class Pilot {
     }
 
     private void begin() {
+        plan = null;
+        targets = null;
+        planFrom = 0;
+        frame = 0;
         index = 0;
         moveTicks = 0;
         ticksAway = 0;
@@ -201,6 +309,7 @@ public final class Pilot {
         if (path.getGoal().isInGoal(feet.x, feet.y, feet.z) && (b.onGround() || index >= path.steps().size())) {
             return end("arrived in " + ticks + " ticks, " + moves + " moves", true);
         }
+        if (steerOnly) return steerOnlyTick(b);
         for (int round = 0; round < 2; round++) {                              // a move that ends hands over in the same tick
             if (index >= path.steps().size()) {
                 if (path.getGoal().isInGoal(feet.x, feet.y, feet.z)) {            // the last move ended in the goal (a dig down lands mid-air)
