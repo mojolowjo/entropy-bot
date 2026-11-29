@@ -38,10 +38,13 @@ final class LiveRoute {
 
     final LiveBlockView view;
     final SearchContext context;
+    /** Water plugging: the planner's view with pluggable water read as dry (null: the world as it is). */
+    final io.github.mojolowjo.entropybot.nav.world.PlugView plugView;
 
-    private LiveRoute(LiveBlockView view, SearchContext context) {
+    private LiveRoute(LiveBlockView view, SearchContext context, io.github.mojolowjo.entropybot.nav.world.PlugView plugView) {
         this.view = view;
         this.context = context;
+        this.plugView = plugView;
     }
 
     /**
@@ -90,7 +93,17 @@ final class LiveRoute {
     }
 
     static LiveRoute of(LocalPlayer p, boolean parkour, boolean walk) {
+        return of(p, parkour, walk, false);
+    }
+
+    /**
+     * Water plugging (m0j 2026-11-29): with {@code plug}, the search reads flowing water it could stop by plugging 1 or 2
+     * holes as dry ({@code nav.plugSources}, {@code nav.plugCells}); the drivers and hands still see the world as it is.
+     */
+    static LiveRoute of(LocalPlayer p, boolean parkour, boolean walk, boolean plug) {
         LiveBlockView view = new LiveBlockView((net.minecraft.client.multiplayer.ClientLevel) p.level());
+        io.github.mojolowjo.entropybot.nav.world.PlugView pv = plug
+                ? new io.github.mojolowjo.entropybot.nav.world.PlugView(view, Tuning.i("nav.plugSources"), Tuning.i("nav.plugCells")) : null;
         List<ItemStack> bar = new ArrayList<>(9);
         for (int i = 0; i < 9; i++) {                                     // structural: the hotbar's 9 slots
             bar.add(p.getInventory().getItem(i));
@@ -106,10 +119,10 @@ final class LiveRoute {
                 p.level().dimension() == Level.NETHER);
         int k = (parkour ? 1 : 0) | (walk ? 2 : 0) | (Tuning.i("steer.on") != 0 ? 4 : 0);   // structural: the CONFIGS index bits
         // front door F2: the guard's prices (keep-out and danger boxes, protected blocks, lava) in our search, as in Baritone's
-        SearchContext c = new SearchContext(CONFIGS[k], RULESETS[k], view, body, new io.github.mojolowjo.entropybot.baritone.CostAdvisorHook.Ours());
+        SearchContext c = new SearchContext(CONFIGS[k], RULESETS[k], pv == null ? view : pv, body, new io.github.mojolowjo.entropybot.baritone.CostAdvisorHook.Ours());
         if (parkour && Tuning.i("nav.longJump") != 0) c.parkourReach = 5;     // 4-block jumps (m0j 2026-11-29): a 4-air gap
         if (parkour && Tuning.i("nav.diagJump") != 0) c.diagJump = true;      // diagonal jumps (m0j 2026-11-29)
-        return new LiveRoute(view, c);
+        return new LiveRoute(view, c, pv);
     }
 
     /** Plans from the feet to the goal. */

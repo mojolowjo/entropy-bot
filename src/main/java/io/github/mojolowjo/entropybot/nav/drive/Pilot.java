@@ -257,7 +257,57 @@ public final class Pilot {
         begin();
     }
 
+    // ---- water plugging (m0j 2026-11-29: "fill that block hole with a block which stops the water, allowing you to
+    // pass without the water moving you"): at the start of a planned move, place a block into each hole, then wait
+    // until the route's wet cells are dry (PlugPlan) ----
+
+    private List<PlugPlan.Task> plugs = List.of();
+    private int plugAt, plugTicks;
+
+    /** The holes this part's route needs plugged (DriveLive, after start or next). */
+    void plugs(List<PlugPlan.Task> t) {
+        plugs = t;
+        plugAt = 0;
+        plugTicks = 0;
+    }
+
+    /** The plug step's keys this tick, or null when it is done (the move runs this tick). */
+    private Act plugTick(MoveDriver.MoveWorld w, MoveDriver.Hands h) {
+        PlugPlan.Task t = plugs.get(plugAt);
+        plugTicks++;
+        Set<Keys.Key> none = EnumSet.noneOf(Keys.Key.class);
+        if (plugTicks > Tuning.i("nav.plugWait")) {
+            // the route was priced dry: a wet one is a different route, so plan again without plugging (review of job-plug)
+            return end(PLUG + "at move " + (t.step() + 1) + ": not dry after " + Tuning.i("nav.plugWait") + " ticks", false);
+        }
+        for (BetterBlockPos s : t.sources()) {
+            if (!w.isWater(s.x, s.y, s.z)) continue;                           // plugged (or the water is gone)
+            if (!h.hasBlock()) return end(PLUG + "at move " + (t.step() + 1) + ": the bag has no full block for the hole at " + s, false);
+            MoveDriver.PlaceSense p = h.place(s, false, false);
+            if (p == null) {
+                if (plugTicks > Tuning.i("nav.plugFaceTicks")) {
+                    return end(PLUG + "at move " + (t.step() + 1) + ": no face next to the hole at " + s + " in sight within reach", false);
+                }
+                return new Act(none, null, null, false, false);
+            }
+            return new Act(none, p.aim().getYaw(), null, false, false, p.aim().getPitch(), new MoveDriver.Hand(true, s, p.ready()));
+        }
+        for (BetterBlockPos c : t.wet()) {
+            if (w.isWater(c.x, c.y, c.z)) return new Act(none, null, null, false, false);   // draining
+        }
+        news = "plug at move " + (t.step() + 1) + ": " + t.sources().size() + " hole" + (t.sources().size() == 1 ? "" : "s") + " plugged, dry after " + plugTicks + " ticks";
+        plugAt++;
+        plugTicks = 0;
+        return null;
+    }
+
+    /** The start of a failed plug's end line: DriveLive plans again without plugging. */
+    static final String PLUG = "plug ";
+
     private void begin() {
+        plugs = List.of();
+        plugAt = 0;
+        plugTicks = 0;
         plan = null;
         targets = null;
         planFrom = 0;
@@ -334,6 +384,10 @@ public final class Pilot {
                 Act a = new Act(EnumSet.noneOf(Keys.Key.class), null, null, false, true);
                 path = null;                                                   // DriveLive plans the next part
                 return a;
+            }
+            if (driver == null && plugAt < plugs.size() && plugs.get(plugAt).step() <= index) {
+                Act a = plugTick(w, h);
+                if (a != null) return a;
             }
             sync(feet);
             if (driver == null) {

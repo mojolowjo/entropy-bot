@@ -983,6 +983,14 @@ nav.front	1.0
 nav.hands	1.0
 nav.longJump	0.0
 nav.parkour	1.0
+nav.plug	1.0
+nav.plugCells	64.0
+nav.plugCost	20.0
+nav.plugFaceTicks	20.0
+nav.plugReach	4.5
+nav.plugSources	2.0
+nav.plugTicks	40.0
+nav.plugWait	100.0
 nav.retries	3.0
 steer.airLow	100.0
 steer.bookMax	20000.0
