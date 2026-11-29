@@ -102,9 +102,15 @@ class DiagJumpTest {
         FakeHands h = new FakeHands();
         MoveDriver.MoveAct a = d.tick(MoveDriverHandsTest.at(0.5, 64, 0.5), w, h);
         assertTrue(a.keys().contains(Keys.Key.SPRINT) && !a.keys().contains(Keys.Key.JUMP), "on the start: run");
-        assertTrue(d.tick(MoveDriverHandsTest.at(1.05, 64, 1.05), w, h).keys().contains(Keys.Key.JUMP), "off the start's cell: jump");
-        float heading = d.tick(MoveDriverHandsTest.at(2.8, 64.6, 2.8, false, -45f, 0f), w, h).yaw();
-        assertEquals(-45f, heading, 1e-3, "past the landing's centre: still south-east");
+        assertFalse(d.tick(MoveDriverHandsTest.at(0.1, 64, 0.1), w, h).keys().contains(Keys.Key.JUMP), "landed at the near corner: run first");
+        assertTrue(d.tick(MoveDriverHandsTest.at(0.85, 64, 0.85), w, h).keys().contains(Keys.Key.JUMP), "past the centre: jump");
+        MoveDriver.MoveAct air = d.tick(MoveDriverHandsTest.at(2.8, 64.6, 2.8, false, -45f, 0f), w, h);
+        assertEquals(-45f, air.yaw(), 1e-3, "past the landing's centre: still south-east");
+        assertTrue(air.keys().isEmpty(), "over the landing in the air: let go, drag stops it");
+        assertTrue(d.tick(MoveDriverHandsTest.at(1.0, 64.4, 1.0, false, -45f, 0f), w, h).keys().contains(Keys.Key.FORWARD), "just after take-off: keep pushing");
+        assertTrue(d.tick(MoveDriverHandsTest.at(1.5, 64.9, 1.5, false, -45f, 0f), w, h).keys().isEmpty(), "a level jump lets go early: drift lands it");
+        MoveDriver.MoveAct back = d.tick(MoveDriverHandsTest.at(3.2, 64, 3.2), w, h);
+        assertTrue(back.keys().contains(Keys.Key.FORWARD) && !back.keys().contains(Keys.Key.JUMP), "landed just past the cell: step back, no jump");
         assertEquals(MoveDriver.Status.SUCCESS, d.tick(MoveDriverHandsTest.at(2.5, 64, 2.5), w, h).status());
         assertTrue(d.tick(MoveDriverHandsTest.at(1.5, 63.4, 1.5, false, 0f, 0f), w, h).why().startsWith("fell short"));
     }
