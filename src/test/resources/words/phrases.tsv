@@ -1,0 +1,116 @@
+# The item words of an order (what follows "aa want"), against the Let's Create modpack's items (lets-create-items.tsv).
+# phrase<TAB>expect. "= id": resolves to that item at once. "? id,id": asks back, and names each of these among its
+# first words.askMax options. "?": asks back (any options). "!": no item matches, says so.
+# exact ids and paths
+minecraft:torch	= minecraft:torch
+torch	= minecraft:torch
+iron_ore	= minecraft:iron_ore
+create:andesite_alloy	= create:andesite_alloy
+andesite_alloy	= create:andesite_alloy
+crafting_table	= minecraft:crafting_table
+farmersdelight:cooking_pot	= farmersdelight:cooking_pot
+cobbled_deepslate	= minecraft:cobbled_deepslate
+# display names, any case
+Torch	= minecraft:torch
+crafting table	= minecraft:crafting_table
+Raw Iron	= minecraft:raw_iron
+oak log	= minecraft:oak_log
+Oak Planks	= minecraft:oak_planks
+brass ingot	= create:brass_ingot
+zinc ore	= create:zinc_ore
+raw zinc	= create:raw_zinc
+cooking pot	= farmersdelight:cooking_pot
+precision mechanism	= create:precision_mechanism
+mechanical press	= create:mechanical_press
+engineer's goggles	= create:goggles
+engineers goggles	= create:goggles
+nugget of experience	= create:experience_nugget
+bar of chocolate	= create:bar_of_chocolate
+wheat flour	= create:wheat_flour
+tree fertilizer	= create:tree_fertilizer
+iron knife	= farmersdelight:iron_knife
+flint knife	= farmersdelight:flint_knife
+blaze burner	= create:blaze_burner
+super glue	= create:super_glue
+water bucket	= minecraft:water_bucket
+baked potato	= minecraft:baked_potato
+diamond pickaxe	= minecraft:diamond_pickaxe
+# plurals and filler words
+torches	= minecraft:torch
+some torches	= minecraft:torch
+a stack of torches	= minecraft:torch
+copper ingots	= minecraft:copper_ingot
+cogwheels	= create:cogwheel
+large cogwheels	= create:large_cogwheel
+oak logs	= minecraft:oak_log
+potatoes	= minecraft:potato
+tomatoes	= farmersdelight:tomato
+sweet berries	= minecraft:sweet_berries
+glow berries	= minecraft:glow_berries
+iron sheets	= create:iron_sheet
+brass sheets	= create:brass_sheet
+the furnace	= minecraft:furnace
+me some bread	= minecraft:bread
+buckets	= minecraft:bucket
+shafts	= create:shaft
+wrenches	= create:wrench
+onions	= farmersdelight:onion
+cabbages	= farmersdelight:cabbage
+leather	= minecraft:leather
+string	= minecraft:string
+dough	= create:dough
+zinc ingots	= create:zinc_ingot
+# one word that names many items: asks back with the likely ones first (a word that is itself an item's name resolves)
+copper	? minecraft:copper_ingot,minecraft:raw_copper
+iron	? minecraft:iron_ingot
+zinc	? create:zinc_ingot
+brass	? create:brass_ingot
+coal	= minecraft:coal
+diamond	= minecraft:diamond
+gold	? minecraft:gold_ingot
+log	?
+logs	?
+planks	?
+wood	?
+pickaxe	?
+sword	?
+knife	? farmersdelight:flint_knife,farmersdelight:iron_knife
+sheet	?
+flour	? create:wheat_flour
+berries	? minecraft:sweet_berries,minecraft:glow_berries
+cogs	? create:cogwheel
+cog	? create:cogwheel
+goggles	= create:goggles
+chocolate	? create:bar_of_chocolate
+pot	? farmersdelight:cooking_pot
+casing	?
+glass	= minecraft:glass
+wool	?
+stone	= minecraft:stone
+# words in a different order or not quite the name: asks, never a guess
+ingot of copper	? minecraft:copper_ingot
+ingots copper	? minecraft:copper_ingot
+iron pick	? minecraft:iron_pickaxe
+diamond pick	? minecraft:diamond_pickaxe
+pickaxe iron	? minecraft:iron_pickaxe
+chocolate bar	? create:bar_of_chocolate
+experience nugget	= create:experience_nugget
+crafting bench	? minecraft:crafting_table
+press	? create:mechanical_press
+mechanical	?
+# one typo in a long word
+cobblestne	? minecraft:cobblestone
+precison mechanism	? create:precision_mechanism
+furnance	? minecraft:furnace
+cogwhel	? create:cogwheel
+andesite aloy	? create:andesite_alloy
+# tags: a tag word finds its items
+ingots	? minecraft:copper_ingot,minecraft:iron_ingot
+nuggets	? minecraft:iron_nugget
+ores	?
+# nothing like it
+xyzzy	!
+banana	!
+qwertyuiop	!
+some	!
+the	!
