@@ -13,7 +13,11 @@
     "RecorderMixinClientLevel",
     "WatchMixinCameraAccess",
     "WatchMixinLevelRenderer",
-    "RestoreMixinGameMode"
+    "RestoreMixinGameMode",
+    "ClockMixinMinecraft",
+    "DriveMixinGameModeAccess",
+    "GhostMixinEntityAccess",
+    "GhostMixinLivingAccess"
   ],
   "injectors": {
     "defaultRequire": 1

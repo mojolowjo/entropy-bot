@@ -69,7 +69,20 @@ public sealed interface Step {
         public String text() { return "goto the cave's lip at " + x + " " + y + " " + z + " (its entry in reach)"; }
     }
 
-    record Cave(int x, int y, int z, String family, int n, int minutes) implements Step {
+    record Cave(int x, int y, int z, String family, int n, int minutes, double planS) implements Step {
+        /**
+         * cave-guard: {@code planS} the seconds the planner priced for the walk inside and the ore's breaks (0: not priced
+         * - no guard). The step ends DEARER once it is cave.dearerTimes that long inside with the need unmet. A price,
+         * not the step's identity: two caving steps that differ only in it are the same step (equals, hashCode, text).
+         */
+        public Cave(int x, int y, int z, String family, int n, int minutes) { this(x, y, z, family, n, minutes, 0); }
+
+        @Override public boolean equals(Object o) {
+            return o instanceof Cave c && x == c.x && y == c.y && z == c.z && n == c.n && minutes == c.minutes && java.util.Objects.equals(family, c.family);
+        }
+
+        @Override public int hashCode() { return java.util.Objects.hash(x, y, z, family, n, minutes); }
+
         public String text() { return "cave " + family + " " + n + " at " + x + " " + y + " " + z + (minutes > 0 ? " for " + minutes + " min" : ""); }
     }
 
@@ -85,17 +98,27 @@ public sealed interface Step {
     }
 
     /**
-     * Baritone's own tree mining: its MineProcess on the log blocks ({@code log}: one block id, null = every block the
-     * game tags as a log) until {@code logs} more are in the bag. {@code at}: the seen tree (Sightings) the walk before
-     * it went to, or null (Baritone mines the nearest it knows).
+     * Baritone's own tree cut (the fork's chop process) until {@code logs} more of {@code item} are in the bag.
+     * {@code item}: the item or tag word the cut is for, the need its spot was priced for ("acacia_log", "#logs"; null:
+     * none named, read as the game's logs tag). The hand cuts only the log blocks whose DROP is that item or a member of
+     * that tag (the loot data, the collect's own source set: StepHands.chop, ChopSet) and counts only those items.
+     * {@code at}: the seen tree (Sightings) the price was for, or null (Baritone cuts the nearest it knows).
+     * <p>Cloud tester 2, probe round 3, w058-2 (2026-11-23): the field was a block id no code ever set, so an order of
+     * acacia_log 16 cut every block of the logs tag ("cut 1 logs - Baritone's chop process on 20 block kind(s)"): 51
+     * acacia_wood (bark, its drop is acacia_wood) went into the bag and counted as logs, the chest got acacia_log 1.
      */
-    record ChopTree(int[] at, int logs, String log) implements Step {
+    record ChopTree(int[] at, int logs, String item) implements Step {
         public ChopTree {
             at = at == null ? null : at.clone();
         }
 
+        /** The need word in full the cut is for ("minecraft:acacia_log", "#minecraft:logs"): the one reader of {@code item}. */
+        public String word() {
+            return item == null ? "#" + io.github.mojolowjo.entropybot.aa.NeedChain.LOGS_TAG : io.github.mojolowjo.entropybot.aa.NeedChain.word(item);
+        }
+
         public String text() {
-            return "cut " + logs + (log == null ? "" : " " + log) + (at == null ? "" : " at " + at[0] + " " + at[1] + " " + at[2]);
+            return "cut " + logs + (item == null ? "" : " " + item) + (at == null ? "" : " at " + at[0] + " " + at[1] + " " + at[2]);
         }
     }
 
@@ -206,8 +229,14 @@ public sealed interface Step {
         public String text() { return "take my " + item + " here"; }
     }
 
-    /** Smelt {@code n} of {@code item} at a furnace ({@code here}: the one from the bag, on the spot). */
-    record Smelt(String item, int n, boolean here) implements Step {
+    /**
+     * Smelt {@code n} of {@code item} at a furnace ({@code here}: the one from the bag, on the spot). {@code fuel}
+     * (reserves-once b): the fuel the plan priced (NeedChain.burn's word), burned when the bag less the kept -d amounts
+     * covers it; null: none priced (the runner picks, as before).
+     */
+    record Smelt(String item, int n, boolean here, String fuel) implements Step {
+        public Smelt(String item, int n, boolean here) { this(item, n, here, null); }
+
         public String text() { return "smelt " + item + " " + n + (here ? " here" : ""); }
     }
 
@@ -300,7 +329,13 @@ public sealed interface Step {
     }
 
     /** Climb out of the hole I am in (the climb verb: Baritone's way up). */
-    record Climb() implements Step {
+    record Climb(String lendItem, int lend) implements Step {
+        /**
+         * pickaxe price (c): {@code lend} of the kept {@code lendItem} (full id) this climb may place - the reserves on that
+         * item are lowered by it for this step only ({@link Reservations#build}); the plan collects them again right after.
+         */
+        public Climb { lend = lendItem == null ? 0 : Math.max(0, lend); }
+        public Climb() { this(null, 0); }
         public String text() { return "climb"; }
     }
 
@@ -362,10 +397,45 @@ public sealed interface Step {
      * DepositRule): every bag item outside the kept set into the nearest known chest (or one from the bag / crafted, placed
      * near the tunnel start), its own hands (StepHands' DepositLeg).
      */
-    record Deposit(Strip order) implements Step {
-        public Deposit() { this(null); }
+    record Deposit(Strip order, java.util.Map<String, Integer> only, int[] chest) implements Step {
+        public Deposit() { this(null, null, null); }
 
-        public String text() { return order == null ? "deposit" : "deposit the strip's finds"; }
+        public Deposit(Strip order) { this(order, null, null); }
+
+        /** {@code chest} null: today's deposit (the runner finds the main chest); a cell: the planned deposit's chest (deposit-goal piece 3). */
+        public Deposit(Strip order, java.util.Map<String, Integer> only) { this(order, only, null); }
+
+        /** An exact deposit into the chest at {@code chest} (MainChest's cell). */
+        public Deposit(java.util.Map<String, Integer> only, int[] chest) {
+            this(null, only == null ? null : java.util.Collections.unmodifiableMap(new java.util.TreeMap<>(only)), chest == null ? null : chest.clone());
+        }
+
+        @Override public boolean equals(Object o) {
+            return o instanceof Deposit d && java.util.Objects.equals(order, d.order) && java.util.Objects.equals(only, d.only) && java.util.Arrays.equals(chest, d.chest);
+        }
+
+        @Override public int hashCode() { return java.util.Objects.hash(order, only, java.util.Arrays.hashCode(chest)); }
+
+        /** The chest cell as "x y z"; empty: none given. */
+        public String chestText() { return chest == null ? "" : chest[0] + " " + chest[1] + " " + chest[2]; }
+
+        /**
+         * deposit-words (owner 2026-11-08): put EXACTLY these items and counts into the main chest ({@code only}: item id ->
+         * count); nothing else moves, no kept set applies. The order line's -d items at its end, and aa deposit <item> <n>, ...
+         */
+        public Deposit(java.util.Map<String, Integer> only) { this(only, null); }
+
+        public String text() {
+            String base = order != null ? "deposit the strip's finds" : only == null ? "deposit" : "deposit " + onlyText(only);
+            return chest == null ? base : base + " to the chest at " + chestText();
+        }
+
+        /** "cobblestone 32, torch 4" (ids without the minecraft: namespace). */
+        public static String onlyText(java.util.Map<String, Integer> only) {
+            StringBuilder b = new StringBuilder();
+            for (var e : only.entrySet()) b.append(b.length() == 0 ? "" : ", ").append(e.getKey().replaceFirst("^minecraft:", "")).append(' ').append(e.getValue());
+            return b.toString();
+        }
     }
 
     /** The strip order's walk back to where its bag filled (the saved deposits' back cell), Baritone's goal. */
@@ -586,6 +656,16 @@ public sealed interface Step {
      */
     record ToSurface(int x, int y, int z) implements Step {
         public String text() { return "up to the surface at " + x + " " + y + " " + z + " (priced path)"; }
+    }
+
+    /**
+     * job-deposit-park-wake review 1 (the deposit goal's wake: rule 22 allows no explore without a target; the fact the park
+     * waits on is a distance): Baritone's run-away goal (GoalRunAway) {@code dist} blocks across from x y z - Baritone picks
+     * the cell and the way. Done when the feet stand that far (the goal's own test): the fact a held walk lifts on
+     * (StationHolds: failures.moved + WorldFacts.MARGIN from where the walk failed) and the honest loop's wake (moved).
+     */
+    record MoveAway(int x, int y, int z, int dist) implements Step {
+        public String text() { return "move " + dist + " blocks away from " + x + " " + y + " " + z + " (Baritone's run-away goal)"; }
     }
 
     /** A step made of steps: {@link Steps} runs its parts in its place (one machine, one failure path). */

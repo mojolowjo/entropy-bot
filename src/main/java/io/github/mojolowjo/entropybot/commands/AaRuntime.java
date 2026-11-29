@@ -89,7 +89,7 @@ public final class AaRuntime implements JobPort {
     AaRuntime(Commands c) {
         this.c = c;
         this.tree = AaTree.build(new AaScorer());
-        this.bb = new Blackboard(System::currentTimeMillis, this, tracer);
+        this.bb = new Blackboard(io.github.mojolowjo.entropybot.aa.brain.GameClock::ms, this, tracer);
         tracer.sink(this::appendDecision);
         JsonObject d = data();
         var oldKeys = io.github.mojolowjo.entropybot.aa.AaSwitch.dropOldGlobal(d);      // live-facts: the switch moved into the world's part
@@ -100,6 +100,8 @@ public final class AaRuntime implements JobPort {
         worldLoaded();
         bb.fact(io.github.mojolowjo.entropybot.aa.RungOptions.SURFACE_FACTS, perTick(new io.github.mojolowjo.entropybot.aa.FactsMemo<>(0), timed("surface", this::surfaceFacts)));
         bb.fact(io.github.mojolowjo.entropybot.aa.NeedChain.WORLD_FACT, (java.util.function.Supplier<io.github.mojolowjo.entropybot.aa.NeedChain.World>) this::needWorld);
+        bb.fact(io.github.mojolowjo.entropybot.aa.brain.MainChest.FACT, (java.util.function.Supplier<io.github.mojolowjo.entropybot.aa.brain.MainChest.Answer>) AaRuntime::mainChest);   // deposit-goal piece 3
+        bb.fact(io.github.mojolowjo.entropybot.aa.brain.MainChestHold.FACT, chestHold);   // review 4 (point 1): full / gone held
         bb.fact(io.github.mojolowjo.entropybot.aa.brain.Goals.NOT_READY_FACT, (java.util.function.Supplier<String>) this::sensesNotReady);   // 0.39.z36
         bb.fact(io.github.mojolowjo.entropybot.aa.brain.WorldFacts.FLUID_FACT, (java.util.function.Function<int[], Boolean>) AaRuntime::fluidAt);   // 0.39.z77 world 3
         bb.fact(io.github.mojolowjo.entropybot.aa.brain.Goals.BLOCK_AT_FACT, (java.util.function.Function<int[], String>) Crafting::blockIdLoaded);   // 0.39.z78 J5: StationHolds' refusals
@@ -153,10 +155,18 @@ public final class AaRuntime implements JobPort {
     boolean ownChainRunning() { return ownRunning(); }
 
     /** rm-execution: AA's own task runs: its typed steps, or its chain (an option set not on typed steps yet). */
-    private boolean ownRunning() { return typedRun ? c.stepRun.running() : chainRunning(); }
+    private boolean ownRunning() { return runner.ownRunning(typedRun, c.stepRun.running(), chainRunning()); }
 
-    /** Danger and the way out of a hole are never held by slow mode. */
-    boolean slowSkip() { return "danger".equals(tree.driver()) || escapePending || escapeWay != null; }
+    /**
+     * Runner ownership (review 2, rule 23 (2)): the steps in the runner are the task's own typed steps (running or ended).
+     * typedRun alone stays set after the task's run ended, while the line's deposit or an owner order holds the runner;
+     * every reader that acts on c.stepRun.steps for the task (the swim watch, the re-price, the pause, the no-progress
+     * watch, the progress counter) asks here.
+     */
+    private boolean ownTyped() { return typedRun && runner.taskHolds(); }
+
+    /** The way out of a hole is never held by slow mode. */
+    boolean slowSkip() { return escapePending || escapeWay != null; }
 
     void poke() { progress++; }
 
@@ -190,7 +200,7 @@ public final class AaRuntime implements JobPort {
     }
 
     static <T> java.util.function.Supplier<T> perTick(io.github.mojolowjo.entropybot.aa.FactsMemo<T> m, java.util.function.Supplier<T> s) {
-        return () -> m.get(gameTick(), System.currentTimeMillis(), null, s);
+        return () -> m.get(gameTick(), io.github.mojolowjo.entropybot.aa.brain.GameClock.ms(), null, s);
     }
 
     /** A facts supplier that logs a call over 2 ms (with its parts), at most every 10 s per supplier. */
@@ -280,7 +290,7 @@ public final class AaRuntime implements JobPort {
     }
 
     io.github.mojolowjo.entropybot.aa.FoodOptions.FoodFacts foodFacts() {
-        long now = System.currentTimeMillis();
+        long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         // review: the cache holds only while the bag, the bar and the furnace are unchanged (a hunt/cook/eat refreshes it)
         if (foodCache != null && now - foodCacheAt < foodFactsMs() && sensed != null && sensed.feas != null
                 && foodCache.bag().equals(sensed.feas.bag) && foodCache.food() == bb.in.food
@@ -387,7 +397,12 @@ public final class AaRuntime implements JobPort {
         try {
             double bagE = io.github.mojolowjo.entropybot.aa.brain.FoodModel.energy(bb.in.bag);
             double target = io.github.mojolowjo.entropybot.aa.AaDesires.foodTarget(bb);
-            if (bb.in.hungerDrains && !io.github.mojolowjo.entropybot.aa.brain.HungerConserve.covered(bagE, target)) {
+            // Tester 2 runs 05-07 (2026-11-20, seed entropy-b: the heap from 1.2 to 2.6 GB in 20 s, the game out of memory; five thread
+            // samples with the render thread in NeedChain.resolveAny from here): orders only = the food need is off and this answer is
+            // a status note, so the food chain is not priced on the client thread 4 times a second; said in the cost note (rule 7)
+            if (io.github.mojolowjo.entropybot.aa.brain.Only.orders()) {
+                io.github.mojolowjo.entropybot.aa.brain.Costs.note(bb, "sprint", "orders only: the food need is off, no food chain priced -> sprint");
+            } else if (bb.in.hungerDrains && !io.github.mojolowjo.entropybot.aa.brain.HungerConserve.covered(bagE, target)) {
                 // one-planner: food has a source when the chain for the food need stands without an explore
                 var fw = needWorld();
                 var fch = fw == null ? null : io.github.mojolowjo.entropybot.aa.NeedChain.resolveAny("food", io.github.mojolowjo.entropybot.aa.brain.ItemWorth.plainFoods(),
@@ -479,7 +494,7 @@ public final class AaRuntime implements JobPort {
      * first {@link #STAIR_READ} steps read for the policy and hazards (cellAt: about 20 us a cell, so 4 x 16 x 3 keeps the pick under ~8 ms; the rest is priced as plain stone by Discovery). Cached 10 s for the same spot and depth.
      */
     private List<io.github.mojolowjo.entropybot.aa.WayUp.Heading> downHeadings(net.minecraft.world.level.Level lv, int[] me, int n) {
-        long now = System.currentTimeMillis();
+        long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         String key = io.github.mojolowjo.entropybot.guard.Guard.dimOf(lv) + " " + me[0] + " " + me[1] + " " + me[2] + " " + n;
         if (downsCache != null && key.equals(downsKey) && now - downsAt < downsTtl) return downsCache;
         List<io.github.mojolowjo.entropybot.aa.WayUp.Heading> out = new java.util.ArrayList<>();
@@ -596,25 +611,31 @@ public final class AaRuntime implements JobPort {
      * metres. Null: none in the loaded columns. Loader notes: vanilla Level#getHeight (MOTION_BLOCKING, through Jobs.surfaceNoLeaves: the client has no NO_LEAVES map), canSeeSky.
      */
     private static int[] skyCell(net.minecraft.world.level.Level lv, int[] me, double[] best) {
-        int[] sky = null;
         net.minecraft.core.BlockPos.MutableBlockPos m = new net.minecraft.core.BlockPos.MutableBlockPos();
+        List<int[]> cells = new ArrayList<>();
         for (int x = me[0] - skyR(); x <= me[0] + skyR(); x++)
             for (int z = me[2] - skyR(); z <= me[2] + skyR(); z++) {
                 m.set(x, 0, z);
                 if (!lv.isLoaded(m)) continue;
-                int y = Jobs.surfaceNoLeaves(lv, x, z);       // 0.39.z76 send-back 2: the client has no MOTION_BLOCKING_NO_LEAVES (read -64)
+                int y = Jobs.ground(lv, x, z);       // 0.39.z76 send-back 2: the client has no MOTION_BLOCKING_NO_LEAVES (read -64); job-hold-sight review 3: the one column reader of the surface fact
                 if (!io.github.mojolowjo.entropybot.world.SurfaceHeight.known(y)) continue;     // z76 surface: not known is no cell (rule 15)
-                double d = Math.sqrt(Jobs.distSq(me, new int[]{x, y, z}));
                 m.set(x, y, z);
-                if (d >= best[0] || !lv.canSeeSky(m) || !openCell(lv, x, y, z) || !openCell(lv, x, y + 1, z)) continue;     // review: no roof (the Nether)
-                if (Jobs.holeDepth(lv, x, y, z) > 0) continue;                    // run EH: a cell in a hole is no surface to walk up to
+                if (!lv.canSeeSky(m) || !openCell(lv, x, y, z) || !openCell(lv, x, y + 1, z)) continue;     // review: no roof (the Nether)
                 m.set(x, y - 1, z);
                 var below = lv.getBlockState(m);
                 if (below.getCollisionShape(lv, m).isEmpty() || !below.getFluidState().isEmpty()) continue;
-                best[0] = d;
-                sky = new int[]{x, y, z};
+                cells.add(new int[]{x, y, z});
             }
-        return sky;
+        // job-hold-sight (worlds run 4 w027): the nearest cell that is the surface by the one reader - nothing below the
+        // ground round it (Jobs.belowSurface: a sky-lit shaft bottom, a notch dug beside it too, is no surface); tested
+        // nearest first, so the ring read is made for the few cells that come before the answer
+        cells.sort(java.util.Comparator.comparingLong(c -> Jobs.distSq(me, c)));
+        for (int[] c : cells) {
+            if (Jobs.belowSurface(lv, c[0], c[1], c[2]) > 0) continue;
+            best[0] = Math.sqrt(Jobs.distSq(me, c));
+            return c;
+        }
+        return null;
     }
 
     /**
@@ -622,7 +643,7 @@ public final class AaRuntime implements JobPort {
      * heightmap counts a fluid as ground); not loaded or not known: false (the ring's own test says not known).
      */
     private static boolean fluidTop(net.minecraft.world.level.Level lv, int x, int z) {
-        int y = Jobs.surfaceNoLeaves(lv, x, z);
+        int y = Jobs.ground(lv, x, z);                  // job-hold-sight review 3: the one column reader (Jobs.ground)
         if (!io.github.mojolowjo.entropybot.world.SurfaceHeight.known(y)) return false;
         var m = new net.minecraft.core.BlockPos.MutableBlockPos(x, y, z);
         if (!lv.isLoaded(m)) return false;
@@ -663,7 +684,7 @@ public final class AaRuntime implements JobPort {
         var s = surfaceAt0(mc.level, me);
         if (s == null) return null;
         var lv = mc.level;
-        int top = Jobs.surfaceNoLeaves(lv, me[0], me[2]);
+        int top = Jobs.ground(lv, me[0], me[2]);       // job-hold-sight review 3: the one column reader
         if (!io.github.mojolowjo.entropybot.world.SurfaceHeight.known(top)) return s;
         var m = new net.minecraft.core.BlockPos.MutableBlockPos();
         int floor = io.github.mojolowjo.entropybot.aa.NeedChain.floorIn(y -> {
@@ -677,12 +698,13 @@ public final class AaRuntime implements JobPort {
         if (!lv.hasChunkAt(new net.minecraft.core.BlockPos(me[0], me[1], me[2]))) return null;
         // run EH (rule 23): the one "below the surface" reader - rock over the head or the hole round the feet
         int rock = Jobs.rockOverHead(lv, me[0], me[1], me[2]), hole = Jobs.holeDepth(lv, me[0], me[1], me[2]);
-        int depth = io.github.mojolowjo.entropybot.world.SurfaceHeight.belowSurface(rock, hole);
-        boolean inHole = hole > 0 && hole >= rock;
+        var feet = io.github.mojolowjo.entropybot.aa.NeedChain.Surface.atFeet(me, rock, hole);     // merge review 11/16: one build of the fact
+        int depth = feet.depth();
+        boolean inHole = feet.hole();
         // run EI (the manager's fix): no rock over the head - the surface leg's target is the ring's highest standable
         // surface cell, nearest (SurfaceHeight.ringTarget): on flat ground the feet's own cell (no leg), in a pit the rim
         if (rock == 0) {
-            java.util.function.IntBinaryOperator ground = (x, z) -> Jobs.surfaceNoLeaves(lv, x, z);
+            java.util.function.IntBinaryOperator ground = (x, z) -> Jobs.ground(lv, x, z);     // job-hold-sight review 3 (rule 23 (2)): the hole's own column reader
             int[] t = io.github.mojolowjo.entropybot.world.SurfaceHeight.ringTarget(me, ground, (x, y, z) -> standableSky(lv, x, y, z));
             // 857599bc review: a leg only where a no-break walk cannot go (the ring's top more than 1 over the feet's surface)
             // run EM: a column whose top is a fluid is no step (the no-break walk cannot climb out of water onto the rim)
@@ -697,7 +719,7 @@ public final class AaRuntime implements JobPort {
         if (sky != null) return new io.github.mojolowjo.entropybot.aa.NeedChain.Surface(depth, sky[0], sky[1], sky[2], best[0], inHole);
         // 0.39.z76 send-back 2 (runs AK, AL, AO: every "surface at x -64 z: unreachable" - the walk up aimed at the bottom of the
         // world, so no surface explore ever walked up first): the client keeps only MOTION_BLOCKING / WORLD_SURFACE (Jobs.surfaceNoLeaves)
-        int top = Jobs.surfaceNoLeaves(lv, me[0], me[2]);
+        int top = Jobs.ground(lv, me[0], me[2]);       // job-hold-sight review 3: the one column reader
         if (!io.github.mojolowjo.entropybot.world.SurfaceHeight.known(top)) return null;     // z76 surface (rule 15): not known, never y -64
         return new io.github.mojolowjo.entropybot.aa.NeedChain.Surface(depth, me[0], top, me[2], Math.abs(top - me[1]), inHole);
     }
@@ -777,9 +799,15 @@ public final class AaRuntime implements JobPort {
         var in = bb.in;
         return new io.github.mojolowjo.entropybot.aa.NeedChain.World(in.bag, in.tableKnown, in.furnaceKnown,
                 // 0.39.z77 stone (run CF 16:55:38): the lookup passes over the order's held spots (NeedChain.Lookup), the next nearest counts
-                (io.github.mojolowjo.entropybot.aa.NeedChain.Lookup) (item, skip) -> { var s = nearestSource(item, skip); return s == null ? List.of() : List.of(s); },
+                // review of w058-2: the lookup also says when no block could be a source by the owner's logs kind (Lookup#refused)
+                ((io.github.mojolowjo.entropybot.aa.NeedChain.Lookup) (item, skip) -> { var s = nearestSource(item, skip); return s == null ? List.of() : List.of(s); })
+                        .refusing(item -> c.cutFacts.noSource(io.github.mojolowjo.entropybot.aa.NeedChain.word(item))),
                 this::animalsKnown, currentLootBook(), this::band, 0, LivePathPrice.INSTANCE, this::stationAt).withUses(AaRuntime::usesLeft).withStrip(io.github.mojolowjo.entropybot.aa.brain.StripWays.gate(this::strip)).withCave(this::caveWay)
                 .withRooms(rooms(in.pos))
+                // forecast (owner 2026-11-08): the orders' reserves the forecast bag may not place on a way back up (run JBJ-T2).
+                // reserves-once (run 3 w070): computed now from the one store (Goals.orderReserves, as the lease's), never the
+                // pushed ledger; an order's chain world replaces them with Goals.plannerReserves (its bag has the kept amounts off)
+                .withReserves(orderReserves(false))
                 .withWhere(new io.github.mojolowjo.entropybot.aa.NeedChain.WhereFacts(this::whereOf, once(this::surfaceOver), AaRuntime::feetNow, AaRuntime::baseHere))   // 0.39.z68; z69: the feet; z74: the base block
                 // 0.39.z75 take 2 (run AJ 20:23:41 / 20:24:55): a station take short twice at one cell is out for every order
                 .withoutSources(io.github.mojolowjo.entropybot.aa.moves.TakeHolds.INSTANCE.held(feetNow(), AaRuntime::stationStands,
@@ -1030,7 +1058,7 @@ public final class AaRuntime implements JobPort {
         int[] me = Jobs.here(p);
         // 0.39.z78 J6 (the owner's ruling 2026-10-27 late): the cave way stands on a KNOWN cave (the rays credited its index
         // volume, Sightings.KnownCave), the one the caving step enters: its entry cell, its size for the minutes it holds
-        var known = sg.knownCaves(dim, me[0], me[1], me[2], System.currentTimeMillis());
+        var known = sg.knownCaves(dim, me[0], me[1], me[2], io.github.mojolowjo.entropybot.aa.brain.GameClock.ms());
         String fam = io.github.mojolowjo.entropybot.cave.OreSpec.family(ore);
         // 0.39.z78 J6b (D12): the planner reads the cave RECORD (the one store): the nearest known cave offered for the family
         // (not done, or done with its ore seen and left), whose depth band holds where the ore generates; its unseen cells'
@@ -1064,7 +1092,8 @@ public final class AaRuntime implements JobPort {
             // an ore that generates nowhere in the cave's Y range makes it no source (said); not known yet: no out (rule 15)
             var ex = sg.caveExposure(dim, k.x(), k.y(), k.z());
             var pr = io.github.mojolowjo.entropybot.aa.brain.CaveYield.of(word, gen, ex == null ? null : ex.byY(), ex == null ? 0 : ex.blocks(),
-                    ex != null && ex.open(), ex != null && ex.done(), f == null ? 0 : f.cellCount(), io.github.mojolowjo.entropybot.aa.brain.Unit.walkBps());
+                    ex != null && ex.open(), ex != null && ex.done(), f == null ? 0 : f.cellCount(), io.github.mojolowjo.entropybot.aa.brain.Unit.walkBps(),
+                    ex == null ? -1 : ex.looked());   // count-so-far: the estimate on the part counted while the count runs
             if (out == null && pr.noData()) out = pr.why() + ": the cave way is not priced for it";
             else if (out == null) out = io.github.mojolowjo.entropybot.aa.brain.CaveYield.noSource(pr, word, f == null ? 0 : f.left(fam));
             double unseenShare = f != null && f.cellCount() > 0 ? f.unseen() / (double) f.cellCount() : 1;   // structural: nothing seen yet - all of it
@@ -1115,6 +1144,7 @@ public final class AaRuntime implements JobPort {
             ways.add(new io.github.mojolowjo.entropybot.aa.NeedChain.CaveWay(k.x(), k.y(), k.z(), Math.sqrt(Jobs.distSq(me, new int[]{k.x(), k.y(), k.z()})),
                     ore, fam, expected, explored, k.size(), unseen, leftKeys(sg.caveLeft(dim, k.x(), k.y(), k.z(), fam)), lp.kept())
                     .withOut(out).withInside(inside).withBasis(pr.why()).withLipOut(lp.out())
+                    .withSpace(f == null ? null : f.x() + "," + f.y() + "," + f.z())   // job-planner-stick: its record (a merged entry reads the kept record): the space a failed caving holds
                     .withPassages(passages)
                     .withDensity(dens));   // job-price: the passages' ore by the record's game data; D15 pass two: the walk inside is priced on the record's passages (held while a caving step runs)
         }
@@ -1139,7 +1169,10 @@ public final class AaRuntime implements JobPort {
         int[] v = f == null ? null : f.ores().get(fam);
         int seen = v == null ? 0 : v[0] + v[1];
         long seenCells = f == null ? 0 : Math.max(0, f.cellCount() - f.unseen());
-        return DENSITIES.get(record, gen, perBlock, ex == null ? 0 : ex.blocks(), f == null ? 0 : f.cellCount(), seen, seenCells);
+        // count-so-far: while the count runs the blocks counted are those round the cells LOOKED round - their ratio, not the
+        // blocks so far over every cell fed
+        long cells = pr.soFar() && ex != null ? ex.looked() : f == null ? 0 : f.cellCount();
+        return DENSITIES.get(record, gen, perBlock, ex == null ? 0 : ex.blocks(), cells, seen, seenCells);
     }
 
     /** J6b run EF (3): the cave's entry first, then up to 3 other openings of its volume (the next lips to try). */
@@ -1242,14 +1275,53 @@ public final class AaRuntime implements JobPort {
     /**
      * 0.39.z61 (D1 J2; owner's ruling 1, option c): the orders' ORDER reserves for the run's lease - the running order's target
      * (the typed task's re-plan names its desire, "goal.&lt;key&gt;") and every finished order's items (Goals.orderReserves,
-     * each lowered to what the bag still holds).
+     * each lowered to what the bag still holds), and what the bag holds for the -d orders' deposits (Goals.kept).
      */
-    java.util.List<baritone.api.process.Reserves.Reserve<String>> orderReserves() {
+    java.util.List<baritone.api.process.Reserves.Reserve<String>> orderReserves() { return orderReserves(true); }
+
+    /**
+     * {@code prune} false (reserves-once review: the planner's world read): the same reserves over copies of the finished
+     * list, so a read never lowers or drops a finished entry; only the lease's push prunes the store (as before).
+     */
+    private java.util.List<baritone.api.process.Reserves.Reserve<String>> orderReserves(boolean prune) {
         io.github.mojolowjo.entropybot.aa.brain.Goals.Goal running = null;
         var rp = taskReplan;
         if (typedRun && rp != null) for (var g : io.github.mojolowjo.entropybot.aa.brain.Goals.of(bb)) if (g.id().equals(rp.desire())) running = g;
-        return io.github.mojolowjo.entropybot.aa.brain.Goals.orderReserves(running, io.github.mojolowjo.entropybot.aa.brain.Goals.finished(bb), bb.in.bag);
+        // deposit-kept, placing (owner's yes 2026-11-16): the -d amounts in the bag too, whichever order runs
+        var finished = io.github.mojolowjo.entropybot.aa.brain.Goals.finished(bb);
+        if (!prune) finished = io.github.mojolowjo.entropybot.aa.brain.Goals.copies(finished);
+        return io.github.mojolowjo.entropybot.aa.brain.Goals.orderReserves(running, finished, bb.in.bag,
+                io.github.mojolowjo.entropybot.aa.brain.Goals.keptPer(bb));
     }
+
+    /**
+     * deposit-kept, steps: what the run on the runner may not use up from the bag (Goals.keptForRun; empty: nothing).
+     *
+     * <p>Merge review 2026-11-23 (typedRun stays set after the task's run ended, so the line's deposit run that followed was
+     * read as "an order's run" and its own amounts were taken off its free bag; the same stale answer was the protective
+     * one for an owner one-shot): asked by whose run it is, not by the flag alone - the brain's task (the deposit goal's
+     * included since deposit-goal stage 4: Goals.keptForRun leaves it its owed amounts to put away): an order's as before (its goal left: a carried run, every
+     * kept amount), a task that is no order's: the bag as it is, as before; any other run (an owner one-shot, a job):
+     * every kept amount.
+     */
+    java.util.Map<String, Integer> keptFromOthers() { return kept(false); }
+
+    /**
+     * reserves-once (b): the same reader asked what the run may not USE UP (a craft's or a smelt's input, the smelt's fuel):
+     * every kept -d amount, the running order's own included (Goals.keptForRun with consume). The crafts' plan bag reads this.
+     */
+    java.util.Map<String, Integer> keptFromUse() { return kept(true); }
+
+    private java.util.Map<String, Integer> kept(boolean consume) {
+        var rp = taskReplan;
+        boolean task = taskStarting || (typedRun && runner.taskHolds());
+        if (!task) return io.github.mojolowjo.entropybot.aa.brain.Goals.keptForRun(bb, null, true, consume);
+        return io.github.mojolowjo.entropybot.aa.brain.Goals.keptForRun(bb, rp == null ? null : rp.desire(), rp != null, consume,
+                typedStartMs >= 0 ? typedStartBag : null);      // job-review-leftovers (4): the one start-bag store
+    }
+
+    /** The task's run is being started on the runner: its first step runs before the runner is marked as the task's (runTyped). */
+    private boolean taskStarting;
 
     /**
      * 0.39.z61 (D1 3.7): aa why / aa status's reserve line: "reserved: stone_crafting_materials 8 (craft furnace), ... | spare to
@@ -1404,7 +1476,13 @@ public final class AaRuntime implements JobPort {
                     .map(x -> x.defaultBlockState().is(net.minecraft.tags.BlockTags.LOGS)).orElse(false);
         final boolean tree = logs;
         java.util.function.Predicate<io.github.mojolowjo.entropybot.aa.NeedChain.Spot> pass = skip == null ? null : sp -> skip.test(word, givingOf(sp, word));
-        var s = c.nearby.nearest(blocks, () -> tree ? treeSighting(blocks) : indexedSighting(blocks), pass);
+        // review of w058-2 (rule 23 (2): "kinds logs exclude" was the hand's fact only, so an excluded tree was planned and
+        // priced and its cut refused): the scan passes over a log the cut leaves out (Nearby.Scan#cutLeftOut, CutFacts, said
+        // in the source line and once in the log) and the sighted trees serve only the logs the cut keeps
+        java.util.Set<String> cut = new java.util.LinkedHashSet<>();
+        if (tree) for (String b : blocks) if (!CutFacts.isLog(b) || c.cutFacts.leftOut(b) == null) cut.add(b);
+        // no block of the need left to cut: no sighted tree serves it (the explore leaf then refuses with the kind's reason)
+        var s = c.nearby.nearest(blocks, () -> !tree ? indexedSighting(blocks) : cut.isEmpty() ? null : treeSighting(cut), pass);
         return s == null ? null : givingOf(s, word);
     }
 
@@ -1574,7 +1652,7 @@ public final class AaRuntime implements JobPort {
 
     /** Per-rung picker counters and the manual state (aa status); "!!" first when a facts supplier failed in the last minute. */
     String optionStatus() {
-        long now = System.currentTimeMillis();
+        long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         StringBuilder b = new StringBuilder();
         boolean red = false;
         for (var r : io.github.mojolowjo.entropybot.aa.Need.all(tree.ladder)) {
@@ -1769,7 +1847,7 @@ public final class AaRuntime implements JobPort {
         int queued = c.vocab.queued.size();
         if (queued > 0) ended += "; " + queued + " queued task(s) run as your orders when my slot is free";
         ended += "; rules and routines are suspended while aa runs (only aa, your orders and true reflexes start jobs)";     // AA_CLEANUP 2
-        runStartMs = System.currentTimeMillis();
+        runStartMs = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         runPicks = runStuckHalts = runDeaths = 0;
         runDead = false;
         runMarks = new io.github.mojolowjo.entropybot.aa.brain.RunLedger.Marks();
@@ -1868,7 +1946,12 @@ public final class AaRuntime implements JobPort {
         }
         tree.root.halt("aa off: " + why);
         if (chainRunning()) c.chains.clear();
-        if (typedRun) c.stepRun.stop("aa off");
+        // runner ownership: aa off stops AA's own run; another's run in the runner (an owner order, the line's deposit) runs on
+        if (typedRun && c.stepRun.running() && !runner.taskHolds()) {
+            String line = runner.cancelLeft("aa off");
+            if (line != null) LOG.info("[entropybot] aa: {}", line);
+        } else if (typedRun) c.stepRun.stop("aa off");
+        runner.taskOver();
         typedRun = false;
         // 0.36.5 (review 6): nothing of this run carries into the next aa on (the last task's state)
         bb.fact(io.github.mojolowjo.entropybot.aa.AaManual.FACT, null);     // S0: ask/do/skip/use are per run
@@ -1887,7 +1970,7 @@ public final class AaRuntime implements JobPort {
     boolean chainRunning() { return c.chains.running() && CHAIN.equals(c.chains.name()); }
     /** The owner's order while AA's needs/idle task runs: the task is preempted (logged), the order runs (AA_PLAN 4). */
     void yieldToOwner(String verb) {
-        if (!on() || !(chainRunning() || (typedRun && c.stepRun.running()))) return;
+        if (!on() || !(chainRunning() || ownRunning())) return;       // review 2: the one answer (a deposit in the runner is not AA's task)
         if (tree.preemptForOwner(bb, verb)) {
             heldUntil = 0;
             LOG.info("[entropybot] aa: steps aside for the owner's {}", verb);
@@ -1922,7 +2005,7 @@ public final class AaRuntime implements JobPort {
                 slow.reset();               // AA_STEP3 B: slow mode, the drawn route and Baritone's render settings do not outlive the world
                 return;
             }
-            long now = System.currentTimeMillis();
+            long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
             if (p.isDeadOrDying()) {
                 if (!runDead) {
                     runDead = true;
@@ -1996,9 +2079,6 @@ public final class AaRuntime implements JobPort {
             laps.lap("pathLanded+runningWalk");
             slow.tick(p, now);               // AA_STEP3 B: the ledger rows and the slow-mode hold
             laps.lap("slow");
-            // 0.36.2 (review 6): while danger drives, AA's chain starts no next step and no retry (the pause ended the
-            // running one); held a little past AA's next tick, so it goes on by itself once the guard lets go
-            if ("danger".equals(tree.driver()) && chainRunning()) c.chains.holdFor(10);
             if (tree.ladder.last() == Status.SUCCESS && !io.github.mojolowjo.entropybot.aa.AaSwitch.shelterBuilt(sw()) && bb.flag(AaLadder.SHELTER_FACT)) {
                 io.github.mojolowjo.entropybot.aa.AaSwitch.shelterBuilt(sw(), true);
                 c.saved();
@@ -2062,10 +2142,6 @@ public final class AaRuntime implements JobPort {
 
     /** The fixed inputs (AA_PLAN 7) from the sense snapshot plus a few direct reads. */
     private boolean sheepLatch;
-    /** Reflex choosers: the last spent reflex's line and until when it holds the danger at 2 (bb clock ms). */
-    private String reflexFailedLine;
-    private io.github.mojolowjo.entropybot.aa.moves.ReflexLadder.Spent reflexFailedSpent;
-    private long reflexFailedUntil;
     private final io.github.mojolowjo.entropybot.aa.brain.Costs.ToolSmoother toolSmoother = new io.github.mojolowjo.entropybot.aa.brain.Costs.ToolSmoother();
 
     private void fill(Inputs in, BrainState s, LocalPlayer p, Minecraft mc) {
@@ -2077,7 +2153,7 @@ public final class AaRuntime implements JobPort {
         in.hurtRecently = p.hurtTime > 0;
         Reflexes.Reflex r = Core.INSTANCE.reflexes.reflex();
         // AA_CLEANUP 4: AA's own danger moves (RETREATING) and its own attack (a forced fight) are not a danger pause;
-        // the true reflexes are (the hit response, the creeper flee, the fire reflex, eating)
+        // an asked-for meal is (m0j 2026-11-28: the reflexes are gone, nothing else starts on its own)
         boolean dangerJob = tree.brain.runningDesire() != null && io.github.mojolowjo.entropybot.aa.AaDesires.DANGER_ID.equals(tree.brain.runningDesire().id);
         // 0.38.b9: a hit response while AA's own danger job runs is part of that job (no pause of the danger chain)
         boolean aaOwn = r == Reflexes.Reflex.RETREATING || (r == Reflexes.Reflex.FIGHTING && (Core.INSTANCE.reflexes.forcing() || dangerJob));
@@ -2087,25 +2163,6 @@ public final class AaRuntime implements JobPort {
         if (moveFailed != null && dangerJob) bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.MOVE_FAILED_FACT, moveFailed);
         in.danger = !aaOwn && (r == Reflexes.Reflex.FIGHTING || r == Reflexes.Reflex.FLEEING) ? 2 : !aaOwn && Core.INSTANCE.reflexes.hold() ? 1 : 0;
         in.dangerWhy = in.danger > 0 ? r.name().toLowerCase() : "";
-        // reflex choosers: a reflex whose every way is spent (its tries charged in the brain's Failures as
-        // reflex.<kind> <cell>) goes to the danger desire: full danger for reflex.failedS with the line as the reason
-        io.github.mojolowjo.entropybot.aa.moves.ReflexLadder.bind(tree.brain.failures);
-        String reflexFailed = Core.INSTANCE.reflexes.takeReflexFailure();
-        if (reflexFailed != null) {
-            reflexFailedLine = reflexFailed;
-            var sp = io.github.mojolowjo.entropybot.aa.moves.ReflexLadder.takeSpent();      // 0.39.s6: the spent ways as data
-            reflexFailedSpent = sp != null ? sp : new io.github.mojolowjo.entropybot.aa.moves.ReflexLadder.Spent(reflexFailed, java.util.Set.of());
-            reflexFailedUntil = bb.clock.now() + (long) (1000 * io.github.mojolowjo.entropybot.aa.brain.Tuning.get("reflex.failedS"));
-            LOG.info("[entropybot] aa: {} - the danger desire takes it", reflexFailed);
-            if (dangerJob) bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.MOVE_FAILED_FACT, reflexFailed);
-        }
-        if (reflexFailedLine != null && bb.clock.now() < reflexFailedUntil) {
-            in.danger = 2;
-            in.dangerWhy = reflexFailedLine;
-        } else { reflexFailedLine = null; reflexFailedSpent = null; }
-        // reflex probe 0.39.s5: the danger desire prices the spent reflex (its ways held) and runs a way that acts
-        bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.REFLEX_FAILED_FACT, reflexFailedSpent);
-        in.creeperClose = creeperClose();
         in.air = p.getAirSupply();
         in.inLavaOrFire = p.isInLava() || p.isOnFire();
         in.freeSlots = s.freeSlots;
@@ -2129,7 +2186,7 @@ public final class AaRuntime implements JobPort {
         }
         in.sheepSeen = sheepLatch;
         // aa-costs: the tier smoothed (a drop counts after 4 s held) in place of the tools score's old cap at 74
-        in.pickTier = toolSmoother.update(s.feas.known ? s.feas.pickTier : (s.pickaxes > 0 ? 1 : 0), System.currentTimeMillis());
+        in.pickTier = toolSmoother.update(s.feas.known ? s.feas.pickTier : (s.pickaxes > 0 ? 1 : 0), io.github.mojolowjo.entropybot.aa.brain.GameClock.ms());
         in.pickPct = s.pickaxes == 0 ? 0 : s.pickPct;
         in.pickaxes = s.pickaxes;
         in.pickSpeed = s.pickSpeed;
@@ -2181,6 +2238,10 @@ public final class AaRuntime implements JobPort {
         int[] me = Jobs.here(p);
         in.underDepth = Jobs.belowSurface(mc.level, me[0], me[1], me[2]);   // 0.39.z78 J6b EH review (rule 23): the one "below the surface" reader
         in.pos = me;
+        // job-hold-sight (worlds run 4 w044): when the known sources were read over what is loaded - the nearby scan's oldest
+        // answer in use and the chunk pass's last moment with no arrived chunk unread (Goals.stillChanges reads it)
+        long nowMs = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
+        in.sightAtMs = io.github.mojolowjo.entropybot.aa.core.Inputs.sightAt(c.nearby.readSince(nowMs), io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE.arrivalsReadAt());
         // AA_STEP3 A1: the world spawn for the death cost's walk back (client Level.getSharedSpawnPos, the level data)
         var sp = mc.level.getSharedSpawnPos();
         in.spawnPos = sp == null ? null : new int[]{sp.getX(), sp.getY(), sp.getZ()};
@@ -2235,19 +2296,6 @@ public final class AaRuntime implements JobPort {
 
     private boolean ownerReadWarned;
 
-    /** 0.36.1 (review 6): the reflexes' target is a creeper within 10 (Reflexes.CREEPER_OVERRIDE), or a creeper duel runs. */
-    private boolean creeperClose() {
-        try {
-            JsonObject r = Core.INSTANCE.reflexes.status();
-            if (r.has("duel")) return true;
-            if (!r.has("target")) return false;
-            String t = r.get("target").getAsString();
-            return t != null && t.contains("creeper") && (!r.has("dist") || r.get("dist").getAsDouble() <= Tuning.i("aaRuntime.creeperNear"));
-        } catch (RuntimeException e) {
-            return false;
-        }
-    }
-
     /**
      * AREAS (0.39.2, AreaFacts): the meanings at the bot's cell, the nearest base area and its distance, the owner's
      * near-me circle (a soft preference in companion mode, never a permission), the owner's note - as inputs and as
@@ -2296,7 +2344,8 @@ public final class AaRuntime implements JobPort {
     private String otherJob() {
         if (escapePending || escapeWay != null) return null;       // 0.36.a6: AA's own way out (pillar job / climb chain)
         if (c.chains.running()) return chainRunning() ? null : "chain " + c.chains.name();
-        if (c.stepRun.running()) return typedRun && current >= 0 ? null : "steps " + c.stepRun.status();
+        // runner ownership (w053-200-2: the line's deposit in the runner counted as AA's own run, so the order's task kept it)
+        if (c.stepRun.running()) return typedRun && current >= 0 && runner.taskHolds() ? null : "steps " + c.stepRun.status();
         if (restoreInSlot()) return null;          // AA_STEP2 3: putting back blocks is AA's own work, never the owner's job
         if (c.jobs.running()) return c.jobs.job.type + " (" + c.jobs.job.status + ")";
         if (c.requests.busy()) return "a request";
@@ -2309,7 +2358,7 @@ public final class AaRuntime implements JobPort {
      * as a fallback, and then only a move of 8+ blocks from the last counted spot (standing and shuffling is no progress).
      */
     private void progressTick(LocalPlayer p) {
-        String step = typedRun ? c.stepRun.steps.stepText() : chainRunning() ? c.chains.stepText() : null;
+        String step = ownTyped() ? c.stepRun.steps.stepText() : !typedRun && chainRunning() ? c.chains.stepText() : null;
         if (step != null && !step.equals(lastStep)) progress++;
         lastStep = step;
         String js = c.jobs.running() ? c.jobs.job.status : null;
@@ -2384,15 +2433,25 @@ public final class AaRuntime implements JobPort {
         // rm-execution2: every AA task runs on its typed steps (aa/moves/Steps over StepRun): Steps.run(option.steps)
         if (t.typed()) {
             List<io.github.mojolowjo.entropybot.aa.moves.Step> run = opt != null && opt.typed() ? stepsFrom(opt, 0) : t.steps();
-            String r = runTyped(opt == null ? t.kind() + " " + t.source() : opt.memoryKey(), run, t.kind() + " " + (opt == null ? t.source() : opt.id()),
-                    run == t.steps() ? t.uses() : null);      // 0.39.z61: the chain's counts go with its own steps only
+            String r;
+            // review 3 (fault 1): the first step runs inside runTyped, before this task's id is given - a put it starts waits for it
+            newTaskStarting = true;
+            put.startBegins();          // review 8: a put started twice in this one start is the same put
+            try {
+                r = runTyped(opt == null ? t.kind() + " " + t.source() : opt.memoryKey(), run, t.kind() + " " + (opt == null ? t.source() : opt.id()),
+                        run == t.steps() ? t.uses() : null);      // 0.39.z61: the chain's counts go with its own steps only
+            } finally {
+                newTaskStarting = false;
+            }
             if (r != null) {
+                putSaid(put.startRefused(r));
                 refusal = r;
                 runningOpt = null;
                 pendingReturnSteps = null;
                 return -1;
             }
             current = ++seq;
+            put.taskStarted(current);
             currentChain = t.chain();
             return current;
         }
@@ -2508,6 +2567,30 @@ public final class AaRuntime implements JobPort {
     private List<io.github.mojolowjo.entropybot.aa.moves.Step> pendingReturnSteps, escapeResumeSteps;
     private String typedKey;
     /**
+     * Runner ownership (tester-2 probe-3c w053-200-2 03:53:09.927: "aa deposit ended: ... cancelled: aa goal reached";
+     * w003-60-2 03:42:04.354: the deposit's failed walk up read as the order's end): whose run the one step runner holds.
+     * Every start on c.stepRun marks it here (runTyped and the way up: the task's; order(): another's); cancel(), poll() and
+     * otherJob() act on the runner only while the task's own run is in it (aa/core/RunnerOwner).
+     */
+    private final io.github.mojolowjo.entropybot.aa.core.RunnerOwner runner = new io.github.mojolowjo.entropybot.aa.core.RunnerOwner();
+
+    /**
+     * Runner ownership: the task's typed run has ended and its end is not read yet (poll comes later in the tick): read now,
+     * before {@code next}'s steps replace it in the runner, so the end stays the task's own (its reason, its failed step).
+     */
+    private void readTaskEndBefore(String next) {
+        // review 2 (rule 23 (2)): the way up is the task's run too - its end is read by escapeTick from the same runner, so
+        // it is read here first as well, never from the steps that replace it
+        if (current >= 0 && wayUpEndRead()) {
+            LOG.info("[entropybot] aa: the task's way up had ended - its end is read before the runner goes to {}", next);
+            return;
+        }
+        if (current < 0 || !typedRun || typedEndSeen || lastEnd != null || escapePending || escapeWay != null || !runner.taskHolds() || c.stepRun.running()) return;
+        typedEndSeen = true;
+        typedEnded();
+        LOG.info("[entropybot] aa: the task's run had ended - its end is read before the runner goes to {}", next);
+    }
+    /**
      * station-memory (0.39.z14): a station known anywhere (my placements, Baritone's scan: one lookup) counts, however far.
      * 0.39.z30: also run right before a re-plan, so the chain reads the station memory of now, not of the last sense.
      */
@@ -2568,7 +2651,7 @@ public final class AaRuntime implements JobPort {
      * an order behind the explore (it ends on the source, as before).
      */
     boolean repriceOnFound(String known) {
-        if (!typedRun || taskReplan == null || c.stepRun == null || !c.stepRun.steps.running()) return false;
+        if (!ownTyped() || taskReplan == null || c.stepRun == null || !c.stepRun.steps.running()) return false;
         c.stepRun.steps.repriceAtNextStep(io.github.mojolowjo.entropybot.aa.moves.FactChange.found(known));
         return true;
     }
@@ -2589,7 +2672,7 @@ public final class AaRuntime implements JobPort {
         var seen = io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE.seen();
         if (seen == null) return;
         var fresh = seen.drainFresh();
-        if (!typedRun || taskReplan == null || c.stepRun == null || !c.stepRun.steps.running()) return;
+        if (!ownTyped() || taskReplan == null || c.stepRun == null || !c.stepRun.steps.running()) return;
         String dim = io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE.dim();
         List<io.github.mojolowjo.entropybot.aa.SeenAsk.Cell> cells = new ArrayList<>();
         for (var f : fresh) {
@@ -2601,7 +2684,7 @@ public final class AaRuntime implements JobPort {
         // furnaces' inputs (the jobs' remaining input in this dimension), and never while the running step needs no walk
         seenAsk.caveTarget(StepHands.caveTargetDist());                         // D15: a caving step's sightings re-price only when closer
         var asked = seenAsk.tick(c.stepRun.steps, cells, Jobs.here(p), this::sourceBlocksOf, io.github.mojolowjo.entropybot.cave.ExploreRules::smeltInputs,
-                io.github.mojolowjo.entropybot.sense.Seen.range(), System.currentTimeMillis(), io.github.mojolowjo.entropybot.aa.Replan.everyMs(), liveBag(), furnaceInputs(dim));
+                io.github.mojolowjo.entropybot.sense.Seen.range(), io.github.mojolowjo.entropybot.aa.brain.GameClock.ms(), io.github.mojolowjo.entropybot.aa.Replan.everyMs(), liveBag(), furnaceInputs(dim));
         for (String n : seenAsk.notes()) LOG.info("[entropybot] aa: {}", n);
         if (asked != null) LOG.info("[entropybot] aa: {} - the order is priced again where the step runs", asked.text());
     }
@@ -2619,7 +2702,7 @@ public final class AaRuntime implements JobPort {
      * the furnaces' inputs - for the batch trip's hold (BatchWay.RUN_FACT); null while no order's typed run runs.
      */
     private io.github.mojolowjo.entropybot.aa.brain.BatchWay.Run tripRun() {
-        if (!typedRun || taskReplan == null || c.stepRun == null || !c.stepRun.steps.running()) return null;
+        if (!ownTyped() || taskReplan == null || c.stepRun == null || !c.stepRun.steps.running()) return null;
         var st = c.stepRun.steps;
         int at = st.index();
         if (at < 0 || at >= st.steps().size()) return null;
@@ -2636,12 +2719,12 @@ public final class AaRuntime implements JobPort {
         long pl = plannerWorker.landed();
         if (pl != plannerLandedSeen) {
             plannerLandedSeen = pl;
-            if (typedRun && taskReplan != null) c.stepRun.steps.repriceAtNextStep(io.github.mojolowjo.entropybot.aa.moves.FactChange.priced("the planner's answer (off the render thread)"));
+            if (ownTyped() && taskReplan != null) c.stepRun.steps.repriceAtNextStep(io.github.mojolowjo.entropybot.aa.moves.FactChange.priced("the planner's answer (off the render thread)"));
         }
         long v = LivePathPrice.INSTANCE.landed();
         if (v == pathLandedSeen) return;
         pathLandedSeen = v;
-        if (typedRun && taskReplan != null) c.stepRun.steps.repriceAtNextStep(io.github.mojolowjo.entropybot.aa.moves.FactChange.priced(LivePathPrice.INSTANCE.lastLanded()));
+        if (ownTyped() && taskReplan != null) c.stepRun.steps.repriceAtNextStep(io.github.mojolowjo.entropybot.aa.moves.FactChange.priced(LivePathPrice.INSTANCE.lastLanded()));
     }
 
     /** 0.39.z30: the running task's re-plan on a changed fact (an order's), null: none. */
@@ -2658,11 +2741,13 @@ public final class AaRuntime implements JobPort {
     private String runTyped(String key, List<io.github.mojolowjo.entropybot.aa.moves.Step> steps, String label, List<Map<String, Integer>> uses) {
         typedKey = key;
         if (typedStartMs < 0) {         // rule 7: the task's first start (a replan or an escape goes on with the same clock)
-            typedStartMs = System.currentTimeMillis();
+            typedStartMs = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
             typedStartBag = liveBag();                   // 0.39.z60 item 4: the bag now, not the last sensed one
             fastEndSeen = -1;                            // review 4: no end held from an earlier task
             LocalPlayer sp = Minecraft.getInstance().player;
             typedStartAt = sp == null ? null : Jobs.here(sp);
+            // reserves-once (b) / job-review-leftovers (4): typedStartBag is the one store of the bag at the task's first start;
+            // keptFromUse reads the run's own kept amounts at its start from it (Goals.keptForRun with the start bag)
         }
         var rp = taskReplan;
         // 0.39.z30: an order's step failing on a changed fact is charged in Failures under the order by the fact's key, then re-planned
@@ -2672,7 +2757,16 @@ public final class AaRuntime implements JobPort {
             factsNow();
         });
         typedRun = true;                 // 0.39.z61: set before the start, so the first step's reserves see the running order
-        String r = c.stepRun.start(key, steps, label, replan, uses);
+        String r;
+        taskStarting = true;             // merge review 2026-11-23: the first step's free bag is the task's (keptFromOthers), before the runner is marked
+        try {
+            r = c.stepRun.start(key, steps, label, replan, uses);
+        } finally {
+            taskStarting = false;
+        }
+        // runner ownership: the mark follows what the runner holds (RunnerOwner.took: busy took nothing; a start that failed
+        // at its first step replaced the run in the runner, its end is this task's own and the caller reads r)
+        if (io.github.mojolowjo.entropybot.aa.core.RunnerOwner.took(r)) runner.taskStarts(io.github.mojolowjo.entropybot.aa.core.RunnerOwner.named(label, r));
         typedEndSeen = r != null;
         if (r == null) slow.chainStarted();
         return r;
@@ -2727,6 +2821,10 @@ public final class AaRuntime implements JobPort {
         lastEnd = msg;
         lastEndStep = done ? null : st.failedStep();            // chop D: the source a failed step charges
         pendingReturnSteps = null;
+        // deposit-goal stage 4: the put's end, on this same read - the run ended done, or failed at a step after the put
+        // (the put's own step is never the failed one then)
+        // review 2 (fault 1): only the end of the task the put started in reads it (putReached)
+        putSaid(put.ended(current, done, lastEndStep, msg));
     }
 
     /** chop D: the typed step the ended run failed at (read with its end in {@link #poll}). */
@@ -2788,14 +2886,14 @@ public final class AaRuntime implements JobPort {
             LOG.info("[entropybot] aa: in the water during {} - re-scoring", runningOpt.id());
         } else if (ev == io.github.mojolowjo.entropybot.aa.SwimWatch.Event.STALLED && (typedRun || c.jobs.running())) {
             LOG.info("[entropybot] aa: {} during {} (air {}) - that option failed", io.github.mojolowjo.entropybot.aa.SwimWatch.REASON, runningOpt.id(), p.getAirSupply());
-            if (typedRun) c.stepRun.steps.cancel(io.github.mojolowjo.entropybot.aa.SwimWatch.REASON);
+            // review 2: STALLED comes only while ownRunning() (the task's own run); the cancel asks the same mark again
+            if (typedRun) { if (ownTyped()) c.stepRun.steps.cancel(io.github.mojolowjo.entropybot.aa.SwimWatch.REASON); }
             else c.jobs.finish(io.github.mojolowjo.entropybot.aa.SwimWatch.REASON);
         }
     }
     private void replanTick(LocalPlayer p, long now) {
         if (current < 0) { replanTimer.reset(); wetReplan = false; return; }
-        if (!replanOn() || runningOpt == null || !ownRunning() || escapePending || escapeWay != null
-                || "danger".equals(tree.driver())) return;
+        if (!replanOn() || runningOpt == null || !ownRunning() || escapePending || escapeWay != null) return;
         if (!typedRun) return;
         String st = c.stepRun.steps.stepText();
         int[] me = Jobs.here(p);
@@ -2837,7 +2935,7 @@ public final class AaRuntime implements JobPort {
         lastSwitchAt = now;
         replanTimer.reset();
         replanLog.switches++;
-        replanLog.add(new java.text.SimpleDateFormat("HH:mm:ss").format(new java.util.Date(now)) + " " + from + " " + Math.round(d.cur()) + " -> " + d.to().id() + " " + Math.round(d.alt()));
+        replanLog.add(new java.text.SimpleDateFormat("HH:mm:ss").format(new java.util.Date()) + " " + from + " " + Math.round(d.cur()) + " -> " + d.to().id() + " " + Math.round(d.alt()));
         if (tr != null) lastEnd = "error: the replan switch to " + d.to().id() + " did not start: " + tr;
         else currentChain = d.to().command();
     }
@@ -2846,9 +2944,25 @@ public final class AaRuntime implements JobPort {
 
     @Override public JobState poll(long taskId) {
         if (taskId != current) return JobState.gone("an older task");
-        if (typedRun && !typedEndSeen && lastEnd == null && !escapePending && escapeWay == null && !c.stepRun.running()) {
-            typedEndSeen = true;
-            typedEnded();
+        if (typedRun && !typedEndSeen && lastEnd == null && !escapePending && escapeWay == null) {
+            if (!runner.taskHolds()) {
+                // runner ownership (w003-60-2 03:42:04.354: the deposit's "the walk up ended short" read as the order's own
+                // end, the order parked on it): the run in the runner is another's, so its end is never this task's. The
+                // task's own run is gone from the runner with its end not read: the task is lost to that run, said
+                typedEndSeen = true;
+                String line = runner.endNotMine();
+                if (line != null) LOG.info("[entropybot] aa: {}", line);
+                putSaid(put.lost(current));   // review 2 (fault 1)
+                current = -1;
+                typedStartMs = -1;
+                fastEndSeen = -1;
+                runner.taskOver();
+                return JobState.gone("steps " + runner.name() + " (it took the runner before this task's end was read)");
+            }
+            if (!c.stepRun.running()) {
+                typedEndSeen = true;
+                typedEnded();
+            }
         }
         if (lastEnd != null) {
             if (holdForSync(lastEnd)) return JobState.RUNNING;   // 0.39.z60 review 4: the server's bag sync
@@ -2904,7 +3018,7 @@ public final class AaRuntime implements JobPort {
         long now = gameTimeNow();
         if (fastEndSeen < 0) {
             fastEndSeen = now;
-            fastEndRanMs = System.currentTimeMillis() - typedStartMs;
+            fastEndRanMs = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms() - typedStartMs;
         }
         var h = io.github.mojolowjo.entropybot.aa.brain.FastEnd.settle(e, fastEndRanMs, typedStartBag, liveBag(), movedSinceStart(),
                 c.stepRun.steps.stepText(), now - fastEndSeen);
@@ -2915,7 +3029,7 @@ public final class AaRuntime implements JobPort {
     private String fastEnd(String e) {
         long start = typedStartMs;
         typedStartMs = -1;
-        long ranMs = fastEndSeen >= 0 ? fastEndRanMs : System.currentTimeMillis() - start;   // review 4: the time at the end
+        long ranMs = fastEndSeen >= 0 ? fastEndRanMs : io.github.mojolowjo.entropybot.aa.brain.GameClock.ms() - start;   // review 4: the time at the end
         fastEndSeen = -1;
         if (!typedRun || start < 0) return e;
         // 0.39.z60 item 4 (run R 03:50:45: "order torch stopped: failed: ended after 256 ms changing nothing at its first step
@@ -2940,11 +3054,23 @@ public final class AaRuntime implements JobPort {
 
     @Override public void cancel(long taskId, String why) {
         if (taskId != current) return;
+        putSaid(put.cancelled(current, why));   // review 2 (fault 1)
         current = -1;
         typedStartMs = -1;
         fastEndSeen = -1;                                // 0.39.z60 review 4
         clearEscape();
         if (chainRunning()) c.chains.clear();
+        // runner ownership (w053-200-2 03:53:09.927: the torch order's "goal reached" stopped the line's deposit, "aa deposit
+        // ended: stopped at step 1 (up to the surface ...): cancelled: aa goal reached"): a cancel stops the run in the
+        // runner only when it is this task's own; another's run (and the job doing its work) is left running, said
+        boolean others = typedRun && c.stepRun.running() && !runner.taskHolds();
+        runner.taskOver();
+        if (others) {
+            typedEndSeen = true;
+            String line = runner.cancelLeft(why);
+            if (line != null) LOG.info("[entropybot] aa: {}", line);
+            return;
+        }
         if (typedRun) {
             typedEndSeen = true;
             c.stepRun.stop("aa " + why);
@@ -2960,8 +3086,9 @@ public final class AaRuntime implements JobPort {
      * watch leaves the end to the next poll (its own reason, never "no progress").
      */
     @Override public NoProgress noProgress(long taskId, String text) {
-        if (taskId != current || !typedRun || taskReplan == null) return NoProgress.NOT_MINE;
+        if (taskId != current || !ownTyped() || taskReplan == null) return NoProgress.NOT_MINE;
         if (!c.stepRun.steps.running()) return NoProgress.ENDED;
+        if (c.stepRun.steps.standsOnItsOwnBound()) return NoProgress.MONITORED;     // worlds run 1: the stand's own bound judges it, never the no-move watch
         if (c.stepRun.steps.monitorJudges()) return NoProgress.MONITORED;      // 0.39.z78 run EJ (rule 23 (2)): the monitor is the one reader
         if (c.stepRun.steps.noProgress(text)) return NoProgress.REPLANNED;
         return c.stepRun.steps.running() ? NoProgress.NOT_MINE : NoProgress.ENDED;     // still running: paused (the watch as before)
@@ -2975,7 +3102,7 @@ public final class AaRuntime implements JobPort {
     @Override public void pause(long taskId, String why) {
         if (taskId != current) return;
         if (typedRun) {                  // rm-execution: the step's Baritone work stops, its clock stands still; resume starts it again
-            c.stepRun.steps.pause(why);
+            if (ownTyped()) c.stepRun.steps.pause(why);      // review 2: another's run in the runner is not the task's to pause
             return;
         }
         if (!chainRunning()) return;
@@ -2983,7 +3110,7 @@ public final class AaRuntime implements JobPort {
     }
 
     @Override public void resume(long taskId) {
-        if (taskId == current && typedRun) c.stepRun.steps.resume();
+        if (taskId == current && ownTyped()) c.stepRun.steps.resume();
     }
 
     @Override public void log(String line) {
@@ -3000,6 +3127,7 @@ public final class AaRuntime implements JobPort {
         } catch (RuntimeException e) {
             LOG.warn("[entropybot] aa incident: {}", e.toString());
         }
+        ScenarioDump.onFail(this, what);     // sim step 1: a scenario file at a failed end (debug.scenarioOnFail, off by default)
     }
 
     /** Chains tells every listener how a chain ended; AA keeps its own. */
@@ -3115,7 +3243,7 @@ public final class AaRuntime implements JobPort {
 
     /** The danger desire's facts (DangerMoves.facts), at most once a second. Never throws (calm facts, logged there). */
     private io.github.mojolowjo.entropybot.threat.ThreatFacts threatFacts() {
-        long now = System.currentTimeMillis();
+        long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         if (threatMemo != null && now - threatAt < Tuning.i("aaRuntime.threatMemoMs")) return threatMemo;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) return io.github.mojolowjo.entropybot.threat.ThreatFacts.CALM;
@@ -3136,7 +3264,7 @@ public final class AaRuntime implements JobPort {
 
     /** Torches (and lanterns) within 16 across and 4 up or down, counted every 5 s. */
     private int torchesNear(net.minecraft.world.level.Level lv, net.minecraft.core.BlockPos at) {
-        long now = System.currentTimeMillis();
+        long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         if (torchAt >= 0 && now - torchAt < Tuning.i("aaRuntime.torchMemoMs")) return torchMemo;
         torchAt = now;
         int n = 0;
@@ -3285,6 +3413,21 @@ public final class AaRuntime implements JobPort {
         escapeResumeSteps = null;
     }
 
+    /**
+     * Runner ownership (review 2): the way up's typed steps have ended and are still the run in the runner: its end is read
+     * (the task goes on, the next way up, or fails). False: no way up runs on the runner, it still runs, or the run in the
+     * runner is another's (never read as the way up's end).
+     */
+    private boolean wayUpEndRead() {
+        if (!"climb".equals(escapeWay) || c.stepRun.running() || !runner.taskHolds()) return false;
+        var st = c.stepRun.steps;
+        boolean done = st.phase() == io.github.mojolowjo.entropybot.aa.moves.Steps.Phase.DONE;
+        String msg = st.why();
+        st.clear();
+        wayUpEnded(done, msg);
+        return true;
+    }
+
     /** 0.36.a6: starts the pending escape once the stuck walk has settled; a pillar job's end -> go on, or climb. */
     private void escapeTick(LocalPlayer p, Minecraft mc) {
         if (current < 0) {
@@ -3292,12 +3435,7 @@ public final class AaRuntime implements JobPort {
             return;
         }
         if ("climb".equals(escapeWay)) {                 // rm-execution2: the way up runs on typed steps
-            if (c.stepRun.running()) return;
-            var st = c.stepRun.steps;
-            boolean done = st.phase() == io.github.mojolowjo.entropybot.aa.moves.Steps.Phase.DONE;
-            String msg = st.why();
-            st.clear();
-            wayUpEnded(done, msg);
+            wayUpEndRead();
             return;
         }
         if (escapePending) {
@@ -3359,6 +3497,8 @@ public final class AaRuntime implements JobPort {
             }
             // rm-execution2: the way up's typed steps (stairs, the climb, a walk) on the one step machine
             String cr = c.stepRun.start(WAYUP + " " + o.memoryKey(), o.steps(), "wayup " + o.id());
+            // runner ownership: the task's own way up (RunnerOwner.took: a busy runner took nothing)
+            if (io.github.mojolowjo.entropybot.aa.core.RunnerOwner.took(cr)) runner.taskStarts(io.github.mojolowjo.entropybot.aa.core.RunnerOwner.named("wayup " + o.id(), cr));
             if (cr == null) escapeWay = "climb";
             else {
                 wayMem.failed(o.memoryKey(), "did not start: " + cr, bb.clock.now());
@@ -3423,7 +3563,7 @@ public final class AaRuntime implements JobPort {
             String gdim = io.github.mojolowjo.entropybot.guard.Guard.dimOf(mc.level), adim = Storage.dim();
             var prot = io.github.mojolowjo.entropybot.cave.MineRules.policyBoxes(io.github.mojolowjo.entropybot.cave.MineRules.parsePolicy(c.policyJson()), "protect", PolicyCommands.DEFAULT_DIM);
             int[] me = Jobs.here(p);
-            long now = System.currentTimeMillis();
+            long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();     // the tree records' other stamps are the game clock's (SightingsRuntime)
             List<io.github.mojolowjo.entropybot.aa.WoodOptions.Tree> out = new ArrayList<>();
             for (var r : sg.treesNear(gdim, me[0], me[2], io.github.mojolowjo.entropybot.aa.WoodOptions.farMax())) {
                 net.minecraft.core.BlockPos q = new net.minecraft.core.BlockPos(r.x(), r.y(), r.z());
@@ -3447,7 +3587,7 @@ public final class AaRuntime implements JobPort {
 
     /** "AA: slot>needs>...RUNNING 34s by needs | danger: calm | last switch 2m ago: done TOOLS" (AA_PLAN 6). */
     public String statusLine() {
-        long now = System.currentTimeMillis();
+        long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         if (io.github.mojolowjo.entropybot.screen.DriveRuntime.INSTANCE.on()) return "AA: off - owner drives (config screen: I drive off, then aa on)";     // 0.39.z24
         if (!on()) return "AA: off" + (offReason != null ? " (" + offReason + ")" : "");
         StringBuilder b = new StringBuilder("AA: ").append(io.github.mojolowjo.entropybot.aa.brain.Only.modeText()).append(" | ");     // orders-tier: the mode first
@@ -3462,7 +3602,7 @@ public final class AaRuntime implements JobPort {
     /** The short part for status/the HUD, or null when off. */
     String statusPart() {
         if (!on()) return null;
-        long now = System.currentTimeMillis();
+        long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         return now < heldUntil ? "aa held" : "aa " + tree.driver() + (bb.task() != null ? " " + bb.task().spec().chain() : "");
     }
 
@@ -3473,7 +3613,7 @@ public final class AaRuntime implements JobPort {
                 + (writeErrors > 0 ? ", file write errors " + writeErrors : "")
                 + ", owner requests " + bb.requests().size() + " waiting"
                 + ", " + io.github.mojolowjo.entropybot.aa.door.Door.text()     // AA_CLEANUP 2: the one door
-                + ", " + restoreLine();
+                + ", " + restoreLine() + ", " + io.github.mojolowjo.entropybot.aa.brain.GameClock.line();     // test tooling: the clock line (clock: ...)
     }
 
     /** AA_STEP2 3: "restore pending: N blocks" (running now / waiting in the ledger). */
@@ -3581,6 +3721,11 @@ public final class AaRuntime implements JobPort {
         miningTiersWarned = false;
         treeError = null;
         LOG.info("[entropybot] aa: tech tree from {} recipes ({} usable), built off the client tick in {} ms", v.recipes(), v.tree().size(), d.nanos() / 1_000_000);     // structural: ns per ms
+        // tiers-now (runs JBM-T1, JBN-T1: "tech tree from 1290 recipes" 22:31:47, "mining tiers from data" 22:32:46): the
+        // tiers were dropped above and read again only at the next tree check, aaRuntime.treeEveryMs (a minute) later; for
+        // that minute every dig said "no mining data loaded yet", an order given then stood at spawn and its stand's 30 s
+        // stopped it. Read them again now, as the loot book's landing does (worldFacts, 0.39.z75 metric fix B)
+        loadMiningTiers();
     }
 
     /**
@@ -3590,7 +3735,7 @@ public final class AaRuntime implements JobPort {
     private boolean itemDataPending(long now) {
         if (bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.TECH_FACT) != null || !itemData.building()) return false;
         if (bb.task() != null || bb.in.otherJob != null) {
-            String l = itemData.buildingLine(now);
+            String l = itemData.buildingLine(System.currentTimeMillis());   // wall clock: how long a background build took (real compute)
             if (l != null) LOG.info("[entropybot] {}", l);
         }
         return true;
@@ -3599,6 +3744,16 @@ public final class AaRuntime implements JobPort {
     private void brainFacts(Minecraft mc, long now) {
         Path tf = tuningFile();
         if (tf != null && !tf.equals(tuningFor)) {
+            // worlds run 1 (cloud tester 2, 2026-11-22: "boxed in at 6 68 -22 held here as a world fact" in seeds w073 AND
+            // w075, two worlds made one after the other in one game): the place facts are cells of ONE world. Another world
+            // (its folder differs from the one before) starts with none - the world facts and the station holds; the first
+            // world of a session has none to drop. Said in the log (rule 7).
+            if (tuningFor != null) {
+                int n = io.github.mojolowjo.entropybot.aa.brain.WorldFacts.of(bb).size();
+                bb.fact(io.github.mojolowjo.entropybot.aa.brain.WorldFacts.FACT, null);
+                io.github.mojolowjo.entropybot.aa.brain.StationHolds.INSTANCE.reset();
+                LOG.info("[entropybot] aa: another world ({}): {} world facts and the station holds of the world before are dropped", tf.getParent() == null ? tf : tf.getParent().getFileName(), n);
+            }
             tuningFor = tf;
             loadTuning();
         }
@@ -3629,7 +3784,7 @@ public final class AaRuntime implements JobPort {
             if (all.size() != treeRecipes && !itemData.building(key)) {      // job-tick3: no recipe list copy per tick while it builds
                 var level = mc.level;
                 var holders = List.copyOf(all);
-                if (itemData.start(key, () -> buildItemData(level, holders), now))
+                if (itemData.start(key, () -> buildItemData(level, holders), System.currentTimeMillis()))   // wall clock: pairs with buildingLine (real compute)
                     LOG.info("[entropybot] item data: the tech tree and item worth are being built off the client tick ({} recipes)", holders.size());
             }
         } catch (RuntimeException e) {
@@ -3637,14 +3792,15 @@ public final class AaRuntime implements JobPort {
             treeError = e.toString();
         }
         io.github.mojolowjo.entropybot.aa.core.TickLaps.AA.lap("brainFacts.recipes");      // job-tick: now the count, the start and the swap only
-        if (now - treeCheckedAt >= Tuning.i("aaRuntime.treeEveryMs")) {
-            treeCheckedAt = now;
+        long wall = System.currentTimeMillis();        // wall clock: file read and write cadences, not game play
+        if (wall - treeCheckedAt >= Tuning.i("aaRuntime.treeEveryMs")) {
+            treeCheckedAt = wall;
             loadMiningTiers();
             io.github.mojolowjo.entropybot.aa.core.TickLaps.AA.lap("brainFacts.tiers");
         }
         Path f = statsFile();
-        if (f != null && now - statsSavedAt >= Tuning.i("aaRuntime.statsSaveMs") && tree.brain.stats.takeDirty()) {
-            statsSavedAt = now;
+        if (f != null && wall - statsSavedAt >= Tuning.i("aaRuntime.statsSaveMs") && tree.brain.stats.takeDirty()) {
+            statsSavedAt = wall;
             String json = tree.brain.stats.toJson();
             WRITER.submit(() -> {
                 try {
@@ -3840,6 +3996,8 @@ public final class AaRuntime implements JobPort {
             var g = worldgen(mc);
             if (g != null) catalog = new io.github.mojolowjo.entropybot.aa.brain.Thing.Catalog(cat.items(), cat.blocks(), cat.names(), cat.tiers(), g, cat.dropsOf(), cat.droppedBy());
         }
+        // brain plan 6 step 0: the bottom-up recipe map, built in the background once the recipes and the loot book are in (logged; the planner does not use it yet)
+        io.github.mojolowjo.entropybot.craft.map.RecipeMapGame.INSTANCE.tick(mc, currentLootBook(), Core.INSTANCE.files() == null ? null : Core.INSTANCE.files().root());
         String world = Core.INSTANCE.files() == null ? "" : Core.INSTANCE.files().worldRoot().toString();
         if (world.equals(catalogTried)) return;
         catalogTried = world;
@@ -3999,39 +4157,90 @@ public final class AaRuntime implements JobPort {
      */
     private final Map<String, io.github.mojolowjo.entropybot.aa.brain.Goals.Goal> carried = new java.util.HashMap<>();
 
-    /** helper (owner 2026-11-02): an order ended with some of its item in the bag and a main chest is set: the deposit waits for the job slot. */
-    private String depositDue;
+    /** deposit-words: the lines' weighing (sim 2026-11-09: the rules moved to LineDeposits, no game types; one store). */
+    private final io.github.mojolowjo.entropybot.aa.brain.LineDeposits lineDeposits = new io.github.mojolowjo.entropybot.aa.brain.LineDeposits();
 
-    /**
-     * helper (owner 2026-11-02: "retrieve items, and put them in a chest"): an item order that ended (done, or stopped with
-     * some of it in the bag) hands the bag to the main chest (aa deposit x y z) by itself - the owner gives one order, not
-     * two. Weighed once per order end; no main chest = nothing, said in the log (rule 7).
-     */
-    private void weighDeposit(io.github.mojolowjo.entropybot.aa.brain.Goals.Goal g, String how) {
-        if (g.depositWeighed) return;
-        g.depositWeighed = true;
-        if (g.strip != null) return;                                     // the strip order has its own deposit leg
-        int have = io.github.mojolowjo.entropybot.aa.brain.Goals.have(bb.in.bag, g);
-        var main = io.github.mojolowjo.entropybot.aa.MainStations.now().of(io.github.mojolowjo.entropybot.aa.MainStations.CONTAINER);
-        if (have <= 0) { LOG.info("[entropybot] aa: {} {}: nothing of it in the bag - no deposit", g.r.key(), how); return; }
-        if (main == null) { LOG.info("[entropybot] aa: {} {} with {} in the bag: no main chest set (aa deposit x y z) - it stays in the bag", g.r.key(), how, have); return; }
-        depositDue = g.r.key() + " " + how + " with " + have + " in the bag: the deposit to the main chest at " + main.at() + " follows";
-        LOG.info("[entropybot] aa: {} (when the job slot is free)", depositDue);
+    /** The main chest's cell as text for the deposit lines; null: none set. Reads the one reader (MainChest.FACT, rule 23). */
+    private String mainChestAt() {
+        return io.github.mojolowjo.entropybot.aa.brain.MainChest.of(bb).at();
     }
 
-    private void depositDueTick() {
-        if (depositDue == null || c.stepRun.running() || c.jobs.running() || chainRunning()) return;
-        String r = order("deposit", depositSteps());
-        if (r.startsWith("aa deposit: busy")) return;                    // the slot went to something else this tick: next tick
-        String why = depositDue;
-        depositDue = null;
-        if (r.startsWith("ok")) { LOG.info("[entropybot] aa: {} - started", why); c.whisper(c.owner(), "aa: " + why); }
-        else { LOG.info("[entropybot] aa: {} - but it could not start: {}", why, r); c.whisper(c.owner(), "aa: the deposit could not start: " + r); }
+    /** deposit-goal piece 3: the one main chest reader, from MainStations' container main (installed as MainChest.FACT). */
+    private static io.github.mojolowjo.entropybot.aa.brain.MainChest.Answer mainChest() {
+        var main = io.github.mojolowjo.entropybot.aa.MainStations.now().of(io.github.mojolowjo.entropybot.aa.MainStations.CONTAINER);
+        if (main == null) return new io.github.mojolowjo.entropybot.aa.brain.MainChest.None("no main chest set (aa deposit x y z)");
+        // review 4 (point 1): a loaded cell whose block is no container is no Known chest; review 7 (rule 15): the item data
+        // not loaded is NotLoaded, never gone (MainChest.ofBlock, the one container reader ItemWorth.containerOf)
+        return io.github.mojolowjo.entropybot.aa.brain.MainChest.ofBlock(main.x(), main.y(), main.z(), Crafting.blockIdLoaded(new int[] {main.x(), main.y(), main.z()}));
+    }
+
+    /** Review 4 (point 1): the one store of the main chest's hold (full, gone), on the board as MainChestHold.FACT. */
+    final io.github.mojolowjo.entropybot.aa.brain.MainChestHold chestHold = new io.github.mojolowjo.entropybot.aa.brain.MainChestHold();
+
+    /** Review 4: a hold's line (lifted by the owner's word, or room seen), said in the log and to the owner (rule 7). */
+    void chestHoldSaid(String line) {
+        if (line == null) return;
+        LOG.info("[entropybot] aa: {}", line);
+        c.whisper(c.owner(), "aa: " + line);
+    }
+
+    /** A LineDeposits answer: logged (rule 7), whispered when no chest is set, the deposit queued when the line is due. */
+    private void depositSaid(io.github.mojolowjo.entropybot.aa.brain.LineDeposits.Out o) {
+        if (o == null || o.text() == null) return;
+        switch (o.kind()) {
+            case NO_CHEST -> { LOG.info("[entropybot] aa: {}", o.text()); c.whisper(c.owner(), "aa: " + o.text()); }
+            // parked-holds (owner 2026-11-23): finished items stay in the bag while a stopped order of the line can still
+            // wake - the owner is told once per hold, with the order and the way out (rule 7)
+            case HELD -> { LOG.info("[entropybot] aa: {}", o.text()); c.whisper(c.owner(), "aa: " + o.text()); }
+            // deposit-goal stage 4: DUE and WOKE_TAKEN_BACK only log; the deposit goal (OrderEnds.depositSync, the one
+            // owed store) acts on them - added while something is owed, gone when nothing is
+            default -> LOG.info("[entropybot] aa: {}", o.text());
+        }
+    }
+
+    /**
+     * deposit-goal stage 4 (piece 7): the planned put (Step.Deposit with the main chest's cell) on its way - the one store
+     * (aa/brain PutWatch): started by {@link #putStarted} when its step starts (StepHands), tied to its task (review 3: a
+     * put that is a new task's first step waits for that task's id), its end read once with that task's end, cancel or
+     * lost runner, or by the goals tick's net.
+     */
+    private final io.github.mojolowjo.entropybot.aa.brain.PutWatch put = new io.github.mojolowjo.entropybot.aa.brain.PutWatch(lineDeposits);
+    /** Review 3 (fault 1): a NEW task's runTyped is on the stack (its id is given after it returns). */
+    private boolean newTaskStarting;
+
+    /** Stage 4 review: LineDeposits.putDiffers - null when the planned put carries what is owed now, else the reason. */
+    String putDiffers(java.util.Map<String, Integer> only) { return lineDeposits.putDiffers(only); }
+
+    /**
+     * deposit-goal stage 4: the planned put started (StepHands' deposit leg, a chest given): what is owed goes on its way
+     * (LineDeposits.putStarted, the take-back cutoff, open question 4), tied to the task running now - or, inside a new
+     * task's start, to that task once its id is given (review 3, PutWatch.taskStarted).
+     */
+    void putStarted() { putSaid(put.started(current, newTaskStarting)); }   // review 7: an earlier put ended lost here is said
+
+    /** Review 2: the put's leg ended having moved {@code items} (empty: nothing). */
+    void putMoved(java.util.Map<String, Integer> items) { put.moved(items); }
+
+    /**
+     * Review 5: the put's Deposit step ended inside its task ({@code done}: the step itself ended done), or its hands were
+     * cancelled (a pause, merge review 2026-11-25 (14): done false): what it moved comes off the owed amount now
+     * (PutWatch.legOver, the one hand-over).
+     */
+    void putLegOver(java.util.Map<String, Integer> items, boolean done) { put.legOver(items, done); }
+
+    /** Review 5: what the line's deposit owes now, by full id (the one reader, LineDeposits.owed). */
+    java.util.Map<String, Integer> depositOwed() { return lineDeposits.owed(); }
+
+    /** deposit-goal stage 4: a put's end line (PutWatch), said (rule 7); null: nothing ended. */
+    private void putSaid(String line) {
+        if (line != null) LOG.info("[entropybot] aa: {}", line);
     }
 
     private void goalsTick(LocalPlayer p, long tick) {
         buildsTick(p, tick);
-        depositDueTick();
+        // deposit-goal stage 4: no task and the runner idle with a put still open: its end was never read (a stop, a clear,
+        // another run took the runner) - the put did not reach the chest, said, and its items are owed again
+        putSaid(put.idle(current, c.stepRun.running()));
         if (!carrying.isEmpty()) {
             var run = tree.brain.runningDesire();
             for (var it = carrying.iterator(); it.hasNext(); ) {
@@ -4042,31 +4251,36 @@ public final class AaRuntime implements JobPort {
                 tree.brain.remove(id, "goal reached (its batch's playbook run ended)");
             }
         }
-        var goals = io.github.mojolowjo.entropybot.aa.brain.Goals.of(bb);
-        if (goals.isEmpty()) return;
+        // merge review 2026-11-25 (2): a line due with no goal left still reaches depositSync (the one test, OrderEnds.idle)
+        if (io.github.mojolowjo.entropybot.aa.brain.OrderEnds.idle(bb, lineDeposits)) return;
         if (tick % 200 != 7 && !knownDue) return;  // structural: periodic cadence in ticks (20 ticks = 1 s)
         knownDue = false;
         lootCtx();
-        for (var g : io.github.mojolowjo.entropybot.aa.brain.Goals.done(bb)) {
-            var run = tree.brain.runningDesire();
-            if (io.github.mojolowjo.entropybot.aa.brain.Goals.carriesOn(g, run == null ? null : run.id)) {
-                // 0.39.z77 answers (1): the "got" is a fact inside the batch's running playbook, not the end of its run
-                carrying.add(g.id());
-                carried.put(g.id(), g);
-                LOG.info("[entropybot] aa: {}: met inside the batch's playbook run - the run carries on (its legs keep their numbers)", g.r.key());
-                if (bb.task() != null) bb.task().carriedOn(bb, bb.clock.now());     // FK fix: the run's timeout is per order, not per batch
-            } else tree.brain.remove(g.id(), "goal reached");
-            String msg = "got " + io.github.mojolowjo.entropybot.aa.brain.Goals.have(bb.in.bag, g) + " " + g.r.key() + " (goal " + g.n + " done)";
-            LOG.info("[entropybot] aa: {}", msg);
-            c.whisper(c.owner(), "aa: " + msg);
-            weighDeposit(g, "done");                                          // helper: the bag to the main chest
-        }
-        for (var g : goals) if (g.parked != null) weighDeposit(g, "stopped");  // helper: a stopped order's bag goes to the chest too
-        // 0.39.z70 (R1 = c): said by Goals (log + whisper); job-lookup: the brain's hold on a retried order is forgotten
-        io.github.mojolowjo.entropybot.aa.brain.Goals.retryLoopParks(bb, tree.brain.failures);
-        // 0.39.z77 climb (run CM 17:43-17:48, rule 7): every order parked - under ground the waiting ones try the climb way once,
-        // and the all-parked line (each park and its wake) is said once; said by Goals (log + whisper)
-        io.github.mojolowjo.entropybot.aa.brain.Goals.parkedTick(bb, bb.in.underDepth >= io.github.mojolowjo.entropybot.aa.AaLadder.surfaceDepth(), tree.brain.failures);
+        // sim 2026-11-09: the pass itself (met orders leave, deposits weighed, parks retried, the all-parked line) is
+        // OrderEnds.tick, with no game types; the game side's parts are these hooks
+        var hooks = new io.github.mojolowjo.entropybot.aa.brain.OrderEnds.Hooks() {
+                    @Override public boolean carriesOn(io.github.mojolowjo.entropybot.aa.brain.Goals.Goal g) {
+                        var run = tree.brain.runningDesire();
+                        if (!io.github.mojolowjo.entropybot.aa.brain.Goals.carriesOn(g, run == null ? null : run.id)) return false;
+                        // 0.39.z77 answers (1): the "got" is a fact inside the batch's running playbook, not the end of its run
+                        carrying.add(g.id());
+                        carried.put(g.id(), g);
+                        LOG.info("[entropybot] aa: {}: met inside the batch's playbook run - the run carries on (its legs keep their numbers)", g.r.key());
+                        if (bb.task() != null) bb.task().carriedOn(bb, bb.clock.now());     // FK fix: the run's timeout is per order, not per batch
+                        return true;
+                    }
+
+                    @Override public void got(String msg) {
+                        LOG.info("[entropybot] aa: {}", msg);
+                        c.whisper(c.owner(), "aa: " + msg);
+                    }
+
+                    @Override public void deposit(io.github.mojolowjo.entropybot.aa.brain.LineDeposits.Out out) { depositSaid(out); }
+                };
+        io.github.mojolowjo.entropybot.aa.brain.OrderEnds.tick(bb, tree.brain, lineDeposits, mainChestAt(),
+                bb.in.underDepth >= io.github.mojolowjo.entropybot.aa.AaLadder.surfaceDepth(), "goal reached", hooks);
+        // deposit-goal stage 4 (piece 7): the line's deposit is the brain's goal, kept in step with the one owed store
+        io.github.mojolowjo.entropybot.aa.brain.OrderEnds.depositSync(bb, tree.brain, lineDeposits, hooks);
     }
 
     // ---- B7: schematic builds (2.12) ----
@@ -4118,7 +4332,7 @@ public final class AaRuntime implements JobPort {
         var l = SchematicBuild.load(a.name(), err);              // read again each time (the owner may have changed the file)
         if (l == null) return "aa build: " + err[0].replaceFirst("^error: ", "");
         int[] o = a.at() != null ? a.at() : Jobs.here(mc.player);
-        var b = new io.github.mojolowjo.entropybot.aa.brain.Blueprint.Build(a.name(), l.file().getName(), o, a.prio(), System.currentTimeMillis(), l.need(), l.skipped());
+        var b = new io.github.mojolowjo.entropybot.aa.brain.Blueprint.Build(a.name(), l.file().getName(), o, a.prio(), io.github.mojolowjo.entropybot.aa.brain.GameClock.ms(), l.need(), l.skipped());
         b.dim = mc.level.dimension().location().toString();
         io.github.mojolowjo.entropybot.aa.brain.Blueprint.add(bb, b);
         tree.brain.remove(b.id(), "aa build again");
@@ -4155,7 +4369,7 @@ public final class AaRuntime implements JobPort {
             }
             return out.toString();
         }
-        if (arg != null && arg.trim().equalsIgnoreCase("deposit")) return order("deposit", depositSteps());
+        if (arg != null && arg.trim().equalsIgnoreCase("deposit")) return io.github.mojolowjo.entropybot.aa.brain.Goals.WANT_DEPOSIT_GONE;   // deposit-words
         // round 7 probe (runs FR/FS/FT: the one tick near 500 ms is the first tick after aa want, ~330 ms of it in this command):
         // the want's own splits on its log line - resolve / add / chain / blocked / score - so the fix follows the numbers
         long tStart = System.nanoTime();
@@ -4164,14 +4378,25 @@ public final class AaRuntime implements JobPort {
         if (ask.refusal() != null) return ask.refusal();
         var a = ask.a();
         var r = ask.r();
-        long now = System.currentTimeMillis();
+        long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         if (ask.wantKey() != null) {         // a want by name: bored now (it wins by its weight when nothing more urgent runs)
             String wantKey = ask.wantKey();
             io.github.mojolowjo.entropybot.aa.brain.Wants.done(bb, "want." + wantKey, now - (long) (100 * io.github.mojolowjo.entropybot.aa.brain.Wants.DAY_MS));  // structural: percent
             return "ok: " + wantBored(wantKey);
         }
+        // merge review 2026-11-23 (aa want of an item that is an open or stopped -d order replaced the goal and left the old
+        // one in its line: that line never ended, or deposited the amount twice): the replaced order leaves its line first,
+        // as a dropped one does - its line's finished orders deposit when the line ends without it (LineDeposits.replaced)
+        var old = io.github.mojolowjo.entropybot.aa.brain.Goals.find(bb, r.key());
+        if (old != null && old.deposit > 0) {
+            if (bb.in != null && bb.in.bag != null) depositSaid(lineDeposits.replaced(old, bb.in.bag, mainChestAt()));
+            else LOG.info("[entropybot] aa: {} ordered again while the bag is not read: its old line is left as it is (aa cancel ends it)", old.r.key());
+        }
         var g = io.github.mojolowjo.entropybot.aa.brain.Goals.add(bb, r, a.n(), a.prio(), now);
         g.batch = wantBatch;                          // 0.39.z77 J2: null for an order alone
+        // deposit-words (owner 2026-11-08): -d = the ordered amount goes to the main chest when this line's last order ends
+        lineDeposits.add(g, wantBatch, a.deposit());
+        bb.fact(io.github.mojolowjo.entropybot.aa.brain.LineDeposits.FACT, lineDeposits);     // deposit-kept: the planner reads what is kept (Goals.keptOff)
         tree.brain.failures.forget(g.id());           // orders-tier: aa want again clears a parked order and its old holds
         g.replans = 0;                                // 0.39.z30: and its re-plan count
         g.sourceReplans = 0;                          // 0.39.z62 item 1: and its new-source re-plans
@@ -4198,7 +4423,7 @@ public final class AaRuntime implements JobPort {
         LOG.info("[entropybot] aa: owner goal {} x{} prio {}: {}{} (want splits: resolve {} ms, add {} ms, chain {} ms, blocked {} ms, score {} ms)",
                 r.key(), g.n, g.prio, r.text(), blocked == null ? "" : " - parked: " + blocked,
                 ms(tResolve - tStart), ms(tAdd - tResolve), ms(tChain - tAdd), ms(tBlocked - tChain), ms(tScore - tBlocked));
-        return "ok: goal " + r.key() + " x" + g.n + (g.prio > 0 ? " high" : g.prio < 0 ? " low" : "") + " (score "
+        return "ok: goal " + r.key() + " x" + g.n + (g.prio > 0 ? " high" : g.prio < 0 ? " low" : "") + (g.deposit > 0 ? " -d (into the main chest when the line ends)" : "") + " (score "
                 + score + "): " + r.text()
                 + lootLine + (blocked != null ? " - parked: " + blocked : "") + (on() ? "" : " (aa is off: aa on to work on it)");
     }
@@ -4240,8 +4465,6 @@ public final class AaRuntime implements JobPort {
                 + "; aa like " + wantKey + " <n> to raise it)"
                 + (io.github.mojolowjo.entropybot.aa.brain.Only.orders() ? " - but orders only is on: wants are silent (aa needs on to let it run)" : "");
     }
-
-    private static List<io.github.mojolowjo.entropybot.aa.moves.Step> depositSteps() { return List.of(new io.github.mojolowjo.entropybot.aa.moves.Step.Deposit()); }
 
     // ---- 0.39.z28 aa debug <line>: the thinking of a want / do / use, printed, nothing written or started ----
 
@@ -4310,16 +4533,11 @@ public final class AaRuntime implements JobPort {
             for (String one : many) out.append(out.length() == 0 ? "" : "\n").append(debugWant(one));
             return out.toString();
         }
-        if (arg != null && arg.trim().equalsIgnoreCase("deposit")) {
-            var steps = depositSteps();
-            return "aa debug want deposit " + dry + "\norder: deposit (" + io.github.mojolowjo.entropybot.aa.moves.Step.label(steps) + ")"
-                    + "\n  no chain: the chest is chosen when the step starts (its own rule on the chests known then)"
-                    + "\n  first step: " + io.github.mojolowjo.entropybot.aa.moves.Steps.started(0, steps);
-        }
+        if (arg != null && arg.trim().equalsIgnoreCase("deposit")) return io.github.mojolowjo.entropybot.aa.brain.Goals.WANT_DEPOSIT_GONE;   // deposit-words
         WantAsk ask = wantAsk(arg);
         if (ask.refusal() != null) return ask.refusal();
         if (ask.wantKey() != null) return "aa debug want " + arg + " " + dry + "\nwould: " + wantBored(ask.wantKey()) + " (a want by name: no chain)";
-        long now = System.currentTimeMillis();
+        long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         var g = io.github.mojolowjo.entropybot.aa.brain.Goals.draft(ask.r(), ask.a().n(), ask.a().prio(), now);
         List<String> pick = new ArrayList<>();
         pick.add("score: " + Math.round(io.github.mojolowjo.entropybot.aa.brain.Goals.score(bb, g)) + " (the order's own score, Goals.score)");
@@ -4370,11 +4588,17 @@ public final class AaRuntime implements JobPort {
     private static String oneOption(String rung) { return rung + " has one option (its plan): nothing to choose"; }
 
     /**
-     * The owner's one-shot order (aa scan, aa eat, aa restore, aa want deposit): its typed steps on the one step runner
+     * The owner's one-shot order (aa scan, aa eat, aa restore, aa deposit <item> <n>): its typed steps on the one step runner
      * (StepRun, the same hands as AA's options); busy while a run holds the runner.
      */
     String order(String name, List<io.github.mojolowjo.entropybot.aa.moves.Step> steps) {
+        readTaskEndBefore("aa " + name);
         String err = c.stepRun.start("owner " + name, steps, "aa " + name);
+        // runner ownership: not the brain's task's run. Review 4, checked in StepRun.start / Steps.start: a busy runner took
+        // nothing and is not marked; a start that failed at its first step DID replace the run in the runner (its reason
+        // and phase are the failed order's), so it is marked, named as failed: the task's end, read just above where it
+        // was still there to read, is never read from the failed order's steps
+        if (io.github.mojolowjo.entropybot.aa.core.RunnerOwner.took(err)) runner.otherStarts(io.github.mojolowjo.entropybot.aa.core.RunnerOwner.named("aa " + name, err));
         if (err != null) return "aa " + name + ": " + err;
         c.stepRun.reportTo = c.lastFrom != null ? c.lastFrom : c.owner();     // 0.39.z24: its end is whispered
         LOG.info("[entropybot] aa: owner order {}: {}", name, io.github.mojolowjo.entropybot.aa.moves.Step.label(steps));
@@ -4396,45 +4620,88 @@ public final class AaRuntime implements JobPort {
         } catch (RuntimeException e) {
             return "aa want: error: " + e.getMessage();
         }
-        var g =io.github.mojolowjo.entropybot.aa.brain.Goals.addStrip(bb, s, 0, System.currentTimeMillis());
+        var g =io.github.mojolowjo.entropybot.aa.brain.Goals.addStrip(bb, s, 0, io.github.mojolowjo.entropybot.aa.brain.GameClock.ms());
         tree.brain.failures.forget(g.id());
         tree.brain.remove(g.id(), "aa want strip again");
         tree.brain.add(io.github.mojolowjo.entropybot.aa.AaDesires.ownerGoal(g));
         LOG.info("[entropybot] aa: owner goal {}", s.text());
-        return "ok: goal " + s.text() + " (" + s.ores().size() + " ore blocks; " + resume + "; aa drop strip to end it)" + (on() ? "" : " (aa is off: aa on to work on it)");
+        return "ok: goal " + s.text() + " (" + s.ores().size() + " ore blocks; " + resume + "; aa cancel strip to end it)" + (on() ? "" : " (aa is off: aa on to work on it)");
     }
 
-    /** aa drop <thing|all>. */
-    String drop(String arg) {
+    /** aa cancel <thing|all>. */
+    /**
+     * aa drop &lt;item&gt; [n|all] (owner 2026-11-13: "i want drop to be physically dropping items, and then cancel can replace
+     * what drop was"): the bag's items thrown on the floor with the inventory menu's THROW click (Storage.drop: inventory and
+     * hotbar, never armor). {@code aa drop all} throws the whole bag (owner: "no need for the refusal of a drop all").
+     * What the bag holds for a -d order's deposit stays ("it should not drop -d items for now"; DropPlan, said in the answer).
+     */
+    String dropItems(String arg) {
+        LocalPlayer p = Minecraft.getInstance().player;
+        if (p == null) return "error: no player in a world";
+        var carried = io.github.mojolowjo.entropybot.gui.GuiCore.carried(new io.github.mojolowjo.entropybot.gui.McMenu(p));
+        DropPlan plan = DropPlan.of(arg, carried, io.github.mojolowjo.entropybot.aa.brain.Goals.kept(bb, null, null));
+        if (plan.err() != null) return plan.err();
+        long dropped = 0;
+        List<String> said = new ArrayList<>();
+        for (var e : plan.drops().entrySet()) {
+            int n = Crafting.throwItems(p, e.getKey(), e.getValue());
+            dropped += n;
+            if (n > 0) said.add(n + " " + io.github.mojolowjo.entropybot.aa.brain.Thing.path(e.getKey()));
+        }
+        String what = said.size() > 4 ? dropped + " items of " + said.size() + " kinds" : String.join(", ", said);     // structural: a short answer
+        String r = (dropped > 0 ? "ok: dropped " + what : "ok: nothing to drop") + plan.heldText();
+        LOG.info("[entropybot] aa drop {}: {}", arg, r);
+        return r;
+    }
+
+    String cancel(String arg) {
         var goals = io.github.mojolowjo.entropybot.aa.brain.Goals.of(bb);
         String w = arg == null ? "" : arg.trim().toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", "_");
-        if (w.isEmpty()) return "usage: aa drop <thing>|all";
+        if (w.isEmpty()) return "usage: aa cancel <thing>|all";
         var builds = io.github.mojolowjo.entropybot.aa.brain.Blueprint.of(bb);
         List<String> gone = new ArrayList<>();
-        // 0.39.z61 (ruling 1 option c): a finished order's items stay safe from pillaring until aa drop names it (or all)
+        // 0.39.z61 (ruling 1 option c): a finished order's items stay safe from pillaring until aa cancel names it (or all)
         var fin = io.github.mojolowjo.entropybot.aa.brain.Goals.finished(bb);
         for (var f : new ArrayList<>(fin)) {
             if (!w.equals("all") && !f.key.equals(w) && !f.key.endsWith(":" + w) && !f.ids.contains(w.contains(":") ? w : "minecraft:" + w)) continue;
             fin.remove(f);
             gone.add("finished " + f.key + " (its items may be placed again)");
         }
-        if (goals.isEmpty() && builds.isEmpty() && gone.isEmpty()) return "no owner goals";
+        if (goals.isEmpty() && builds.isEmpty() && gone.isEmpty() && lineDeposits.owed().isEmpty()) return "no owner goals";
         for (var b : new ArrayList<>(builds)) {              // B7: builds by name
             if (!w.equals("all") && !b.name.equals(w)) continue;
             builds.remove(b);
-            tree.brain.remove(b.id(), "aa drop");        // halts its running task too
+            tree.brain.remove(b.id(), "aa cancel");        // halts its running task too
             SchematicBuild.LOADED.remove(b.name);
             SchematicBuild.LAST_STOP.remove(b.name);
             SchematicBuild.FAILS.remove(b.name);
             gone.add("build " + b.name);
         }
         for (var g : new ArrayList<>(goals)) {
+            if (g.depositGoal) continue;                    // the line's deposit: below
             boolean hit = w.equals("all") || g.r.key().equals(w) || g.r.key().endsWith(":" + w) || g.r.word().trim().toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", "_").equals(w)
                     || g.r.ids().contains(w.contains(":") ? w : "minecraft:" + w);
             if (!hit) continue;
             goals.remove(g);
-            tree.brain.remove(g.id(), "aa drop");
+            tree.brain.remove(g.id(), "aa cancel");
             gone.add(g.r.key());
+            // deposit-kept (owner 2026-11-13): a dropped -d order leaves its line; the orders that ended before it still deposit
+            if (bb.in != null && bb.in.bag != null) depositSaid(lineDeposits.dropped(g, bb.in.bag, mainChestAt()));
+        }
+        // merge review 2026-11-25 (2): a line a drop made due gets its deposit goal on the next goals pass, not up to 10 s later
+        if (!lineDeposits.owed().isEmpty()) knownDue = true;
+        // deposit-goal stage 4: aa cancel deposit (or all, after the orders: their drops may make a line due) ends the
+        // line's deposit - its run halted, the put on its way not counted as in the chest, every owed order marked missed
+        // (LineDeposits.gone false: a wake takes nothing off its amount) and the items free; then the goal leaves. Said
+        var dg = io.github.mojolowjo.entropybot.aa.brain.Goals.depositGoal(bb);
+        if ((dg != null || !lineDeposits.owed().isEmpty()) && (w.equals("all") || w.equals(io.github.mojolowjo.entropybot.aa.brain.Goals.DEPOSIT_KEY))) {
+            String owed = io.github.mojolowjo.entropybot.aa.moves.Step.Deposit.onlyText(lineDeposits.owed());
+            if (dg != null) tree.brain.remove(dg.id(), "aa cancel");        // halts its running task too
+            putSaid(put.dropped("aa cancel deposit"));
+            lineDeposits.gone(false);
+            if (dg != null) goals.remove(dg);
+            LOG.info("[entropybot] aa: the line's deposit cancelled ({}): its items are free, its orders not counted as deposited", owed.isEmpty() ? "nothing owed" : owed);
+            gone.add("the line's deposit" + (owed.isEmpty() ? "" : " (" + owed + ", now free in the bag)"));
         }
         if (gone.isEmpty()) {
             List<String> keys = new ArrayList<>();
@@ -4454,9 +4721,36 @@ public final class AaRuntime implements JobPort {
         for (var b : io.github.mojolowjo.entropybot.aa.brain.Blueprint.of(bb)) out.add("build " + io.github.mojolowjo.entropybot.aa.brain.Blueprint.line(bb, b, scoreOf(b.id())));
         List<String> fin = new ArrayList<>();          // 0.39.z61 (ruling 1 option c): met orders whose items are never pillared
         for (var f : io.github.mojolowjo.entropybot.aa.brain.Goals.finished(bb)) fin.add(f.key + " " + f.n);
-        if (!fin.isEmpty()) out.add("finished, kept from pillaring (aa drop <thing> lets them go): " + String.join(", ", fin));
+        if (!fin.isEmpty()) out.add("finished, kept from pillaring (aa cancel <thing> lets them go): " + String.join(", ", fin));
+        out.addAll(depositHeldLines());                 // parked-holds: which order holds a line's deposit
         return "owner goals" + (out.isEmpty() ? ": none (aa want <thing> [n] [high|low] | aa build <name> here)" : " (" + out.size() + "):\n" + String.join("\n", out))
                 + "\n" + ideasLine();
+    }
+
+    /**
+     * deposit-goal stage 4: aa why deposit - what the line's deposit owes (LineDeposits.owed, the one store), its goal's
+     * line (Goals.line: score, next step or park with its reasons), whether a put is on its way, and the holds.
+     */
+    String depositWhy() {
+        var owed = lineDeposits.owed();
+        var g = io.github.mojolowjo.entropybot.aa.brain.Goals.depositGoal(bb);
+        List<String> out = new ArrayList<>();
+        String chest = switch (io.github.mojolowjo.entropybot.aa.brain.MainChest.of(bb)) {
+            case io.github.mojolowjo.entropybot.aa.brain.MainChest.None n -> "none (" + n.why() + ")";
+            case io.github.mojolowjo.entropybot.aa.brain.MainChest.NotLoaded n -> n.at() + " (" + n.why() + ")";
+            case io.github.mojolowjo.entropybot.aa.brain.MainChest.Known k -> k.at();
+            case io.github.mojolowjo.entropybot.aa.brain.MainChest.Held h -> h.at() + " (held: " + h.why() + ")";
+        };
+        out.add("the line's deposit: " + (owed.isEmpty() ? "nothing owed" : "owes " + io.github.mojolowjo.entropybot.aa.moves.Step.Deposit.onlyText(owed))
+                + " | main chest: " + chest + (put.on() ? " | a put is on its way" : ""));
+        out.add(g == null ? "no deposit goal" + (owed.isEmpty() ? "" : " yet (the goals pass adds it)") : io.github.mojolowjo.entropybot.aa.brain.Goals.line(bb, g, scoreOf(g.id())));
+        out.addAll(depositHeldLines());
+        return String.join("\n", out);
+    }
+
+    /** parked-holds: aa goals / aa why - one line per stopped order that holds its line's deposit (LineDeposits.held, the one store). */
+    List<String> depositHeldLines() {
+        return lineDeposits.held(io.github.mojolowjo.entropybot.aa.brain.Goals.of(bb), bb.in == null ? null : bb.in.bag);
     }
 
     /** "goals: iron_ore 0/5 70" for aa status (empty when none). */
@@ -4465,7 +4759,7 @@ public final class AaRuntime implements JobPort {
         var builds = io.github.mojolowjo.entropybot.aa.brain.Blueprint.of(bb);
         if (goals.isEmpty() && builds.isEmpty()) return "goals: none";
         List<String> out = new ArrayList<>();
-        for (var g : goals) out.add(g.r.key() + " " + io.github.mojolowjo.entropybot.aa.brain.Goals.have(bb.in.bag, g) + "/" + g.n + " " + scoreOf(g.id()));
+        for (var g : goals) out.add(g.r.key() + " " + io.github.mojolowjo.entropybot.aa.brain.Goals.have(io.github.mojolowjo.entropybot.aa.brain.Goals.free(bb, g), g) + "/" + g.n + " " + scoreOf(g.id()));
         for (var b : builds) out.add("build " + b.name + (b.scan == null ? " (not scanned)" : " layer " + Math.min(b.scan.layer + 1, b.scan.layers) + "/" + b.scan.layers + " " + b.scan.placed + "/" + b.scan.total) + " " + scoreOf(b.id()));
         return "goals: " + String.join(", ", out);
     }
@@ -4515,7 +4809,7 @@ public final class AaRuntime implements JobPort {
     /** BRAIN_PLAN B1: the top desires with their scores (aa why / aa status). */
     List<String> brainLines(int n) { return tree.brain.whyLines(n); }
 
-    String brainCounters() { return tree.brain.counters(System.currentTimeMillis()); }
+    String brainCounters() { return tree.brain.counters(io.github.mojolowjo.entropybot.aa.brain.GameClock.ms()); }
 
     List<String> decisions() { return tracer.decisions(); }
 
@@ -4572,11 +4866,12 @@ public final class AaRuntime implements JobPort {
     private volatile long writeErrors, lastWriteErrorAt;
 
     private void snapshot(long now, String driver) {
-        if (now - lastSnapshotAt < Tuning.i("aaRuntime.snapshotMs")) return;
-        lastSnapshotAt = now;
+        long wall = System.currentTimeMillis();        // wall clock: the file's write cadence; now (the game clock) stamps the content
+        if (wall - lastSnapshotAt < Tuning.i("aaRuntime.snapshotMs")) return;
+        lastSnapshotAt = wall;
         Path d = dir();
         if (d == null) return;
-        String json = tracer.snapshot(now, on(), driver, bb.taskJson(now), bb.in);
+        String json = tracer.snapshot(wall, on(), driver, bb.taskJson(now), bb.in);     // the file's stamp is the wall clock (outside readers); the task ages the game clock
         WRITER.submit(() -> {
             try {
                 Files.createDirectories(d);
@@ -4633,7 +4928,7 @@ public final class AaRuntime implements JobPort {
             var r = new io.github.mojolowjo.entropybot.aa.brain.RunLedger.Row(Core.INSTANCE.version(), world, diff,
                     runMarks.stoneMin(), runMarks.tableFurnaceMin(), runMarks.ironMin(), runPicks,
                     tracer.counts.switches - runSwitches0, tracer.counts.pointless - runPointless0, tracer.counts.preempts - runPreempts0,
-                    runStuckHalts, runDeaths, runMarks.foodEvents(), (System.currentTimeMillis() - start) / 60000.0);  // structural: milliseconds per minute
+                    runStuckHalts, runDeaths, runMarks.foodEvents(), (io.github.mojolowjo.entropybot.aa.brain.GameClock.ms() - start) / 60000.0);  // structural: milliseconds per minute
             boolean has = Files.exists(f) && Files.size(f) > 0;
             String text = io.github.mojolowjo.entropybot.aa.brain.RunLedger.append(has, r);
             WRITER.submit(() -> {

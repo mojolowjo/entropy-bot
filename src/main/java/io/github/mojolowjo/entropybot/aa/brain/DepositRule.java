@@ -73,6 +73,74 @@ public final class DepositRule {
         return out;
     }
 
+    // ---- deposit-words (owner 2026-11-08): exactly these items and counts, nothing else ----
+
+    /** The item id an owner word names: "cobblestone" -> "minecraft:cobblestone"; a word with a namespace as it is. */
+    public static String idOf(String word) {
+        String w = word.trim().toLowerCase(java.util.Locale.ROOT).replace(' ', '_');
+        return w.contains(":") ? w : "minecraft:" + w;
+    }
+
+    /**
+     * How many of each bag stack go in for {@code only} (id -> count asked), parallel to {@code bag}; 0: the stack stays.
+     * Whole stacks first (a stack within what is still asked), then ONE split stack for the rest. Never more than asked;
+     * never more than the bag holds. The kept set and the reserves do not apply: the owner named the items.
+     */
+    public static int[] takeOnly(List<Item> bag, Map<String, Integer> only) {
+        int[] out = new int[bag.size()];
+        if (only == null) return out;
+        Map<String, Integer> left = new java.util.HashMap<>();
+        for (var e : only.entrySet()) if (e.getValue() != null && e.getValue() > 0) left.put(idOf(e.getKey()), e.getValue());
+        for (int k = 0; k < bag.size(); k++) {                       // whole stacks
+            Item i = bag.get(k);
+            if (i == null || i.count() <= 0) continue;
+            int need = left.getOrDefault(i.id(), 0);
+            if (need >= i.count()) { out[k] = i.count(); left.put(i.id(), need - i.count()); }
+        }
+        for (int k = 0; k < bag.size(); k++) {                       // one split stack per item for the rest
+            Item i = bag.get(k);
+            if (i == null || i.count() <= 0 || out[k] > 0) continue;
+            int need = left.getOrDefault(i.id(), 0);
+            if (need > 0) { out[k] = need; left.put(i.id(), 0); }
+        }
+        return out;
+    }
+
+    /** What {@link #takeOnly} puts in: id -> count. */
+    public static Map<String, Integer> onlyToPut(List<Item> bag, Map<String, Integer> only) {
+        int[] take = takeOnly(bag, only);
+        Map<String, Integer> out = new TreeMap<>();
+        for (int k = 0; k < bag.size(); k++) if (take[k] > 0) out.merge(bag.get(k).id(), take[k], Integer::sum);
+        return out;
+    }
+
+    /**
+     * One line per asked item, said before the walk (rule 7): "cobblestone: 32 of 40 in the bag: putting 32 away",
+     * "torch: 2 in the bag, 4 asked: putting 2 away", "iron_ingot: none in the bag".
+     */
+    public static List<String> onlyReport(List<Item> bag, Map<String, Integer> only) {
+        Map<String, Integer> have = new java.util.HashMap<>();
+        for (Item i : bag) if (i != null && i.count() > 0) have.merge(i.id(), i.count(), Integer::sum);
+        List<String> out = new java.util.ArrayList<>();
+        for (var e : only.entrySet()) {
+            String id = idOf(e.getKey()), name = id.replaceFirst("^minecraft:", "");
+            int asked = e.getValue() == null ? 0 : e.getValue(), h = have.getOrDefault(id, 0);
+            if (h <= 0) out.add(name + ": none in the bag");
+            else if (h >= asked) out.add(name + ": " + asked + " of " + h + " in the bag: putting " + asked + " away");
+            else out.add(name + ": " + h + " in the bag, " + asked + " asked: putting " + h + " away");
+        }
+        return out;
+    }
+
+    /** The bag's count of the asked items (id -> count), for the count after the put. */
+    public static int onlyInBag(List<Item> bag, Map<String, Integer> only) {
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (String k : only.keySet()) ids.add(idOf(k));
+        int n = 0;
+        for (Item i : bag) if (i != null && ids.contains(i.id())) n += Math.max(0, i.count());
+        return n;
+    }
+
     public enum How { KNOWN, BAG, CRAFT, WAIT, FAIL }
 
     /**
@@ -143,6 +211,36 @@ public final class DepositRule {
     /** "chest at x y z full: N items left". */
     public static String full(int[] at, int left) {
         return "chest at " + at(at) + " full: " + left + " item" + (left == 1 ? "" : "s") + " left";
+    }
+
+    /**
+     * A short exact put's failure words (review 5): what went in, the split note if any, and the full words when the chest
+     * showed no empty slot at the count, since a split that stayed for lack of an empty chest slot is a full chest too
+     * (MainChestHold.refusal reads the full words); review 7: with empty slots shown, the refused words instead
+     * ({@code refused}: what of the ask stayed out, by the step's keys).
+     */
+    public static String shortWords(int putN, int meant, int[] chest, String onlyText, String splitNote, int freeSlots, Map<String, Integer> refused) {
+        String head = "deposit: " + putN + " of " + meant + " items went in at " + at(chest) + " (" + onlyText + ")" + splitNote + ": ";
+        if (freeSlots <= 0) return head + full(chest, meant - putN);
+        // review 7 (point 4): a chest that still showed empty slots at the count refused the items for another reason (a
+        // desync, a container that takes only some items): never "full"; the words say what was refused and what was seen,
+        // and the hold reads them (MainChestHold, kind REFUSED)
+        return head + refusedWords(chest, meant - putN, refused, freeSlots);
+    }
+
+    /** Review 8: the words for refused items whose kinds were not read (MainChestHold holds such a refusal on all that is owed). */
+    public static final String REFUSED_NOT_READ = "which items not read";
+
+    /** Review 7: "chest at x y z refused N item(s) (what) while it showed M empty slot(s)" (MainChestHold.refusal reads it). */
+    public static String refusedWords(int[] chest, int n, Map<String, Integer> refused, int freeSlots) {
+        String what = refused == null || refused.isEmpty() ? REFUSED_NOT_READ : io.github.mojolowjo.entropybot.aa.moves.Step.Deposit.onlyText(refused);
+        return "chest at " + at(chest) + " refused " + n + " item" + (n == 1 ? "" : "s") + " (" + what + ") while it showed "
+                + freeSlots + " empty slot" + (freeSlots == 1 ? "" : "s");
+    }
+
+    /** "chest at x y z gone" (review 4: the words MainChestHold.refusal reads, one producer for the game and the sim). */
+    public static String gone(int[] at) {
+        return "chest at " + at(at) + " gone";
     }
 
     public static String at(int[] p) {

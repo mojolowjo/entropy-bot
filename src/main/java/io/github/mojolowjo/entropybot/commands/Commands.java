@@ -156,6 +156,8 @@ public final class Commands implements Chains.Env {
     final GoalPlanning planning = new GoalPlanning(this);
     /** simple-tools: the one "what is nearby" fact (Baritone's scan first, sightings as the fallback). */
     final NearbyLive nearby = new NearbyLive(this);
+    /** A cut's block set, the game's side: one place for the hand, the tree lookup and the planner's refusal (rule 23 (2)). */
+    final CutFacts cutFacts = new CutFacts(this);
 
     /** The owner's typed places (camp, base, chest and other labelled areas; an empty array without a policy). */
     com.google.gson.JsonArray places() { return policy == null ? new com.google.gson.JsonArray() : policy.places(); }
@@ -222,7 +224,7 @@ public final class Commands implements Chains.Env {
         }
         io.github.mojolowjo.entropybot.craft.FurnaceJobs fj = crafting.furnaces();
         if (fj.isEmpty()) return;
-        long now = System.currentTimeMillis();
+        long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         for (io.github.mojolowjo.entropybot.craft.FurnaceJobs.Job j : fj.expire(now, crafting.sessionStart)) {
             String t = io.github.mojolowjo.entropybot.craft.FurnaceJobs.forgotten(j);
             LOG.info("[entropybot] {}", t);
@@ -996,7 +998,7 @@ public final class Commands implements Chains.Env {
         }
         if (verb.equals("help") || verb.equals("?") || verb.isEmpty()) return Reply.now(HelpCommand.answer(rest, isOwner, owner()));
         if (verb.equals("check")) return Reply.now(selfCheck.command(player) + "\n" + io.github.mojolowjo.entropybot.view.ViewLive.SHAPER.counters() + "; " + io.github.mojolowjo.entropybot.view.ViewLive.NEWS.counters()
-                + (aaRuntime == null ? "" : "\n" + aaRuntime.statusLine() + "; " + aaRuntime.counts()));      // 0.36.0: AA's self-check line
+                + (aaRuntime == null ? "" : "\n" + aaRuntime.statusLine() + "; " + aaRuntime.counts()) + "\n" + Reflexes.line());      // 0.36.0: AA's self-check line
         if (verb.equals("aa")) return Reply.now(isOwner ? AaCommands.handle(this, rest) : "sorry, only " + owner() + " can use aa");     // 0.36.0
         // 0.32.0 (operator view): the last failure in full, the text map, the reply setting
         // review: "why" and "why cut" are the operator view's; "why brain" / "why threats" stay the brain's
@@ -1257,10 +1259,15 @@ public final class Commands implements Chains.Env {
      * the air, the mod's free spot by a target inside a block) do not apply - the car picks the stand (RULES: no choosers).
      */
     String walkNearTo(LocalPlayer player, int gx, int gy, int gz) {
+        return walkNearTo(player, gx, gy, gz, 0);
+    }
+
+    /** Front door F3: the same, ending within {@code near} blocks (our nav's GoalNear; Baritone's goal is set by the step). */
+    String walkNearTo(LocalPlayer player, int gx, int gy, int gz, int near) {
         String at = gx + " " + gy + " " + gz;
         String shaftNo = shaftRefusal(player, at);
         if (shaftNo != null) return shaftNo;
-        return jobs.startTravel("goto " + at, "going to " + at, null, null, false);
+        return jobs.startTravel("goto " + at, "going to " + at, null, null, false, near);
     }
 
     /** The walk to a player (in view, else the companion mod's fresh position), the travel job. */
@@ -1562,8 +1569,9 @@ public final class Commands implements Chains.Env {
         String a = text == null ? "" : text.trim().toLowerCase();
         if (a.matches("hostile(\\s.*)?")) return io.github.mojolowjo.entropybot.engine.Hostility.INSTANCE.command(a.replaceFirst("^hostile", ""));    // 0.19.1
         if (a.equals("on") || a.equals("off")) core.reflexes.setDefence(a.equals("on"));
-        return "self-defence is " + (core.reflexes.defence() ? "ON (fights monsters and the " + io.github.mojolowjo.entropybot.engine.Hostility.INSTANCE.ids().size()
-                + " mobs on the hostile list, hits back at whatever hits me, never pets or players, avoids creepers, retreats under 6 health)" : "OFF");
+        // m0j 2026-11-28: nothing fights on its own any more; the setting only allows or refuses attack orders
+        return "self-defence is " + (core.reflexes.defence() ? "ON: attack orders (yours or AA's) are allowed - monsters and the " + io.github.mojolowjo.entropybot.engine.Hostility.INSTANCE.ids().size()
+                + " mobs on the hostile list, never pets or players. Nothing fights on its own (the reflexes are gone)" : "OFF: I refuse attack orders. Nothing fights on its own (the reflexes are gone)");
     }
 
     String reconnectCommand(String rest) {
@@ -1738,7 +1746,7 @@ public final class Commands implements Chains.Env {
         String target = r.has("target") ? r.get("target").getAsString() : null;
         io.github.mojolowjo.entropybot.view.ViewLive.NEWS.push(io.github.mojolowjo.entropybot.view.News.death(), "I died at " + d.get("x").getAsInt() + " " + d.get("y").getAsInt() + " " + d.get("z").getAsInt());
         whisper(owner(), "I died at " + d.get("x").getAsInt() + " " + d.get("y").getAsInt() + " " + d.get("z").getAsInt() + deathCause(target)
-                + ". Respawning - say \"death\" and I will go back for my stuff.");
+                + ". Nothing respawns me now (the reflexes are gone): I stay on the death screen.");
     }
 
     /** 0.32.1 (P1: the Haiku death named the spider, a creeper killed it): the last hit's source names the killer. */

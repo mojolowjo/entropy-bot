@@ -98,41 +98,6 @@ class DangerStep3aTest {
     }
 
     @Test
-    void aJobPausedTooLongByTheAirReflexEndsAndTheSlotIsFreed() {
-        Clock.Fake clock = new Clock.Fake(10_000_000);
-        FakePort port = new FakePort();
-        Blackboard bb = new Blackboard(clock, port, new Tracer());
-        bb.in.pickTier = 0; bb.in.pickaxes = 0; bb.in.tableKnown = false; bb.in.furnaceKnown = false; bb.in.torches = 0;
-        bb.in.baseKnown = false; bb.in.bedKnown = false; bb.in.baseChests = false; bb.in.freeSlots = 36; bb.in.wool = 0;
-        bb.in.basePlace = null; bb.in.hungerDrains = false;
-        bb.in.pos = new int[]{-195, 60, -238};
-        TS.richWorld(bb);
-        AaTree tree = AaTree.build(new AaScorer());
-        tree.tick(bb);
-        assertTrue(bb.task() != null && !bb.task().paused(), "a job runs in the slot");
-        bb.in.health = 4;
-        bb.in.air = 150;                          // sinking at 4 hp: the drown guard pauses it
-        tree.tick(bb);
-        assertTrue(bb.task().paused());
-        for (int i = 0; i < 12; i++) {
-            clock.advance(1_000);
-            tree.tick(bb);
-        }
-        assertTrue(port.log.stream().anyMatch(l -> l.contains("paused too long: drowning, health 4")), port.log.toString());
-        clock.advance(AaTree.calmMs() + 100);
-        tree.tick(bb);
-        assertTrue(bb.task() == null || !bb.task().paused(), "the paused job ended; the slot picks again");
-        assertNotEquals("danger", tree.driver(), "the air guard yields to the brain until the air is full");
-        assertTrue(AaDesires.waterHere(bb), "the spot is water for the pricing");
-        bb.in.air = 300;
-        clock.advance(1_000);
-        tree.tick(bb);
-        bb.in.air = 150;
-        clock.advance(1_000);
-        tree.tick(bb);
-        assertEquals("danger", tree.driver(), "air full again: the guard is back");    }
-
-    @Test
     void review5TheSinkToTheFloorCountsForTheAir() {
         // 8 deep, at the surface (head 0 under): 6 s of sinking first makes the pillar out too long for 5 s of air
         ThreatFacts.Ways w = new ThreatFacts.Ways(0, -1, false, 16, 3, false, false, false, true, 8, 0, null, -1);
@@ -161,25 +126,5 @@ class DangerStep3aTest {
         bb.fact(AaDesires.WAY_FACT, DangerOptions.Way.SHORE);        // swam ashore: the shore row is not priced on land
         clock.advance(10_000);
         assertNull(AaDesires.reprice(bb, job, -1), "the shore chain goes on");
-    }
-
-    @Test
-    void review6OnlyTheAirReflexPauseCountsTowardsPausedTooLong() {
-        Clock.Fake clock = new Clock.Fake(10_000_000);
-        FakePort port = new FakePort();
-        Blackboard bb = new Blackboard(clock, port, new Tracer());
-        bb.in.pickTier = 0; bb.in.pickaxes = 0; bb.in.tableKnown = false; bb.in.furnaceKnown = false; bb.in.torches = 0;
-        bb.in.baseKnown = false; bb.in.bedKnown = false; bb.in.baseChests = false; bb.in.freeSlots = 36; bb.in.wool = 0;
-        bb.in.basePlace = null; bb.in.hungerDrains = false;
-        TS.richWorld(bb);
-        AaTree tree = AaTree.build(new AaScorer());
-        tree.tick(bb);
-        bb.in.inLavaOrFire = true;
-        for (int i = 0; i < 15; i++) {
-            clock.advance(1_000);
-            tree.tick(bb);
-        }
-        assertFalse(port.log.stream().anyMatch(l -> l.contains("paused too long")), port.log.toString());
-        assertTrue(bb.task().paused(), "lava keeps the pause");
     }
 }

@@ -97,7 +97,7 @@ public final class LivePathPrice implements PathPrice {
         // 0.39.z77 round fix 1: CHUNKS keeps the clock too (run BH); 0.39.z78 ea (run EA 20:19:51-20:20:48): the clock is the
         // walk's, wherever the bot stands - a move no longer starts it again (FirstAnswerClock)
         return firstAsked.answer(key(x, y, z, into), a, mc.level.getGameTime(), io.github.mojolowjo.entropybot.aa.NeedChain.firstAnswerWaitS(),
-                () -> estimate(x, y, z));
+                () -> estimate(x, y, z), Jobs.here(mc.player));     // job-deposit-park-wake: a no-progress answer is held by the cell
     }
 
     /** 0.39.z76 send-back 3 / 0.39.z78 ea: the walks' first-answer clocks. */
@@ -116,10 +116,28 @@ public final class LivePathPrice implements PathPrice {
     }
 
     /**
+     * jbf-3 (run JBF-T2 10:41-10:50: every walk "re-search waiting" for 9 minutes, 133 re-plans flipping the dig-down and the
+     * stand): a walk answered the fork's re-search wait pathCost.researchHoldAsks times in a row is held like a timed-out ask -
+     * Baritone's estimate, no stand on it, until pathCost.notKnownHoldS or a move of notKnownMoveM. Said once per hold. Game thread.
+     */
+    private void holdIfResearchAgain(Minecraft mc, String key, IPathCost.Answer a) {
+        if (a == null || mc.level == null || mc.player == null || !baritone.api.pathing.calc.IPricedPath.RESEARCH_WAIT.equals(a.reason)) return;
+        if (notKnown.held(key)) return;
+        if (!notKnown.researchAgain(key, io.github.mojolowjo.entropybot.aa.brain.Tuning.i("pathCost.researchHoldAsks"))) return;
+        notKnown.hold(key, mc.level.getGameTime(), Jobs.here(mc.player), NotKnownHold.RESEARCH);
+        LOG.info("[entropybot] path cost: walk to {}: {} (pathCost.researchHoldAsks)", key.replace(',', ' '), NotKnownHold.words(0,
+                io.github.mojolowjo.entropybot.aa.brain.Tuning.get("pathCost.notKnownHoldS"), io.github.mojolowjo.entropybot.aa.brain.Tuning.get("pathCost.notKnownMoveM"), NotKnownHold.RESEARCH));
+    }
+
+    /**
      * job-stand2 item 3: the order's stand ran its full first-answer wait - the walks it waited on are past their wait for the
      * rest of the order (FirstAnswerClock#spend): a re-price takes them by the estimate at once, no second stand on them.
      */
-    public void standServed() { firstAsked.spendWaiting(); }
+    public void standServed() {
+        Minecraft mc = Minecraft.getInstance();
+        // job-deposit-park-wake review 1 (w004): kept by the cell it was served on, over an order flip from that same cell
+        firstAsked.spendWaiting(mc == null || mc.player == null ? null : Jobs.here(mc.player));
+    }
 
     /** structural: a memory bound on the clocks kept (a chain asks a few dozen) */
     private static final int ASKED_AT_MAX = 1024;
@@ -138,7 +156,7 @@ public final class LivePathPrice implements PathPrice {
         window.asked(key);                               // 0.39.z76 J3-mod item 2: asked in this sweep window (kept, not withdrawn)
         if (PathPrice.pricedPathOn()) return pricedAsk(mc, b, posOf(key), key, me);
         int bag = 31 * bagHash(mc) + System.identityHashCode(mc.level);     // another level (dimension, world): not the same answer
-        long now = System.currentTimeMillis();
+        long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         Kept k = kept.get(key);
         if (k != null && fresh(k, me, bag, now)) return k.answer();
         if (k != null) kept.remove(key);
@@ -287,7 +305,8 @@ public final class LivePathPrice implements PathPrice {
             }
             Answer wait = a == null ? null : PricedAnswers.notYet(a.reason, baritone.api.pathing.calc.IPricedPath.QUEUED, baritone.api.pathing.calc.IPricedPath.RESEARCH_WAIT,
                     baritone.api.pathing.calc.IPricedPath.WITHDRAWN, PathPrice.maxPending());
-            if (wait != null) return wait;
+            if (wait != null) { holdIfResearchAgain(mc, key, a); return wait; }
+            notKnown.researchEnded(key);
             holdIfTimedOut(mc, key, a);
             return answer(mc, b, a, key, pos);
         }
@@ -426,7 +445,8 @@ public final class LivePathPrice implements PathPrice {
             Answer wait = a == null ? null : PricedAnswers.notYet(a.reason, baritone.api.pathing.calc.IPricedPath.QUEUED, baritone.api.pathing.calc.IPricedPath.RESEARCH_WAIT,
                     baritone.api.pathing.calc.IPricedPath.WITHDRAWN, PathPrice.maxPending());
             out = wait != null ? wait : answer(mc, b, a, key, goal);
-            if (wait == null) holdIfTimedOut(mc, key, a);
+            if (wait == null) { notKnown.researchEnded(key); holdIfTimedOut(mc, key, a); }
+            else holdIfResearchAgain(mc, key, a);
         }
         if (WalkProbe.on() && a != null) {
             int[] on = a.path.isEmpty() ? from : new int[]{a.path.get(0).getX(), a.path.get(0).getY(), a.path.get(0).getZ()};
@@ -668,7 +688,7 @@ public final class LivePathPrice implements PathPrice {
             if (!a.noPath) WalkProbe.price(goal, from, a);
             else if (IPathCost.Answer.UNREACHABLE.equals(a.reason) || baritone.api.pathing.calc.IPricedPath.NO_PROGRESS.equals(a.reason)) WalkProbe.unreachable(goal, from, a.reason);
         }
-        long now = System.currentTimeMillis();
+        long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         kept.values().removeIf(old -> now - old.atMs() > PathPrice.keepS() * 1000);   // structural: milliseconds per second
         kept.put(key, new Kept(out, from, bag, now));
         lastLanded = "walk to " + key.replace(',', ' ') + ": " + (out.walk() != null ? Math.round(out.walk().seconds()) + " s, complete" : out.kind() + " (" + out.reason() + ")");

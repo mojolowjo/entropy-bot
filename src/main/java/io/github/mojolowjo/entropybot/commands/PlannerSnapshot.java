@@ -4,6 +4,7 @@ import io.github.mojolowjo.entropybot.aa.NeedChain;
 import io.github.mojolowjo.entropybot.aa.PathPrice;
 import io.github.mojolowjo.entropybot.aa.PlanNodes;
 import io.github.mojolowjo.entropybot.aa.brain.GenWhere;
+import io.github.mojolowjo.entropybot.aa.brain.MiningTiers;
 import io.github.mojolowjo.entropybot.aa.brain.StripAreas;
 import io.github.mojolowjo.entropybot.aa.brain.ToolUses;
 
@@ -75,8 +76,22 @@ public final class PlannerSnapshot {
     public static PlannerSnapshot take(NeedChain.World live, Collection<PlanNodes.Fact> keys, Map<PlanNodes.Fact, Object> known, long version, long takenAt) {
         Map<PlanNodes.Fact, Object> a = new HashMap<>();
         for (PlanNodes.Fact f : keys) a.put(f, known != null && known.containsKey(f) ? known.get(f) : PlannerPort.timedAsk(live, f));
+        // merge review 2026-11-25 (12; the reviewer: a 'uses' fact not copied answers UNLIMITED below, and the pickaxe readers
+        // stop at the first one - NeedChain.pickUsesBefore, bagPickUses - so each round fetched one more pickaxe's uses and
+        // every pickaxe kind in the bag cost one more worker resolve, dropped, while the bot stood): the uses of every pickaxe
+        // in the bag are copied from the first round on (the same tier test as the planner's, MiningTiers; no name read)
+        for (String id : live.bag().keySet()) {
+            PlanNodes.Fact f = new PlanNodes.Fact("uses", id);
+            if (!a.containsKey(f) && MiningTiers.toolTier(id, "pickaxe") > 0) a.put(f, known != null && known.containsKey(f) ? known.get(f) : PlannerPort.timedAsk(live, f));
+        }
         NeedChain.World w = new NeedChain.World(live.bag(), live.tableNear(), live.furnaceNear(),
-                word -> list(a, new PlanNodes.Fact("seen", word)),
+                // second review of w058-2 (rule 23 (2)): the frozen lookup is a Lookup as the live one is, so the "source
+                // refused" fact (Lookup#refused, the owner's logs kind) reaches the worker from its copy - a plain function
+                // answered "none said" off the render thread whatever was copied, so the worker planned an explore the
+                // live check dropped every round. Not copied: none said (not known, a fetch: the next snapshot carries it).
+                // The frozen list is the whole copy: a skip asked of it changes nothing (World#without filters the holds).
+                ((NeedChain.Lookup) (word, skip) -> list(a, new PlanNodes.Fact("seen", word)))
+                        .refusing(word -> (String) get(a, new PlanNodes.Fact("source refused", word), null)),
                 type -> list(a, new PlanNodes.Fact("mobs", type)),
                 live.loot(),
                 word -> (int[]) get(a, new PlanNodes.Fact("band", word), null),
@@ -91,7 +106,12 @@ public final class PlannerSnapshot {
                 new NeedChain.WhereFacts(word -> (GenWhere.Fact) get(a, new PlanNodes.Fact("where", word), null),
                         () -> (NeedChain.Surface) get(a, new PlanNodes.Fact("surface", null), null),
                         () -> { int[] f = (int[]) get(a, new PlanNodes.Fact("feet", null), null); return f == null ? null : f.clone(); },
-                        () -> (GenWhere.Base) get(a, new PlanNodes.Fact("base", null), null)));
+                        () -> (GenWhere.Base) get(a, new PlanNodes.Fact("base", null), null)),
+                // merge review 2026-11-23 (forecast): the reserve table is a plain fact of the World like the bag, the holds and
+                // the rooms (an immutable copy by its constructor): the worker reads the list the live check compares with
+                live.reserves(),
+                // job-kept-crafts review 3: the other orders' holds that fill from what comes in, a plain fact like the reserves
+                live.fills());
         return new PlannerSnapshot(w, NeedChain.liveBag(live), new FrozenExtras(a), Map.copyOf(withNulls(a)), version, takenAt, NeedChain.dataEpoch(live));
     }
 

@@ -488,7 +488,7 @@ final class Crafting {
     private FurnaceJobs furnaceJobs;
     private JsonObject furnaceRoot;
     /** When this session's commands were loaded (a job's 30 minutes past due count from here at the earliest). */
-    final long sessionStart = System.currentTimeMillis();
+    final long sessionStart = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
 
     /** The furnace jobs, kept in commands.json ("furnaces"). */
     FurnaceJobs furnaces() {
@@ -508,7 +508,7 @@ final class Crafting {
         return b.has("smeltMode") && MODE_WAIT.equals(b.get("smeltMode").getAsString()) ? MODE_WAIT : MODE_EFFICIENT;
     }
 
-    private static long nowMs() { return System.currentTimeMillis(); }
+    private static long nowMs() { return io.github.mojolowjo.entropybot.aa.brain.GameClock.ms(); }
 
     private static void issue(Seq s, String text) {
         s.furnaceIssue = s.furnaceIssue == null ? text : s.furnaceIssue + "; " + text;
@@ -632,8 +632,33 @@ final class Crafting {
     }
 
     /** startCraft: counts are items wanted, not crafts; short in the bag: a trip to the chests and the network first. */
+    /**
+     * deposit-kept, crafts (worlds run 1, cloud testers 2026-11-22: w088 and w090 put 15 of 16 logs in the chest, w004 13 -
+     * the torch's charcoal was smelted from an oak log of the 16 kept for the deposit with 5 free birch logs in the bag:
+     * the planner takes "the alternative there is most of"): the bag a craft or a smelt PLANS on is the bag less what it
+     * holds for the other orders' deposits (AaRuntime.keptFromOthers, by the item's path; nothing kept, or no order's run:
+     * the bag as it is). A plan that cannot stand without a kept item fails with its "missing" words and the order re-plans.
+     */
+    private Map<String, Integer> planBag(LocalPlayer p) {
+        Map<String, Integer> inv = new LinkedHashMap<>(Gui.inventory(p));
+        // reserves-once (b, run 3 w064): every -d amount, the running order's own included, is kept from a craft and a smelt
+        Map<String, Integer> kept = commands.aaRuntime == null ? Map.of() : commands.aaRuntime.keptFromUse();
+        for (var e : kept.entrySet()) {
+            String path = e.getKey().contains(":") ? e.getKey().substring(e.getKey().indexOf(':') + 1) : e.getKey();
+            int left = e.getValue();
+            for (var it = inv.entrySet().iterator(); it.hasNext() && left > 0; ) {
+                var s = it.next();
+                if (!s.getKey().substring(s.getKey().indexOf(':') + 1).equals(path)) continue;
+                int take = Math.min(left, s.getValue());
+                left -= take;
+                if (s.getValue() - take <= 0) it.remove();
+                else s.setValue(s.getValue() - take);
+            }
+        }
+        return inv;
+    }
     Prepared prepareCraft(LocalPlayer p, String text, List<Step> extra) {
-        Map<String, Integer> inv = Gui.inventory(p);
+        Map<String, Integer> inv = planBag(p);
         CraftPlanner.Targets targets = planner.parseCraftTargets(text, inv);
         if (!targets.ok()) return Prepared.fail("error: " + targets.error());
         if (targets.list().isEmpty()) return Prepared.fail(CraftTexts.CRAFT_WHAT);
@@ -695,7 +720,10 @@ final class Crafting {
 
     // ---- smelt / get ----
 
-    String smelt(LocalPlayer p, String text) {
+    String smelt(LocalPlayer p, String text) { return smelt(p, text, null); }
+
+    /** {@code fuel}: the fuel the AA's plan priced (Step.Smelt), burned when the free bag covers it (CraftPlanner.withFuel). */
+    String smelt(LocalPlayer p, String text, String fuel) {
         String t = text == null ? "" : text.trim().toLowerCase(java.util.Locale.ROOT);
         // package D: the remembered furnace jobs
         if (t.equals("jobs") || t.equals("status") || t.equals("list")) return furnaces().list(nowMs());
@@ -709,7 +737,7 @@ final class Crafting {
         text = form.text();
         CraftTexts.NameCount nc = CraftTexts.parseNameCount(text, 1);
         if (nc == null) return CraftTexts.SMELT_USAGE;
-        Map<String, Integer> inv = Gui.inventory(p);
+        Map<String, Integer> inv = planBag(p);          // deposit-kept, crafts: never a kept -d item as the input or the fuel
         String id = planner.resolveItem(nc.name(), inv);
         if (id == null) return CraftTexts.unknownItem(nc.words());
         if (planner.smeltingRecipes(id).isEmpty()) return CraftTexts.noFurnaceRecipe(id);
@@ -722,7 +750,11 @@ final class Crafting {
             Map<String, Integer> counts = new LinkedHashMap<>(combined);
             plan = planner.planSmelt(id, nc.n(), counts, combined);
             if (!plan.ok()) return CraftTexts.cantSmelt(label, plan.error());
+            // job-review-leftovers (5): the priced fuel swapped in before the trips, so a trip never fetches the fuel not burned
+            plan = CraftPlanner.withFuel(plan, fuel, inv, io.github.mojolowjo.entropybot.aa.brain.ItemWorth.fuels(), CraftJob.smeltTicks(), commands::log, counts, planner::recipe);
             trips = takeTrips(src, CraftTexts.fromStorage(combined, counts, inv));
+        } else {
+            plan = CraftPlanner.withFuel(plan, fuel, inv, io.github.mojolowjo.entropybot.aa.brain.ItemWorth.fuels(), CraftJob.smeltTicks(), commands::log, null, planner::recipe);
         }
         List<Step> steps = new ArrayList<>(trips.steps());
         // efficient (the default): the job ends once the furnace runs, the pickup collects it when it is due
@@ -980,7 +1012,7 @@ final class Crafting {
                 return "next";
             }
             case "wear":
-                if (elapsed < Tuning.i("crafting.closeTicks")) return "wait";         // let the crafting screen close first
+                if (elapsed < io.github.mojolowjo.entropybot.aa.brain.GameClock.latencyTicks(Tuning.i("crafting.closeTicks"))) return "wait";         // let the crafting screen close first (the server's answer: wall time at a raised client rate)
                 s.wore = Gui.wearArmor(p);
                 return "next";
             case "restocknote": {
@@ -1180,7 +1212,7 @@ final class Crafting {
     /** At the open furnace: busy (someone's smelting, or output nobody took) -> close it and pick another; else put input and fuel in. */
     private String smeltPut(Seq s, Step st, LocalPlayer p) {
         if (!Gui.open(p)) return "no container open";
-        if (now() - s.stepStart < Tuning.i("crafting.slotsTicks")) return "wait";            // let its slots arrive
+        if (now() - s.stepStart < io.github.mojolowjo.entropybot.aa.brain.GameClock.latencyTicks(Tuning.i("crafting.slotsTicks"))) return "wait";            // let its slots arrive (the server's answer: wall time at a raised client rate)
         String bad = Gui.wrongScreen(p);
         if (bad != null) return bad;
         if (!furnaceMenu(p)) return "the block at " + Jobs.fmt(st.pos) + " opened a " + Gui.menuName(p).replaceFirst("Menu$", "") + ", not a furnace";
@@ -1317,7 +1349,7 @@ final class Crafting {
     /** smelttake's state: taken so far, the last time more came out, a take waiting for the server. */
     static final class TakeState {
         int took, before = -1, asked, lastInput = -1;
-        long lastProgress = System.currentTimeMillis(), settleTick, lookTick = -100, reopenAt = -1;  // structural: a time long ago (sentinel)
+        long lastProgress = nowMs(), settleTick, lookTick = -100, reopenAt = -1;  // structural: a time long ago (sentinel)
     }
 
     /** The open furnace: take our output as it comes until the target is reached; wait, or say it is gone or stopped. */
@@ -1649,7 +1681,7 @@ final class Crafting {
                 c.stage = null;
                 return "wait";
             }
-            if (now() - c.stageTick <= Tuning.i("crafting.tableWaitTicks")) return "wait";
+            if (now() - c.stageTick <= io.github.mojolowjo.entropybot.aa.brain.GameClock.latencyTicks(Tuning.i("crafting.tableWaitTicks"))) return "wait";   // the table's screen from the server: wall time at a raised client rate
             if (Boolean.FALSE.equals(stationMemory.isStation(kind, c.table))) {
                 String why = io.github.mojolowjo.entropybot.craft.StationVisit.gone(name, c.table);
                 stationMemory.forget(kind, c.table, why);

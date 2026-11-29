@@ -24,6 +24,9 @@ import java.util.List;
  * {@code baritone.api.process.Reserves} is plain Java).
  */
 public final class Steps {
+    /** The start of the reason a running step is cancelled with when the plan was priced again (the planner's own cancel, no failure); one source (ScenarioDump reads it). */
+    public static final String RE_PRICED = "re-priced: ";
+
     public enum Phase { IDLE, RUNNING, DONE, FAILED }
 
     /** What a step asks the game for. The real one is {@code commands/StepHands}; tests use a fake. */
@@ -46,11 +49,29 @@ public final class Steps {
         /** 0.39.z30: the fact the step that just failed found changed ({@link FactChange}), taken once; null: none. */
         default FactChange.Fact lastFact() { return FactChange.take(); }
 
+        /**
+         * job-planner-stick, review round 3 (w060 04:47:25: "the caving step ... ended - STOPPED (timed out): 10.0 min
+         * inside", five of five; steps.stepMaxS and cave.exploreMinutes are the same 600 s and the watch is the end that
+         * fires): the fact the running step {@code s} itself says for the step watch's timeout ({@code out}: "timed out
+         * after N s"), asked BEFORE its cancel so the step's own state is read (a caving's mined count). The same fact
+         * its own minutes end says, so the two ends cannot disagree (rule 23 (2)). Null: the step has none, its source
+         * key is the fact as before.
+         */
+        default FactChange.Fact timedOut(Step s, String out) { return null; }
+
         /** 0.39.z34: what the step needs from the bag (its own data, {@link StepNeeds#of}). */
         default StepNeeds needs(Step s) { return StepNeeds.of(s); }
 
         /** 0.39.z34: the bag now; null: these hands have none (nothing is checked). */
         default StepNeeds.Bag bag() { return null; }
+
+        /**
+         * deposit-kept, steps (owner's yes 2026-11-16; the simulator on these Steps: "collect cobblestone 8 skipped: 32
+         * cobblestone already in the bag", the furnace then made from the -d cobblestone, 24 of 32 in the chest): the bag the
+         * skip check, the dry run and a repair judge on - {@link #bag} less what it holds for the OTHER orders' deposits
+         * (the planner's own bag, Goals.keptOff: one store). The step's own checks (its tool, what it made) stay on {@link #bag}.
+         */
+        default StepNeeds.Bag freeBag() { return bag(); }
 
         /**
          * 0.39.z75 (run AI 20:11:05-20:14:16: three explores "no progress 30 s ... Baritone executing", farthest 0): the facts
@@ -60,8 +81,21 @@ public final class Steps {
          */
         default String stallFacts(Step s) { return null; }
 
+        /**
+         * job-refusal-fact (worlds run 3 w072): the breaks the guard refused since the last ask, one text per cell with its
+         * count (guard.RefusedBreaks); null: none, or these hands cannot read them.
+         */
+        default String refusedBreaks() { return null; }
+
         /** 0.39.z75 review 2: the monitor ended this running explore for no progress ({@code why}); its target is held by position. */
         default void exploreFrozen(Step s, String why) {}
+
+        /**
+         * found-fast (owner 2026-11-08, run JBG-T1: ten 30 s stands, one per tree the explore found): the walks still not
+         * priced are past their first-answer wait from now - the next price takes them by Baritone's estimate (ranked, not
+         * priced, rule 18 as amended), as a served stand does. True: these hands did it (the planner is asked again).
+         */
+        default boolean pastWait() { return false; }
 
         /**
          * 0.39.z61 (D1 J2, replaces z38's keep list): the run's reserves to the fork's lease - what the remaining steps use up,
@@ -566,6 +600,10 @@ public final class Steps {
     }
 
     private void next() {
+        // job-refusal-fact (review): a step that ended well says the guard's refusals counted while it ran, so they are
+        // said at its end and not pinned on a later failing step (rule 7: the count is kept and said)
+        String refusedNow = readRefused();
+        if (refusedNow != null) hands.log((idx < 0 ? "before the run's first step" : "step " + (idx + 1) + " ended") + "; " + refusedNow);
         idx++;
         if (idx >= steps.size()) {
             phase = Phase.DONE;
@@ -615,7 +653,7 @@ public final class Steps {
     private Remaining remaining() {
         java.util.Map<String, Integer> bag;
         try {
-            StepNeeds.Bag b = hands.bag();
+            StepNeeds.Bag b = hands.freeBag();
             bag = b == null ? null : b.items();
         } catch (RuntimeException e) {
             bag = null;                          // rule 15: the repair's dry run says "not readable", the full re-plan runs
@@ -636,7 +674,7 @@ public final class Steps {
     private boolean skipAhead() {
         Kernels.Skip k;
         try {
-            k = Kernels.latest(steps, idx, needsFromHere(), hands.bag());
+            k = Kernels.latest(steps, idx, needsFromHere(), hands.freeBag());
         } catch (RuntimeException e) {
             why = stage() + ": the kernel check could not be read (no skip): " + e;
             return false;
@@ -760,6 +798,17 @@ public final class Steps {
      * most monitor.stallS from the first one for this step; past that the watch ends the step as before (its fact).
      * Called by the watch when it fires (it starts the bound).
      */
+    /**
+     * Worlds run 1 (cloud testers 2026-11-22, w097, w099 and more: "stuck 40 s at stand while paths compute (up to 30 s)",
+     * then "the same way failed twice", every order stopped within a minute): the running step is the stand that waits
+     * for background path prices. It has its own bound (pathCost.firstAnswerWaitS, counted on the wall clock: the
+     * searches are real compute) and stands still on purpose, so the brain's no-move watch does not judge it - at a
+     * raised tick rate that watch's 40 game seconds pass in 4 wall seconds, before any search can answer.
+     */
+    public boolean standsOnItsOwnBound() {
+        return phase == Phase.RUNNING && !paused && idx >= 0 && idx < steps.size() && steps.get(idx) instanceof Step.AwaitPaths;
+    }
+
     public boolean monitorJudges() {
         if (!(phase == Phase.RUNNING && !paused && idx >= 0 && idx < steps.size() && monitorOn && monitor.judged())) return false;
         if (monitoredSince < 0) monitoredSince = now;
@@ -886,7 +935,11 @@ public final class Steps {
                 }
                 safeCancel("monitor: " + l.reason());
                 endDetail = monitor.silentLine();     // job-mon: a silent end's try carries Baritone's last line
-                failOrReplan(l.reason(), l.fact());
+                // stop-wake item 4 (cloud tester run 10: "cut 7 at -262 70 -109: no progress 30 s ... farthest 0 from the
+                // start", repaired with another tree 87 times from the same hole): the feet never left the cell - that is
+                // the cell's fact, not the source's
+                FactChange.Fact cell = cellFact(s, l.reason(), monitor.farthest(), startFeet);
+                failOrReplan(l.reason(), cell != null ? cell : l.fact());
             }
         }
     }
@@ -899,7 +952,7 @@ public final class Steps {
     private DryRun.Shortage dryRun(List<StepNeeds> rest) {
         java.util.Map<String, Integer> items;
         try {
-            StepNeeds.Bag bag = hands.bag();
+            StepNeeds.Bag bag = hands.freeBag();
             items = bag == null ? null : bag.items();
         } catch (RuntimeException e) {
             keepErr = (keepErr == null ? "" : keepErr + "; ") + "the dry run could not read the bag: " + e;
@@ -1053,11 +1106,30 @@ public final class Steps {
         // side walk never lands "known" from a moving bot (the fork prices from the feet; the explore leaves every landed
         // start), so the explore takes the planner's stand; the stand's end re-plans with the landed price (StandWait)
         boolean standsForFound = running && FactChange.isFound(f) && at instanceof Step.Explore ex && ex.until() != null && waitsOnPaths(r.steps());
+        // found-fast (owner 2026-11-08; run JBG-T1 12:16-12:35: the explore for oak_log found a tree, stood up to 30 s for its
+        // walk's price, cut it, explored again - ten times, 16 logs never done): a source the explore FOUND is taken at once
+        // on Baritone's estimate - the walks not priced yet are past their wait (hands.pastWait) and the planner is asked
+        // again; the stand stays only when the hands cannot do that, or the new answer still stands (another reason)
+        String foundFast = null;
+        if (standsForFound && hands.pastWait()) {
+            Routine again;
+            try {
+                again = replanner.replan(at, f, f.text());
+            } catch (RuntimeException e) {
+                again = null;
+            }
+            if (again != null && again.steps() != null && !again.steps().isEmpty() && !waitsOnPaths(again.steps())) {
+                r = again;
+                standsForFound = false;
+                foundFast = " - taken at once on Baritone's estimate (ranked, not priced; no stand for its price)";
+                if (StepId.same(r.steps(), left)) { pushReserve(held); return false; }
+            }
+        }
         if (running && waitsOnPaths(r.steps()) && !standsForFound) { pushReserve(held); return false; }
-        if (running) safeCancel("re-priced: " + f.text() + (standsForFound ? " - standing for its walk's price (rule 22)" : " - the pick changed"));
+        if (running) safeCancel(RE_PRICED + f.text() + (standsForFound ? " - standing for its walk's price (rule 22)" : foundFast != null ? foundFast : " - the pick changed"));
         String diff = planDiff(left, r.steps(), true);
         splice(idx, r.steps(), r.uses(), steps.size());
-        replanFact = "re-priced: " + f.text() + " - switched to " + r.steps().get(0).text() + " first" + (released.isEmpty() ? "" : "; " + released) + "; " + diff;
+        replanFact = RE_PRICED + f.text() + (foundFast != null ? foundFast : "") + " - switched to " + r.steps().get(0).text() + " first" + (released.isEmpty() ? "" : "; " + released) + "; " + diff;
         idx--;
         next();
         return true;
@@ -1119,6 +1191,21 @@ public final class Steps {
     /** The running step's declared needs ({@link StepNeeds#NONE} when idle). */
     public StepNeeds needs() { return phase == Phase.RUNNING ? needs : StepNeeds.NONE; }
 
+    /** job-refusal-fact: {@code f} with the guard's refused breaks of its step added to its text (same key); null stays null. Pure. */
+    public static FactChange.Fact withRefused(FactChange.Fact f, String refused) {
+        if (f == null || refused == null || f.text() != null && f.text().contains(refused)) return f;
+        return new FactChange.Fact(f.key(), (f.text() == null ? "" : f.text() + "; ") + refused, f.stallKey());   // the stall cell kept (review 4)
+    }
+
+    /** job-refusal-fact: the guard's refused breaks counted since the last ask (null: none); a failed read says so (rule 7). */
+    private String readRefused() {
+        try {
+            return hands.refusedBreaks();
+        } catch (RuntimeException e) {
+            return "the guard's refused breaks could not be read: " + e;
+        }
+    }
+
     /**
      * 0.39.z30 (owner 2026-10-23): a step that failed on a changed fact (its hands say which, typed) asks the run's
      * {@link Replanner} for the steps from here on the facts of now and goes on with them; no fact, no replanner or no way
@@ -1129,7 +1216,9 @@ public final class Steps {
 
     /** {@code known}: the fact the run itself found (a source step's timeout), null: the hands say it. */
     private void failOrReplan(String reason, FactChange.Fact known) {
-        FactChange.Fact fact = known;
+        // merge review 2026-11-23: the monitor's plain stall fact of a walk ("step goto ...") is no fact of the walk's own -
+        // it goes the way of a walk that ended with none (the source it led to, else its target cell held)
+        FactChange.Fact fact = walkStall(steps, idx, reason, known, startFeet, known == null ? null : feetNow());
         if (fact == null) try {
             fact = hands.lastFact();
         } catch (RuntimeException e) {
@@ -1158,12 +1247,21 @@ public final class Steps {
                 }
             }
             if (fact == null) fact = shortFact(s, reason);       // 0.39.z75: a step that ended short of its count
+            if (fact == null) fact = digFact(steps, idx, reason);     // tester runs 10, 11: a cover dig's end is its spot's fact
             // 0.39.z77 walk: a walk that led to a named source is that source's fact (z65) over its own short end
             if (fact == null || FactChange.isWalkShort(fact)) {
                 FactChange.Fact lead = walkLeads(steps, idx, reason, startFeet, feetNow());
                 if (lead != null) fact = lead;
             }
             if (fact == null) fact = walkTargetFact(steps, idx, reason);     // job-walkend: no walk end stops the order
+        }
+        // job-refusal-fact (worlds run 3 w072: six steps in a row ended "no progress" while the guard refused the rail at the
+        // feet 8,115 times, no fact naming it): the refused breaks counted during this step are said here and carried by
+        // the end's fact, so the held fact says why (a refusal that holds in every context is priced by breakMultiplier)
+        String refusedNow = readRefused();
+        if (refusedNow != null) {
+            reason = reason + "; " + refusedNow;
+            fact = withRefused(fact, refusedNow);
         }
         if (fact == null || replanner == null || idx < 0 || idx >= steps.size()) { fail(reason); return; }
         Step failed = steps.get(idx);
@@ -1448,6 +1546,59 @@ public final class Steps {
      * by the walk's own target cell ({@link FactChange#walkHeld}: "source walk target x y z", NeedChain.heldWalks prices
      * every walk there unreachable), so the planner re-prices from here. Null: not a walk. Pure.
      */
+    /**
+     * Tester runs 10, 11 (2026-11-21: "stopped at step 11 (dig -261 49 -94 -261 62 -94): blocked by water at -261 60 -94" had
+     * no fact, so the order parked with no wake): the dig of a cover column (NeedChain.digTo: one column, the collect of the
+     * spot under it follows) that ended failed is that spot's near-collect fact - the item's spots within failures.moved of
+     * it are priced out and the order re-plans (another column further off, or the next way). Null: not such a dig. Pure.
+     */
+    public static FactChange.Fact digFact(List<? extends Step> steps, int idx, String reason) {
+        if (steps == null || idx < 0 || idx >= steps.size() || !(steps.get(idx) instanceof Step.Dig d)) return null;
+        if (d.from()[0] != d.to()[0] || d.from()[2] != d.to()[2]) return null;
+        int x = d.from()[0], y = Math.min(d.from()[1], d.to()[1]) - 1, z = d.from()[2];
+        String why = reason == null ? "no reason" : reason.replaceFirst("^error: ", "");
+        for (int i = idx + 1; i < steps.size(); i++)
+            if (steps.get(i) instanceof Step.Collect k && k.at() != null && k.at().length >= 3 && k.at()[0] == x && k.at()[1] == y && k.at()[2] == z)     // structural: x y z
+                return new FactChange.Fact("source " + io.github.mojolowjo.entropybot.aa.NeedChain.nearKey(k.item(), k.at()),
+                        "the dig to " + x + " " + y + " " + z + " ended: " + why + " (the spots near it held for this order)");
+        return null;
+    }
+
+    /**
+     * stop-wake item 4 (pure): a step that goes to a target more than the mine's sight away ({@link Step.Collect#MINE_SIGHT})
+     * and ended on the monitor's no-progress with the feet never off its start cell ({@code farthest} under one block) is
+     * the CELL's fact - the boxed-in key at the feet (NeedChain.boxedInKey: the chain prices no walk from within
+     * failures.moved of it and takes the way out first), never one more source dropped. Null: not that.
+     */
+    public static FactChange.Fact cellFact(Step s, String reason, double farthest, int[] feet) {
+        if (reason == null || !reason.startsWith(FactChange.STALL_NO_PROGRESS) || farthest >= 1 || feet == null || feet.length < 3) return null;   // structural: one block; x y z
+        // a collect is left to its own near-collect fact (z76); the distance is the horizontal one the monitor measures
+        // (a walk straight down keeps "farthest 0" while it digs)
+        // review 2026-11-21: a station walk keeps its own fact (the one station store, rule 23)
+        int[] to = s instanceof Step.ChopTree t ? t.at() : s instanceof Step.Walk w ? new int[]{w.x(), w.y(), w.z()} : null;
+        if (to == null || to.length < 3) return null;        // structural: x y z
+        double dx = to[0] - feet[0], dz = to[2] - feet[2];
+        if (Math.sqrt(dx * dx + dz * dz) <= Step.Collect.MINE_SIGHT) return null;
+        return new FactChange.Fact("source " + io.github.mojolowjo.entropybot.aa.NeedChain.boxedInKey(feet),
+                reason + " - the feet never left " + feet[0] + " " + feet[1] + " " + feet[2] + " on the way to " + to[0] + " " + to[1] + " " + to[2] + ": no walk from here until the way out");
+    }
+
+    /**
+     * Merge review 2026-11-23 (the go-and-look walk, NeedChain.exploreLeaf: a far spot whose fact is not loaded): a walk the
+     * step monitor ended on no progress came here with the monitor's plain fact ({@link StepMonitor#stepKey}: "step goto
+     * x y z"), a key nothing reads - the re-plan returned the same walk and its second stall parked the order. Such a fact
+     * is no fact of the walk's own: the walk is the fact of the source it led to ({@link #walkLeads}), else of its target
+     * cell ({@link #walkTargetFact}: held for the order, so the chain takes the next spot or the explore). Any other
+     * fact, or another step: {@code known} as it came. Pure.
+     */
+    public static FactChange.Fact walkStall(List<? extends Step> steps, int idx, String reason, FactChange.Fact known, int[] from, int[] to) {
+        if (known == null || steps == null || idx < 0 || idx >= steps.size() || !(steps.get(idx) instanceof Step.Walk w)) return known;
+        if (!StepMonitor.stepKey(w).equals(known.key())) return known;
+        FactChange.Fact lead = walkLeads(steps, idx, reason, from, to);
+        // the target's key with the monitor's own words (what stalled, where): the hold's reason as the log said it
+        return lead != null ? lead : new FactChange.Fact(walkTargetFact(steps, idx, reason).key(), known.text());
+    }
+
     public static FactChange.Fact walkTargetFact(List<? extends Step> steps, int idx, String reason) {
         if (steps == null || idx < 0 || idx >= steps.size() || !(steps.get(idx) instanceof Step.Walk w)) return null;
         int[] t = {w.x(), w.y(), w.z()};
@@ -1531,7 +1682,7 @@ public final class Steps {
     public Phase tick(long tick) {
         now = tick;
         if (phase != Phase.RUNNING || paused) return phase;
-        if (dryHold != null) { dryAgain(); return phase; }     // 0.39.z62 item 3a: the held step's second look
+        if (dryHold != null) { if (now - stepStart < io.github.mojolowjo.entropybot.aa.brain.GameClock.latencyTicks(1)) return phase; dryAgain(); return phase; }     // 0.39.z62 item 3a: the held step's second look
         Step s = steps.get(idx);
         // 0.39.z58 (the first-answer wait): a landed answer re-prices the explore while paths compute BEFORE its status is read,
         // so a priced way ends it where it stands instead of its explore starting first and being cancelled a tick later
@@ -1576,13 +1727,22 @@ public final class Steps {
                     safeCancel(lack);
                     failOrReplan(lack);
                 } else if (now - stepStart > stepTicks()) {
-                    safeCancel("timed out");
                     String out = "timed out after " + stepTicks() / 20 + " s";  // game fact: 20 game ticks per second
                     String reason = out + (st.why() == null ? "" : " (" + st.why() + ")");
+                    // job-planner-stick, review round 3: the step's own fact for this end, read before the cancel clears its
+                    // state (a caving: the same fact as its minutes end, keyed by what it mined); none: its source key below
+                    FactChange.Fact own = null;
+                    try {
+                        own = hands.timedOut(s, out);
+                    } catch (RuntimeException e) {
+                        reason = reason + " (the step's own fact could not be read: " + e + ")";
+                    }
+                    safeCancel("timed out");
                     // 0.39.z42 (run C 20:38:58): a source step that timed out is the z33 source fact: the order re-plans
                     // without that source; any other step's timeout ends the run as before
                     String src = io.github.mojolowjo.entropybot.aa.NeedChain.sourceKey(s);
-                    if (src != null) failOrReplan(reason, new FactChange.Fact("source " + src, out));
+                    if (own != null) failOrReplan(reason, own);
+                    else if (src != null) failOrReplan(reason, new FactChange.Fact("source " + src, out));
                     else fail(reason);
                 } else if (!carIdleEnds(s)) {            // 0.39.z76 J3-mod item 0: the car with no goal ends the step at once
                     if (st.why() != null) why = stage() + ": " + st.why();

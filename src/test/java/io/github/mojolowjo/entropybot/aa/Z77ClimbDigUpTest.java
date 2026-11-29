@@ -54,6 +54,7 @@ class Z77ClimbDigUpTest {
     static final ReflexGoals.SkyCells ROCK_TO_49 = new ReflexGoals.SkyCells() {
         @Override public boolean open(int x, int y, int z) { return y >= 50 || y == -9 || y == -8; }
         @Override public boolean sky(int x, int y, int z) { return y >= 50; }
+        @Override public boolean hole(int x, int y, int z) { return false; }      // flat ground: no shaft
     };
 
     static double deepslateCell() {
@@ -117,7 +118,7 @@ class Z77ClimbDigUpTest {
         assertTrue(c.ok() && c.explore(), c.why());
         assertEquals(List.of(new Step.Climb(), new Step.Explore(NeedChain.exploreMinutes(), "raw_iron")), c.steps());
         assertEquals((59 * 3 + 10) / Unit.WALK_BPS + NeedChain.exploreS(), c.seconds(), 0.1, c.why());
-        assertTrue(c.why().contains("climb up 59 with 0 blocks from the bag and the stone_pickaxe"), c.why());
+        assertTrue(c.why().contains("climb up 59 with 0 spare blocks of 0 in the bag and the stone_pickaxe"), c.why());
     }
 
     static Goals.Goal order(Blackboard bb, String key) {
@@ -179,7 +180,7 @@ class Z77ClimbDigUpTest {
         Goals.park(bb, furnace, "again");
         List<String> again = Goals.parkedTick(bb, true);
         assertEquals(1, again.size(), again.toString());
-        assertTrue(again.get(0).contains("iron_helmet: again - no wake by itself (aa want iron_helmet again)"), again.get(0));
+        assertTrue(again.get(0).contains("iron_helmet: again - priced again by itself when I am 24 blocks from"), again.get(0));   // stop-wake: the place park's own wake, no second climb try
         assertNotNull(helmet.parked);
     }
 }

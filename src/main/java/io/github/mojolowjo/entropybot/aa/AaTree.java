@@ -2,7 +2,6 @@ package io.github.mojolowjo.entropybot.aa;
 
 import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 
-import io.github.mojolowjo.entropybot.aa.core.Band;
 import io.github.mojolowjo.entropybot.aa.core.Blackboard;
 import io.github.mojolowjo.entropybot.aa.core.Condition;
 import io.github.mojolowjo.entropybot.aa.core.Cooldown;
@@ -22,110 +21,32 @@ import io.github.mojolowjo.entropybot.aa.core.UtilitySelector;
 import java.util.List;
 
 /**
- * AA v0 (AA_PLAN 1): the tree, built in Java (no tree file). ROOT = GuardSelector: [1] DANGER (pauses the slot) over
- * [2] the TASK SLOT (MemoryFallback): [2a] the owner's order (adopted: a job the owner started runs in the slot until
+ * AA v0 (AA_PLAN 1): the tree, built in Java (no tree file). ROOT = GuardSelector over the TASK SLOT (MemoryFallback;
+ * the danger guard that paused it for the air, lava and creeper reflexes went with them, m0j 2026-11-28): [2a] the owner's order (adopted: a job the owner started runs in the slot until
  * it ends), [2b] an AI request from the board, [2c] the basic-needs ladder, [2d] idle (UtilitySelector with inertia).
  * {@link #mermaid()} exports the static tree for the docs; node ids are stable for the snapshot.
  */
 public final class AaTree {
-    public static long calmMs() { return Tuning.l("aaTree.calmMs"); }
-    public static long airHoldMs() { return Tuning.l("aaTree.airHoldMs"); }
     /** S1: the spot was lit this night. */
     public static final String LIT_FACT = "litTonight";
-    private long airSince = -1;
-    /** AA_STEP3 A5: the paused time per guard tick over the last minute ({at, ms}), its sum, and the yield after a "paused too long". */
-    private final java.util.ArrayDeque<long[]> pauseLog = new java.util.ArrayDeque<>();
-    private long pausedSum, lastGuardAt = -1;
-    private boolean airYield;
-
-    private void pausedMs(long now, boolean paused) {
-        long dt = lastGuardAt < 0 ? 0 : Math.max(0, Math.min(5_000, now - lastGuardAt));
-        lastGuardAt = now;
-        if (paused && dt > 0) {
-            pauseLog.addLast(new long[]{now, dt});
-            pausedSum += dt;
-        }
-        while (!pauseLog.isEmpty() && now - pauseLog.peekFirst()[0] > Tuning.i("aaTree.pauseWindowMs")) pausedSum -= pauseLog.pollFirst()[1];
-    }
-
     public final GuardSelector root;
     public final MemoryFallback slot;
-    public final Node danger;
     /** BRAIN_PLAN B1: the scored desire list (the ladder's rungs and the idle options); {@code ladder} is the same node. */
     public final io.github.mojolowjo.entropybot.aa.brain.Brain brain, ladder;
-    public final Band.CalmLatch dangerLatch = new Band.CalmLatch(calmMs());
-    private String dangerWhy = "";
 
-    private AaTree(GuardSelector root, MemoryFallback slot, Node danger, io.github.mojolowjo.entropybot.aa.brain.Brain brain) {
+    private AaTree(GuardSelector root, MemoryFallback slot, io.github.mojolowjo.entropybot.aa.brain.Brain brain) {
         this.root = root;
         this.slot = slot;
-        this.danger = danger;
         this.brain = brain;
         brain.optionOf = d -> d.node instanceof io.github.mojolowjo.entropybot.aa.brain.Brain in ? (in.runningDesire() == null ? null : in.runningDesire().id)
                 : d.node instanceof Need n && n.picker() != null ? n.picker().chosenId() : null;
         this.ladder = brain;
     }
 
-    /** A leaf that only observes: RUNNING while its condition holds (the reflexes do the moving). */
-    static Node observe(String id, String label) {
-        return new Node(id, label) {
-            @Override protected Status run(Blackboard bb) { return Status.RUNNING; }
-        };
-    }
-
     public static AaTree build(Scorer scorer) {
         AaTree[] self = new AaTree[1];
-        // [1] DANGER: the guard with the band (enter at once, leave after 3 s calm). Round 4 (owner 2026-10-20: "AA should
-        // be making all decisions so remove the danger guard"): hostiles never pause the slot any more - the danger desire
-        // prices fight/flee/cover/home/dig-in/pillar against staying (DangerOptions) and competes by score; the hit
-        // response runs under the slot as a reflex. Only the true reflexes that move the bot regardless still pause it:
-        // drowning (air), lava or fire, and the creeper sprint.
-        Condition dangerGuard = new Condition("danger", "danger", bb -> {
-            AaTree t = self[0];
-            // 0.36.4 (aa40d/e: under a water ceiling the air stayed short and AA's job sat paused 10+ min, nothing moving
-            // the bot): air alone holds the guard at most AIR_HOLD_MS; then the job resumes (its walk gets the bot out),
-            // and real drowning still comes back through health <= 8
-            long now0 = bb.clock.now();
-            boolean airShort = bb.in.air < Tuning.i("aaTree.airShort");
-            if (!airShort) {
-                t.airSince = -1;
-                t.airYield = false;
-            } else if (t.airSince < 0) t.airSince = now0;
-            // AA_STEP3 A5 (step2-watch: "danger.job(wait 60) PAUSED 1656s by danger | danger: drowning, health 4", the air
-            // reflex every 8 s, AA never re-priced): a job paused by a reflex more than Tuning pausedRepriceS within a
-            // minute ends ("paused too long: <reflex>"); the air guard then yields to the brain until the air is full, so
-            // it picks again with the fresh facts, and the spot is a fact (WATER_HERE_FACT: a wait here sinks)
-            // review 0.39.a4 6: only the air reflex's pause counts (lava, fire and the creeper sprint are short and real)
-            t.pausedMs(now0, t.root != null && t.root.hasPaused() && airShort && !bb.in.inLavaOrFire && !bb.in.creeperClose);
-            double limitMs = io.github.mojolowjo.entropybot.aa.brain.Tuning.get("pausedRepriceS") * 1000;
-            if (airShort && !t.airYield && t.root != null && t.root.hasPaused() && t.pausedSum > limitMs) {
-                String why = "paused too long: " + t.dangerWhy + " (" + t.pausedSum / 1000 + " s paused in the last 60 s, over pausedRepriceS "  // structural: milliseconds per second
-                        + Math.round(limitMs / 1000) + "): the job ends, the brain picks again";  // structural: milliseconds per second
-                bb.port.log(why);
-                bb.tracer.event(why);
-                t.root.endPaused(why);
-                if (bb.in.pos != null) bb.fact(AaDesires.WATER_HERE_FACT, new long[]{bb.in.pos[0], bb.in.pos[1], bb.in.pos[2], now0});
-                t.airYield = true;
-                t.pauseLog.clear();
-                t.pausedSum = 0;
-            }
-            if (t.airYield) airShort = false;      // the air reflex still moves the bot; AA's slot is no longer held for it
-            boolean airCounts = airShort && now0 - t.airSince < airHoldMs();
-            // AA_CLEANUP 4: low health alone is no reflex any more (no retreat rule): the danger desire and the hide price it;
-            // drowning at low health still is (air short and health <= 8)
-            boolean drown = airShort && bb.in.health <= Tuning.i("aaTree.drownHealth");
-            boolean urgent = drown || (airCounts && bb.in.air < Tuning.i("aaTree.airUrgent")) || bb.in.inLavaOrFire || bb.in.creeperClose;
-            boolean notCalm = t.dangerLatch.active() && (airCounts || drown || bb.in.creeperClose);
-            boolean on = t.dangerLatch.update(urgent || notCalm, bb.clock.now());
-            if (on) t.dangerWhy = bb.in.air < Tuning.i("aaTree.airUrgent") ? "drowning" : bb.in.inLavaOrFire ? "lava or fire" : drown ? "drowning, health " + Math.round(bb.in.health)
-                    : bb.in.creeperClose ? "creeper close" : "calming down";
-            return on;
-        });
-        Node dangerBranch = new Fallback("danger.reflex", "the reflex that moves",
-                new Seq("danger.air", "drowning", new Condition("danger.air?", "air < 100", bb -> bb.in.air < Tuning.i("aaTree.airUrgent")), observe("danger.air.reflex", "air reflex")),
-                new Seq("danger.lava", "lava or fire", new Condition("danger.lava?", "in lava or fire", bb -> bb.in.inLavaOrFire), observe("danger.lava.reflex", "escape reflex")),
-                new Seq("danger.creeper", "creeper", new Condition("danger.creeper?", "creeper close", bb -> bb.in.creeperClose), observe("danger.creeper.reflex", "creeper sprint")),
-                observe("danger.calm", "calming down"));
+        // m0j 2026-11-28 (to-do/no-reflexes.md): no danger guard. It paused the slot while the air, lava and creeper
+        // reflexes moved the bot; they are gone, so nothing would move it. The danger desire competes by score instead.
         // [2a] the owner's order: adopted while a job that is not AA's runs
         Node owner = new Node("owner", "the owner's order (a job of the owner's runs)") {
             private String seen;
@@ -176,9 +97,8 @@ public final class AaTree {
         io.github.mojolowjo.entropybot.aa.brain.Brain brain = AaDesires.build(AaDesires.needs(), idle, scorer);
         MemoryFallback slot = new MemoryFallback("slot", "the task slot", owner, brain);
         GuardSelector root = new GuardSelector("root", "AA",
-                new GuardSelector.Branch(dangerGuard, dangerBranch),
                 new GuardSelector.Branch(new Condition("slot?", "always", bb -> true), slot));
-        self[0] = new AaTree(root, slot, dangerBranch, brain);
+        self[0] = new AaTree(root, slot, brain);
         return self[0];
     }
 
@@ -259,9 +179,8 @@ public final class AaTree {
         return s;
     }
 
-    /** Who drives: "danger", "owner", "needs", "idle" or "none". */
+    /** Who drives: "owner", "needs", "idle" or "none". */
     public String driver() {
-        if (root.active() == 0) return "danger";
         Node r = slot.runningChild();
         if (r == null) return "none";
         // BRAIN_PLAN B1: the brain drives as "needs" (a rung) or "idle" (an idle option), as the ladder and idle did
@@ -272,7 +191,8 @@ public final class AaTree {
         return r.id;
     }
 
-    public String dangerWhy() { return dangerLatch.active() ? dangerWhy : "calm"; }
+    /** Status: there is no danger guard any more (the danger desire is one of the scored desires). */
+    public String dangerWhy() { return "no guard (the danger desire decides)"; }
 
     /** The owner's order may preempt a needs or idle task (AA_PLAN 14 Q1 yes). */
     public boolean preemptForOwner(Blackboard bb, String verb) {

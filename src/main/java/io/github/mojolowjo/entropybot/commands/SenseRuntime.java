@@ -43,7 +43,7 @@ public final class SenseRuntime {
     private long storageSeq, bedAt = -60_001, ownerOffAt = -1;
     private boolean bedNearDay;
     private long nearAt = -60_001, feasErrAt = -60_001;
-    private boolean nearTrees;
+    private boolean nearTrees, nearTreesNotKnown;
     private Map<String, Integer> lastTotals;
 
     SenseRuntime(Commands c) { this.c = c; }
@@ -55,7 +55,7 @@ public final class SenseRuntime {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
         BrainState s = new BrainState();
-        s.now = System.currentTimeMillis();
+        s.now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         if (p == null || mc.level == null || p.isDeadOrDying()) {
             s.inWorld = false;
             return s;
@@ -82,8 +82,9 @@ public final class SenseRuntime {
             if (st.is(net.minecraft.tags.ItemTags.COALS)) coal += st.getCount();      // 0.26.1 R2
             if (st.is(net.minecraft.tags.ItemTags.LOGS)) logs += st.getCount();
             if (st.is(net.minecraft.tags.ItemTags.BEDS)) bedBag = true;
-            bag.merge(id.substring(id.indexOf(':') + 1), st.getCount(), Integer::sum);
-            if (id.endsWith("_pickaxe")) {
+            // merge review 13 (rule 4): the bag's one key (Thing.path: a modded item keeps its namespace, so its tier and uses are read)
+            bag.merge(io.github.mojolowjo.entropybot.aa.brain.Thing.path(id), st.getCount(), Integer::sum);
+            if (st.is(net.minecraft.tags.ItemTags.PICKAXES)) {          // the game's pickaxes tag, never the name
                 picks++;
                 int left = st.isDamageableItem() ? st.getMaxDamage() - st.getDamageValue() : 1000;
                 dur += left;
@@ -204,7 +205,7 @@ public final class SenseRuntime {
             io.github.mojolowjo.entropybot.sense.Feasibility.Facts f = s.feas;
             f.bag.putAll(bag);
             if (lastTotals != null) for (Map.Entry<String, Integer> e : lastTotals.entrySet()) {
-                String k = e.getKey().substring(e.getKey().indexOf(':') + 1);
+                String k = io.github.mojolowjo.entropybot.aa.brain.Thing.path(e.getKey());       // the bag's one key
                 int n = e.getValue() - bag.getOrDefault(k, 0);
                 if (n > 0) f.stock.merge(k, n, Integer::sum);
             }
@@ -227,18 +228,23 @@ public final class SenseRuntime {
                 return r == null || !r.startsWith("would refuse");
             };
             if (s.now - nearAt > 60_000) {
-                nearAt = s.now;
-                nearTrees = c.planning.treeSeen();
+                // review of the village logs build (rule 15): not known is never kept for the minute - asked again on the next loop
+                Boolean trees = c.planning.treeKnown();
+                nearTrees = Boolean.TRUE.equals(trees);
+                nearTreesNotKnown = trees == null;
+                if (trees != null) nearAt = s.now;
             }
             f.trees = nearTrees;
+            f.treesNotKnown = nearTreesNotKnown;
             // 0.39.z78 J5 slice 1 (rule 23; audit D6, B3): a table / furnace near is the one station fact - the station lookup
             // less the held ones (Crafting.knownStation, StationHolds) - never the by-name sight once a minute that was here
             f.table = c.crafting.knownStation(io.github.mojolowjo.entropybot.aa.brain.ItemWorth.CRAFT) instanceof io.github.mojolowjo.entropybot.aa.StationFact.Known;
             f.furnace = c.crafting.knownStation(io.github.mojolowjo.entropybot.aa.brain.ItemWorth.SMELT) instanceof io.github.mojolowjo.entropybot.aa.StationFact.Known;
             f.known = true;
         } catch (RuntimeException e) {
-            if (s.now - feasErrAt > 60_000) {
-                feasErrAt = s.now;
+            long wall = System.currentTimeMillis();        // a log limit: the wall clock
+            if (wall - feasErrAt > 60_000) {
+                feasErrAt = wall;
                 LOG.warn("[entropybot] sense feasibility facts: {}", e.toString());
             }
         }
@@ -270,10 +276,10 @@ public final class SenseRuntime {
     /** The hash of what storage holds (the stock totals less the bag), so a change counts on a scan or deposit, never on the bag alone. */
     static int storageHash(java.util.Map<String, Integer> totals, java.util.Map<String, Integer> bag) {
         java.util.Map<String, Integer> b = new java.util.HashMap<>();
-        if (bag != null) bag.forEach((k, v) -> b.merge(k.substring(k.indexOf(':') + 1), v == null ? 0 : v, Integer::sum));
+        if (bag != null) bag.forEach((k, v) -> b.merge(io.github.mojolowjo.entropybot.aa.brain.Thing.path(k), v == null ? 0 : v, Integer::sum));
         java.util.TreeMap<String, Integer> out = new java.util.TreeMap<>();
         if (totals != null) totals.forEach((k, v) -> {
-            String s = k.substring(k.indexOf(':') + 1);
+            String s = io.github.mojolowjo.entropybot.aa.brain.Thing.path(k);
             int n = (v == null ? 0 : v) - b.getOrDefault(s, 0);
             if (n > 0) out.merge(s, n, Integer::sum);
         });

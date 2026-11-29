@@ -26,7 +26,7 @@ public record StepId(String kind, String target) {
             case Step.Mine m -> new StepId("mine", m.family() + " " + m.n() + " " + m.how() + " " + m.minutes() + "m");
             case Step.Cave k -> new StepId("cave", k.family() + " " + k.n() + " " + k.x() + " " + k.y() + " " + k.z() + " " + k.minutes() + "m");
             case Step.Tunnel t -> new StepId("tunnel", t.heading() + " " + t.length() + " " + cell(t.x(), t.y(), t.z()) + " " + t.item() + " " + t.n());
-            case Step.ChopTree t -> new StepId("chopTree", t.logs() + " " + t.log() + " at " + arr(t.at()));
+            case Step.ChopTree t -> new StepId("chopTree", t.logs() + " " + t.item() + " at " + arr(t.at()));
             case Step.Strip st -> new StepId("strip", strip(st));
             case Step.HuntAt h -> new StepId("huntAt", h.type() + " " + h.n() + " at " + arr(h.at()) + " for " + h.forItem() + " " + h.forCount());
             case Step.Build b -> {
@@ -48,8 +48,10 @@ public record StepId(String kind, String target) {
             case Step.Scan k -> new StepId("scan", k.base() ? "base" : "");
             case Step.FindCave f -> new StepId("findCave", String.valueOf(f.minutes()));
             case Step.Explore e -> new StepId("explore", e.minutes() + " until " + e.until());
+            case Step.MoveAway m -> new StepId("moveAway", cell(m.x(), m.y(), m.z()) + " " + m.dist());   // job-deposit-park-wake review 1
             case Step.AwaitPaths a -> new StepId("stand", "paths " + a.waitS());   // 0.39.z76 send-back 3 (rule 22)
-            case Step.Deposit d -> new StepId("deposit", d.order() == null ? "" : strip(d.order()));
+            case Step.Deposit d -> new StepId("deposit", (d.order() != null ? strip(d.order()) : d.only() == null ? "" : Step.Deposit.onlyText(d.only()))
+                    + (d.chest() == null ? "" : " at " + d.chestText()));
             case Step.StripBack b -> new StepId("stripBack", b.order() == null ? "" : strip(b.order()));
             case Step.DropJunk d -> new StepId("dropJunk", d.item() + " " + d.n());
             case Step.PlaceNear p -> new StepId("placeNear", p.item());

@@ -46,7 +46,7 @@ final class NearbyLive {
 
     /** The nearest tree log, Baritone first, else {@code fallback}. */
     Spot log(Supplier<Spot> fallback) {
-        long now = System.currentTimeMillis();
+        long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         int[] me = here();
         if (me == null) return fallback == null ? null : fallback.get();
         if (logAt >= 0 && now - logAt < Tuning.l("nearby.cacheMs") && close(me, logMe)) return logSpot;
@@ -57,7 +57,7 @@ final class NearbyLive {
         long t0 = LAPS.now();
         logSpot = Nearby.log(scan(), me, () -> { fell[0] = true; return fallback == null ? null : fallback.get(); });
         if (t0 != 0) LAPS.nearby("log", LAPS.now() - t0);         // job-tick: the tree log lookup
-        lastFrom = logSpot == null ? "none" : fell[0] ? "sightings" : "baritone";
+        lastFrom = logSpot == null ? "none" : fell[0] ? "sightings" : logSpot.unloaded() ? "baritone (its structure fact not loaded yet)" : "baritone";
         return logSpot;
     }
 
@@ -102,7 +102,7 @@ final class NearbyLive {
      * the probe counts it "deferred". A set with no answer yet is always scanned (rule 15: never "none" for lack of time).
      */
     Spot nearest(java.util.Set<String> blocks, Supplier<Spot> fallback) {
-        long now = System.currentTimeMillis();
+        long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         int[] me = here();
         if (me == null) return fallback == null ? null : fallback.get();
         Cached k = sets.get(blocks);
@@ -127,6 +127,19 @@ final class NearbyLive {
         // D10 (review 1, rule 15): a kept answer is said as kept, never as current
         if (notes != null) notes.put(java.util.Set.copyOf(blocks), k.source().line() + (kept ? " (kept, renewing: " + Math.round(dist(me, k.me())) + " m since)" : ""));
         return k.source().spot();
+    }
+
+    /**
+     * job-hold-sight (worlds run 4 w044 07:41:09.917-07:41:12.953: a parked order woke on a source this renewal found 3 s
+     * after the line's deposit had gone, the bot standing): the moment as of which the source answers in use were read -
+     * the oldest answer among the block sets asked within nearby.cacheMs (a set nobody asks any more is no answer in use);
+     * {@code now}: none in use. Each set in use is read again once its answer is nearby.cacheMs old, so this moment follows
+     * the clock while the bot stands (Inputs.sightAtMs).
+     */
+    long readSince(long now) {
+        java.util.List<long[]> answers = new java.util.ArrayList<>(sets.size());
+        for (Cached k : sets.values()) answers.add(new long[]{k.at(), k.askedAt});
+        return io.github.mojolowjo.entropybot.aa.core.Inputs.oldestInUse(now, Tuning.l("nearby.cacheMs"), answers);   // send-back item 4: the pure rule, tested
     }
 
     private static double dist(int[] a, int[] b) {
@@ -186,7 +199,7 @@ final class NearbyLive {
      * dropped at once by {@link #forget} or a new item data); not loaded and none are asked again every time.
      */
     StationFact stations(String kind) {
-        long now = System.currentTimeMillis();
+        long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         StationBlocks.Answer blocks = stationBlocks(kind);
         if (blocks instanceof StationBlocks.Answer.NotLoaded n) {
             notLoadedNote(kind, n.why());
@@ -238,8 +251,8 @@ final class NearbyLive {
         java.util.Set<String> ids = containerIds();
         StationBlocks.Answer blocks = ids.isEmpty() ? new StationBlocks.Answer.None("the game tags no chest or barrel the item data calls a container")
                 : new StationBlocks.Answer.Of(ids);
-        long now = System.currentTimeMillis();
-        long data = io.github.mojolowjo.entropybot.aa.brain.ItemWorth.version();
+        long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
+        long data =io.github.mojolowjo.entropybot.aa.brain.ItemWorth.version();
         Box k = containerBox;
         // job-tick2: cached like the stations (time, move, item data; dropped by forget)
         if (k != null && k.data() == data && now - k.at() < Tuning.l("nearby.cacheMs") && close(me, k.me())) return k.fact();
@@ -403,9 +416,10 @@ final class NearbyLive {
         return new Nearby.Scan() {
             @Override public List<int[]> logs(int radius) { return scanFor(logBlocks(), radius); }
             @Override public List<int[]> find(java.util.Set<String> blocks, int radius) { return scanFor(blocksOf(blocks), radius); }
-            @Override public boolean isLog(String block) {
-                return BuiltInRegistries.BLOCK.getOptional(net.minecraft.resources.ResourceLocation.tryParse(block)).map(b -> b.defaultBlockState().is(BlockTags.LOGS)).orElse(false);
-            }
+            @Override public boolean isLog(String block) { return CutFacts.isLog(block); }
+            // review of w058-2 (rule 23 (2)): the hand's own kind test (ChopSet.leftOut over the owner's logs kind), so a tree
+            // the cut would refuse is never the lookup's answer and never counted into a tree's size
+            @Override public String cutLeftOut(String block) { return c.cutFacts.leftOut(block); }
             @Override public boolean fairOk(int x, int y, int z) {
                 BlockPos q = new BlockPos(x, y, z);
                 if (!mc.level.isLoaded(q)) return false;
@@ -429,9 +443,17 @@ final class NearbyLive {
             @Override public io.github.mojolowjo.entropybot.guard.BreakPolicy.Verdict sourceBreak(int x, int y, int z) {
                 if (mc.level == null) return null;
                 String gdim = io.github.mojolowjo.entropybot.guard.Guard.dimOf(mc.level);
-                var f = io.github.mojolowjo.entropybot.guard.PolicyRuntime.structureFacts(mc.level, gdim, new BlockPos(x, y, z));
-                return io.github.mojolowjo.entropybot.guard.BreakPolicy.structure(io.github.mojolowjo.entropybot.guard.Guard.INSTANCE.core.policy(),
+                BlockPos q = new BlockPos(x, y, z);
+                var f = io.github.mojolowjo.entropybot.guard.PolicyRuntime.structureFacts(mc.level, gdim, q);
+                var v = io.github.mojolowjo.entropybot.guard.BreakPolicy.structure(io.github.mojolowjo.entropybot.guard.Guard.INSTANCE.core.policy(),
                         gdim, x, y, z, f.structure(), f.placedByMe());
+                // owner's ruling 2026-11-23 (village logs are protected): a log the structure rule refuses is no tree for the
+                // lookups; said once per log kind and reason (CutFacts, rule 7)
+                if (io.github.mojolowjo.entropybot.guard.BreakPolicy.structureRefusal(v) && mc.level.isLoaded(q)) {
+                    var st = mc.level.getBlockState(q);
+                    if (st.is(BlockTags.LOGS)) c.cutFacts.structureRefused(BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString(), x, y, z, v.reason());
+                }
+                return v;
             }
             // STRUCTURE_BLOCKS: the owner's areas decide which stations are options (Scan.stationUse asks BreakPolicy.stationUse)
             @Override public io.github.mojolowjo.entropybot.guard.Policy stationPolicy() { return io.github.mojolowjo.entropybot.guard.Guard.INSTANCE.core.policy(); }
@@ -455,6 +477,12 @@ final class NearbyLive {
                 if (!mc.level.isLoaded(q)) return null;
                 var st = mc.level.getBlockState(q);
                 return st.getFluidState().isEmpty() && st.getCollisionShape(mc.level, q).isEmpty();
+            }
+            // jbf-1: a fluid in the cover column (the block state's fluid: water, lava, a waterlogged block)
+            @Override public Boolean fluidAt(int x, int y, int z) {
+                BlockPos q = new BlockPos(x, y, z);
+                if (!mc.level.isLoaded(q)) return null;
+                return !mc.level.getBlockState(q).getFluidState().isEmpty();
             }
             // job-sight: the one sightings store's covered mark (Baritone's mine saw none at a spot called exposed)
             @Override public String coveredMark(int x, int y, int z) {

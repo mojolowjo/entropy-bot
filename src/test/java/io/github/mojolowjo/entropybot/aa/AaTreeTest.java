@@ -182,30 +182,6 @@ class AaTreeTest {
     }
 
     @Test
-    void dangerPausesTheTaskAndResumesItAfterThreeSecondsCalm() {
-        freshStart();
-        tree.tick(bb);
-        assertTrue(bb.task() != null && !bb.task().paused());
-        bb.in.air = 50;
-        tree.tick(bb);
-        assertEquals("danger", tree.driver());
-        assertEquals("drowning", tree.dangerWhy());
-        assertTrue(bb.task().paused());
-        assertEquals(1, port.paused);
-        bb.in.air = 300;
-        clock.advance(1000);
-        tree.tick(bb);
-        assertEquals("danger", tree.driver(), "calm for 1 s only");
-        clock.advance(2100);
-        tree.tick(bb);
-        assertEquals("needs", tree.driver());
-        assertFalse(bb.task().paused());
-        assertEquals(1, port.resumed);
-        assertEquals(0, tracer.counts.switches);
-        assertEquals(lastChain(), bb.task().spec().chain(), "the same task goes on");
-    }
-
-    @Test
     void theOwnersOrderPreemptsNeedsAndIsAdopted() {
         freshStart();
         tree.tick(bb);
@@ -245,44 +221,25 @@ class AaTreeTest {
         assertEquals("obtain 64 #minecraft:stone_tool_materials", lastChain());
     }
 
-    /** 0.36.4 (aa40d): short air alone holds the danger guard at most 30 s; then the task runs again. */
-    /** Round 4 (owner): a fight or flee reflex is no pause any more; the danger desire prices it, the slot runs on. */
+    /** m0j 2026-11-28: the reflexes and the danger guard are gone: drowning, lava, a creeper or a fight never pause the slot. */
     @Test
-    void hostilesNeverPauseTheSlotOnlyTheTrueReflexesDo() {
+    void nothingPausesTheSlotAnyMore() {
         freshStart();
         tree.tick(bb);
+        assertTrue(bb.task() != null && !bb.task().paused());
+        bb.in.air = 50;
+        bb.in.health = 4;
+        bb.in.inLavaOrFire = true;
         bb.in.danger = 2;
         bb.in.dangerWhy = "fighting";
-        tree.tick(bb);
-        assertEquals("needs", tree.driver(), "a hit response runs under the slot");
-        assertFalse(bb.task().paused());
-        assertEquals("calm", tree.dangerWhy());
-        bb.in.danger = 0;
-        bb.in.creeperClose = true;
-        tree.tick(bb);
-        assertEquals("danger", tree.driver(), "the creeper sprint still pauses");
-        assertEquals("creeper close", tree.dangerWhy());
-        bb.in.creeperClose = false;
-        clock.advance(3100);
-        tree.tick(bb);
-        assertEquals("needs", tree.driver());
-    }
-
-    @Test
-    void shortAirAloneDoesNotHoldTheTaskForever() {
-        freshStart();
-        bb.in.health = 20;
-        bb.in.air = 300;
-        tree.tick(bb);
-        assertEquals("needs", tree.driver());
-        bb.in.air = 50;
-        tree.tick(bb);
-        assertEquals("danger", tree.driver());
-        for (int i = 0; i < 40; i++) {
+        for (int i = 0; i < 5; i++) {
             clock.advance(1000);
             tree.tick(bb);
+            assertEquals("needs", tree.driver(), "no guard drives");
+            assertFalse(bb.task() != null && bb.task().paused(), "the slot is never paused");
         }
-        assertEquals("needs", tree.driver(), "the job resumes after 30 s + the calm time");
+        assertEquals(0, port.paused);
+        assertEquals("no guard (the danger desire decides)", tree.dangerWhy());
     }
 
     /** 0.36.3 (aa40b): in the quarry hole with no table, the ladder climbs first; at the surface it plans the table. */
@@ -358,7 +315,7 @@ class AaTreeTest {
         tree.tick(bb);
         String s = tracer.snapshot(clock.now(), true, tree.driver(), bb.taskJson(clock.now()), bb.in);
         assertTrue(s.contains("{\"id\":\"root\",\"s\":\"RUNNING\"}"), s);
-        assertTrue(s.contains("{\"id\":\"danger\",\"s\":\"FAILURE\"}"), s);
+        assertFalse(s.contains("{\"id\":\"danger\","), "no danger guard (m0j 2026-11-28): " + s);
         assertTrue(s.contains("{\"id\":\"needs.tableFurnace\",\"s\":\"RUNNING\"}"), s);
     }
 }

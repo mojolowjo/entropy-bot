@@ -92,6 +92,35 @@ public record StepNeeds(String toolKind, int minTier, Map<String, Integer> consu
         default Map<String, Integer> items() { return null; }
     }
 
+    /**
+     * deposit-kept, steps: {@code bag} with {@code kept} (item -> n held for other orders' deposits, by id or by path)
+     * taken off its counts, never under 0; the tools as they are. Nothing kept or no bag: {@code bag} itself.
+     */
+    public static Bag less(Bag bag, Map<String, Integer> kept) {
+        if (bag == null || kept == null || kept.isEmpty()) return bag;
+        return new Bag() {
+            private int off(String id) {
+                Integer k = kept.get(id);
+                if (k == null && id != null && id.indexOf(':') >= 0) k = kept.get(id.substring(id.indexOf(':') + 1));
+                return k == null ? 0 : Math.max(0, k);
+            }
+            @Override public int bestTier(String kind) { return bag.bestTier(kind); }
+            @Override public String bestTool(String kind) { return bag.bestTool(kind); }
+            @Override public int usesLeft(String id) { return bag.usesLeft(id); }
+            @Override public int count(String id) { return Math.max(0, bag.count(id) - off(id)); }
+            @Override public Map<String, Integer> items() {
+                Map<String, Integer> all = bag.items();
+                if (all == null) return null;
+                Map<String, Integer> out = new LinkedHashMap<>();
+                for (var e : all.entrySet()) {
+                    int n = e.getValue() - off(e.getKey());
+                    if (n > 0) out.put(e.getKey(), n);
+                }
+                return out;
+            }
+        };
+    }
+
     public boolean hasTool() { return toolKind != null && minTier >= 1; }
 
     public boolean none() { return !hasTool() && consumes.isEmpty() && tagUses.isEmpty() && unknown == null && fuelTicks <= 0; }
@@ -163,7 +192,10 @@ public record StepNeeds(String toolKind, int minTier, Map<String, Integer> consu
             case Step.Mine m -> m.how() == Step.Mine.How.STRIP ? NONE : forFamily(m.family());
             case Step.Cave k -> forFamily(k.family());      // 0.39.z78 J6b: the caving step mines the family's ore
             case Step.Strip st -> forBlocks(st.ores());
-            case Step.ChopTree t -> t.log() == null ? NONE : forBlocks(List.of(t.log()));
+            // review of w058-2: a cut needs no tool by this declaration, whatever its word (as before the cut carried one:
+            // the old block field was never set). The word is an ITEM or tag word, not a block id, so it is not asked of the
+            // mining-tier data here; the planner's own tier test of the tree's block stands (NeedChain's source way)
+            case Step.ChopTree t -> NONE;
             case Step.TakeStation t -> forBlocks(List.of(full(t.item())));     // 0.39.z48: the station block's own tier
             case Step.TakeNear t -> forBlocks(List.of(full(t.item())));        // owner 2026-10-29: the carried table, the same
             case Step.Craft k -> recipeInputs(k.item(), k.n(), ItemWorth.CRAFT, bag);

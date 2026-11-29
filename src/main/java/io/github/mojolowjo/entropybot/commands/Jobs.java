@@ -67,6 +67,11 @@ public final class Jobs {
          * the typed end the step hands read for the walk's fact (StepHands.walkStatus), never the end line's words.
          */
         int[] shortEnd;
+        /** Front door F3: this walk is driven by our nav (DriveLive's trip), not Baritone; near: within this many blocks (0 = the cell). */
+        boolean ours;
+        int near;
+        /** F3 review 5: the number of our nav's trip this walk started (DriveLive.tripNo). */
+        long tripNo = -1;
         // B7b part 2: a job made of steps, the goal object of its walk (unsticking plans it again), and whether the
         // open menu is closed when it ends ("always", or "fail" = unless it ended ok)
         Seq seq;
@@ -190,6 +195,7 @@ public final class Jobs {
         j.seq = s;
         j.closeOnEnd = closeOnEnd;
         s.stepStart = core.tick();
+        endOurs(job, "replaced by a new job");
         job = j;
         return "started: " + s.label;
     }
@@ -250,6 +256,7 @@ public final class Jobs {
         }
         Minecraft mc = Minecraft.getInstance();
         io.github.mojolowjo.entropybot.aa.moves.JobHands.get().stop("the job ended");
+        endOurs(j, "the walk job ended: " + msg);         // front door F3: our nav's trip ends with its walk job
         VeinMine.cancelActive("the job ended");
         if (j.seq != null) { try { String m = Clearing.ended(j.seq, msg); if (m != null && !m.equals(msg)) { msg = m; j.status = m; } } catch (RuntimeException e) { LOG.warn("[entropybot] clear end hook: {}", e.toString()); } }           // B7d D1: a clear's leases end with the job, however it ends (a table left is named); never keeps the request open
         if (j.seq != null) {
@@ -261,6 +268,7 @@ public final class Jobs {
         }
         LOG.info("[entropybot] job finished: {}", msg);
         try { core.recorder.jobEnded(j.type, j.label, msg); } catch (RuntimeException e) { LOG.warn("[entropybot] recorder job end: {}", e.toString()); }
+        if (failed && commands.aaRuntime != null) ScenarioDump.onFail(commands.aaRuntime, j.type + ": " + msg);   // sim step 1 (debug.scenarioOnFail, off by default)
         if (j.req != null) commands.requests.done(j.req.id, msg, failed);
     }
 
@@ -332,6 +340,7 @@ public final class Jobs {
         j.status = label;
         j.restoreRun = run;
         j.restoreDone = true;
+        endOurs(job, "replaced by a new job");
         job = j;
         return "started: " + label;
     }
@@ -392,6 +401,11 @@ public final class Jobs {
      * first when that is near home and far off), or null; reflex: no fence check.
      */
     public String startTravel(String goal, String label, int[] dest, String destDim, boolean reflex) {
+        return startTravel(goal, label, dest, destDim, reflex, 0);
+    }
+
+    /** Front door F3: the same, ending within {@code near} blocks of the cell (a step's near walk; 0 = the cell). */
+    public String startTravel(String goal, String label, int[] dest, String destDim, boolean reflex, int near) {
         if (!door("travel " + label)) return io.github.mojolowjo.entropybot.aa.door.Door.refusal("travel " + label);
         IBaritone b = baritone();
         if (b == null) return "error: baritone not loaded";
@@ -414,16 +428,41 @@ public final class Jobs {
         j.goal = goal;
         j.dest = dest;
         j.reflex = reflex;
+        j.near = Math.max(0, near);
         if (dest != null && tpWorth(p, dest, destDim)) {
             // stand still for /home (in case the server has a warm-up), then walk the rest
             cancel(b);
             j.status = label + " (teleporting home first)";
             sendHome(p, j);
-            job = j;
+            endOurs(job, "replaced by a new job");
+        job = j;
             return "ok: " + j.status;
         }
+        endOurs(job, "replaced by a new job");
         job = j;
         launchTravel(p, j, b);
+        return "ok: " + label;
+    }
+
+    /**
+     * job-deposit-park-wake review 1 (Step.MoveAway): a travel job on Baritone's run-away goal - {@code dist} blocks across
+     * from {@code from}; Baritone picks the cell and the way (walk lease as any walk). It ends as a travel does (no path,
+     * Baritone idle); idle outside the goal is an end short, said (rule 7). Loader notes: Baritone API GoalRunAway (public).
+     */
+    public String startAway(String label, int[] from, int dist) {
+        if (!door("travel " + label)) return io.github.mojolowjo.entropybot.aa.door.Door.refusal("travel " + label);
+        IBaritone b = baritone();
+        if (b == null) return "error: baritone not loaded";
+        if (from == null || from.length < 3 || dist <= 0) return "error: " + label + ": no cell or distance to move away from";     // structural: x y z
+        Job j = new Job();
+        j.type = "travel";
+        j.startTick = core.tick();
+        j.label = label;
+        j.status = label;
+        endOurs(job, "replaced by a new job");
+        job = j;
+        walkGoal(b, j, new baritone.api.pathing.goals.GoalRunAway(dist, new BlockPos(from[0], from[1], from[2])));
+        watch(j);
         return "ok: " + label;
     }
 
@@ -436,8 +475,51 @@ public final class Jobs {
         int[] d = travelDest(j);
         boolean fixed = !j.reflex && d != null && j.goal != null && j.goal.startsWith("goto ");
         j.status = j.label;
+        // front door F3 (to-do/nav-front-door.md, m0j 2026-11-28): a walk to a fixed cell goes through our nav (walk only,
+        // no break or place); one log line says which car took it. Our refusal is a fallback to Baritone (nav.fallback),
+        // logged with our reason, or, fallback off, the trip's failure the next walk check ends the job on.
+        var nav = io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE;
+        if (fixed && Tuning.i("nav.front") != 0) {
+            cancel(b);                                                        // our nav does not start while Baritone drives
+            String no = nav.startTrip(d[0], d[1], d[2], j.near, j.label);
+            j.tripNo = nav.tripNo();
+            watch(j);                                                         // F3 review 1: travelStuck reads evSeq
+            if (no == null) {
+                j.ours = true;
+                nav.door.ours();
+                LOG.info("[entropybot] walk {}{}: our nav", j.goal, j.near > 0 ? " near " + j.near : "");
+                return;
+            }
+            var t = nav.trip();
+            String stage = t == null ? "error" : io.github.mojolowjo.entropybot.nav.drive.Trip.text(t.stage());
+            if (Tuning.i("nav.fallback") == 0) {
+                j.ours = true;                                                // the walk check ends the job on the failed trip
+                LOG.info("[entropybot] walk {}: our nav refused ({}: {}), no fallback (nav.fallback 0)", j.goal, stage, no);
+                return;
+            }
+            nav.door.fallback(stage);
+            LOG.info("[entropybot] walk {}: Baritone fallback (our nav: {}: {})", j.goal, stage, no);
+        } else {
+            nav.door.baritone();
+            LOG.info("[entropybot] walk {}: Baritone ({})", j.goal, !fixed ? (j.reflex ? "a reflex walk" : "not a fixed cell") : "nav.front 0");
+        }
+        baritoneTravel(p, j, b, d, fixed);
+    }
+
+    /** F3: stops the job's own trip on our nav (F3 review 5: only its own, by number) when the job ends or is replaced. */
+    static void endOurs(Job j, String why) {
+        if (j == null || !j.ours) return;
+        j.ours = false;
+        var nav = io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE;
+        var nt = nav.trip();
+        if (nav.tripNo() == j.tripNo && nt != null && nt.running()) nav.stopTrip(why);
+    }
+
+    /** The walk on Baritone: ONE goal (GoalNear for a near walk, GoalXZ first beyond walk.farXZ), or the command itself. */
+    private void baritoneTravel(LocalPlayer p, Job j, IBaritone b, int[] d, boolean fixed) {
         if (fixed) {
-            baritone.api.pathing.goals.Goal block = new baritone.api.pathing.goals.GoalBlock(d[0], d[1], d[2]);
+            baritone.api.pathing.goals.Goal block = j.near > 0 ? new baritone.api.pathing.goals.GoalNear(new BlockPos(d[0], d[1], d[2]), j.near)
+                    : new baritone.api.pathing.goals.GoalBlock(d[0], d[1], d[2]);
             int[] me = here(p);
             double across = Math.hypot(d[0] - me[0], d[2] - me[2]);
             if (across > io.github.mojolowjo.entropybot.aa.brain.Tuning.get("walk.farXZ")) {
@@ -446,6 +528,60 @@ public final class Jobs {
             } else walkGoal(b, j, block);
         } else b.getCommandManager().execute(j.goal);
         watch(j);
+    }
+
+    /**
+     * Front door F3: the walk check for a walk on our nav, once a second. Running: the travel job's own no-progress
+     * check (walk.stuckS) gives the trip up (a nav failure, logged). Arrived: the end spot decides as for Baritone (short
+     * of the cell is shortEnd, so AA re-plans unchanged). Failed: Baritone takes the walk from here (nav.fallback 1,
+     * logged with our reason), else the job fails with our reason. Stopped (the owner's aa nav stop, another trip): the
+     * walk ends failed, said.
+     */
+    private void oursStep(LocalPlayer p, Job j, IBaritone b) {
+        var nav = io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE;
+        if (nav.tripNo() != j.tripNo) {                   // F3 review 5: another trip (the owner's aa nav go) replaced ours
+            j.ours = false;
+            finish("error: " + j.label + ": our nav's trip was replaced by another (" + (nav.trip() == null ? "?" : nav.trip().name()) + ")");
+            return;
+        }
+        var t = nav.trip();
+        if (t != null && t.running()) {
+            if (!travelStuck(p, j)) return;
+            nav.giveUp("no progress for " + (long) Tuning.get("walk.stuckS") + " s (the travel job's walk.stuckS)");
+            t = nav.trip();
+        }
+        j.ours = false;
+        int[] me = here(p), d = travelDest(j);
+        if (t != null && t.state() == io.github.mojolowjo.entropybot.nav.drive.Trip.State.ARRIVED) {
+            if (j.near == 0 && d != null && !WalkEnd.arrived(me, d)) {
+                j.shortEnd = me.clone();
+                finish(WalkEnd.shortResult(me, d) + " (walk: our nav stopped short)");
+                return;
+            }
+            String v = goalVerdict(p, j);
+            finish(v != null ? v : "ok: arrived near " + fmt(me) + " (our nav)");
+            return;
+        }
+        String stage = t == null ? "error" : io.github.mojolowjo.entropybot.nav.drive.Trip.text(t.stage());
+        String why = t == null ? "no trip" : t.why();
+        // F3 review 4: the owner's aa nav stop ends the walk; any other stop (a let-go: a pause, Baritone took the keys) is
+        // handed to Baritone like a failure when nav.fallback is on
+        if (t != null && t.stage() == io.github.mojolowjo.entropybot.nav.drive.Trip.Stage.STOPPED && why != null && why.startsWith("aa nav stop")) {
+            finish("error: " + j.label + ": our nav was stopped (" + why + ")");
+            return;
+        }
+        if (Tuning.i("nav.fallback") != 0 && b != null && d != null) {
+            nav.door.fallback(stage);
+            LOG.info("[entropybot] walk {}: Baritone fallback (our nav: {}: {})", j.goal, stage, why);
+            j.startTick = core.tick();
+            j.lastStepTick = -1;
+            baritoneTravel(p, j, b, d, true);
+            // F3 review 3: a near walk walks the goal the chain priced (LivePathPrice.walkGoal, as StepHands does for a walk
+            // Baritone takes from the start), never a plain GoalNear search of its own
+            if (j.near > 0 && j.finalGoal == null) j.goalObj = LivePathPrice.walkGoal(b, new BlockPos(d[0], d[1], d[2]));
+            return;
+        }
+        finish(noPathResult(p, j) + " (walk: our nav " + stage + ": " + why + ")");
     }
 
     /** Sets the walk's one Baritone goal and remembers it (a reflex hold sets it again afterwards). */
@@ -476,6 +612,7 @@ public final class Jobs {
         j.status = "teleporting home";
         j.label = j.status;
         sendHome(p, j);
+        endOurs(job, "replaced by a new job");
         job = j;
         return "ok: teleporting home";
     }
@@ -498,6 +635,7 @@ public final class Jobs {
         j.bed = x + " " + y + " " + z;
         j.startTick = core.tick();
         j.status = "walking to the " + String.join(".", java.util.Arrays.copyOfRange(parts, 2, parts.length)) + " at " + j.bed;
+        endOurs(job, "replaced by a new job");
         job = j;
         return "started: " + j.status;
     }
@@ -510,6 +648,7 @@ public final class Jobs {
         j.type = "wait";
         j.until = core.tick() + s * 20L;  // game fact: 20 game ticks per second
         j.status = "waiting " + s + "s";
+        endOurs(job, "replaced by a new job");
         job = j;
         return "started: waiting " + s + "s";
     }
@@ -664,6 +803,10 @@ public final class Jobs {
             else finish("error: walk (start after /home): baritone not loaded");
             return;
         }
+        if (j.ours) {                                     // front door F3: a walk on our nav
+            oursStep(p, j, b);
+            return;
+        }
         String ev = travelEvents(j);
         boolean stuck = j.type.equals("travel") && ev == null && travelStuck(p, j);
         if (stuck) {
@@ -695,6 +838,12 @@ public final class Jobs {
             if (!j.reflex && d != null && !WalkEnd.arrived(me, d)) {
                 j.shortEnd = me.clone();
                 finish(WalkEnd.shortResult(me, d) + " (walk: Baritone stopped short)");
+                return;
+            }
+            // job-deposit-park-wake review 1: a move away (startAway) idle short of its distance is an end short, said
+            if (j.goalObj instanceof baritone.api.pathing.goals.GoalRunAway away && !away.isInGoal(new BlockPos(me[0], me[1], me[2]))) {
+                j.shortEnd = me.clone();
+                finish("error: " + j.label + ": Baritone stopped at " + fmt(me) + ", short of the distance (walk: Baritone stopped short)");
                 return;
             }
             int[] xz = d == null && j.xzOrder && !j.reflex ? travelXZ(j) : null;
@@ -823,14 +972,53 @@ public final class Jobs {
         return io.github.mojolowjo.entropybot.world.SurfaceHeight.belowSurface(rockOverHead(lv, x, y, z), holeDepth(lv, x, y, z));
     }
 
-    /** Run EH: SurfaceHeight.holeDepth at x y z from the 8 neighbouring columns' leaf-free surfaces. */
+    /**
+     * Run EH: the hole round the feet at x y z from the leaf-free surfaces round them. job-hold-sight (worlds run 4 w027: a
+     * shaft with a notch dug beside it read 0): SurfaceHeight.pitDepth over the ring's columns, the one hole reader.
+     */
     public static int holeDepth(net.minecraft.world.level.Level lv, int x, int y, int z) {
-        int[] n = new int[8];
-        int i = 0;
-        for (int dx = -1; dx <= 1; dx++)
-            for (int dz = -1; dz <= 1; dz++)
-                if (dx != 0 || dz != 0) n[i++] = surfaceNoLeaves(lv, x + dx, z + dz);
-        return io.github.mojolowjo.entropybot.world.SurfaceHeight.holeDepth(y, n);
+        // the ground under any tree (a trunk beside the feet is no wall of a hole)
+        return io.github.mojolowjo.entropybot.world.SurfaceHeight.pitDepth(new int[]{x, y, z}, (cx, cz) -> ground(lv, cx, cz));
+    }
+
+    /**
+     * job-hold-sight review 3 (rule 23 (2): the hole reader read the ground under any tree while the surface leg's ring and
+     * its no-break walk read the leaf-free top, so a trunk or a post bordering the ring was a wall to one and no wall to the
+     * other): the ONE column height of the surface fact round the feet - the ground under any tree, past stalks and posts
+     * (SurfaceHeightLive.ground). Read by the hole ({@link #holeDepth}), the surface leg's target and its no-break walk, the
+     * fluid top and the open-sky cell (AaRuntime.surfaceAt). NOT_KNOWN: not known (rule 15).
+     */
+    public static int ground(net.minecraft.world.level.Level lv, int x, int z) {
+        return io.github.mojolowjo.entropybot.world.SurfaceHeightLive.ground(lv, x, z);
+    }
+
+    /**
+     * job-hold-sight: the feet at x y z stand under ground - the planner's own test (NeedChain.Surface.under) on the one
+     * "below the surface" reader ({@link #belowSurface}: the rock over the head or the hole round the feet).
+     */
+    public static boolean underGround(net.minecraft.world.level.Level lv, int x, int y, int z) {
+        return io.github.mojolowjo.entropybot.aa.NeedChain.Surface.atFeet(new int[]{x, y, z}, rockOverHead(lv, x, y, z), holeDepth(lv, x, y, z)).under();
+    }
+
+    /**
+     * Merge review 2026-11-25 findings 11 and 16 (rule 23 (2)): the feet's surface fact for a step that must never read "not
+     * known" as "on the surface" (the station place step): NeedChain.Surface.atFeet on the one reading, or null when
+     * the surface over the column is not known (rule 15, as {@link #rockOverHeadKnown}).
+     */
+    public static io.github.mojolowjo.entropybot.aa.NeedChain.Surface feetSurface(net.minecraft.world.level.Level lv, int x, int y, int z) {
+        return feetSurface(new int[]{x, y, z}, rockOverHeadKnown(lv, x, y, z), (cx, cz) -> ground(lv, cx, cz));
+    }
+
+    /**
+     * {@link #feetSurface} on its readings, pure (JUnit: MergeReviewToolsTest): {@code rockKnown} as {@link #rockOverHeadKnown}
+     * (-1: not known), {@code ground} the column heights round the feet ({@link #ground}). Null when either is not known
+     * (rule 15; send-back: the ring not loaded read as pitDepth's 0, so the place step claimed the surface).
+     */
+    public static io.github.mojolowjo.entropybot.aa.NeedChain.Surface feetSurface(int[] feet, int rockKnown, java.util.function.IntBinaryOperator ground) {
+        if (rockKnown < 0) return null;
+        int hole = io.github.mojolowjo.entropybot.world.SurfaceHeight.pitDepthKnown(feet, ground);
+        if (!io.github.mojolowjo.entropybot.world.SurfaceHeight.known(hole)) return null;
+        return io.github.mojolowjo.entropybot.aa.NeedChain.Surface.atFeet(feet, rockKnown, hole);
     }
 
     public static int rockOverHeadKnown(net.minecraft.world.level.Level lv, int x, int y, int z) {

@@ -64,6 +64,18 @@ public final class Nearby {
         default Boolean seeThrough(int x, int y, int z) { return open(x, y, z); }
         /** job-sight: the reason the sightings store marked the cell covered (Baritone's mine saw none there); null: not marked. */
         default String coveredMark(int x, int y, int z) { return null; }
+        /**
+         * jbf-1: the cell holds a fluid (the block state's fluid: water, lava, a mod's fluid, a waterlogged block); null: not
+         * loaded or not known. Merge review 2026-11-23 (rule 4): no default by block ids - a scan that has the block states
+         * says it (NearbyLive); one that has none answers not known, which is never "no fluid" said as a fact.
+         */
+        default Boolean fluidAt(int x, int y, int z) { return null; }
+        /**
+         * Review of w058-2 (rule 23 (2)): why the cut's hand would leave this log block out (the owner's logs kind:
+         * ChopSet.leftOut, the hand's own test); null: it may be cut. The live scan (NearbyLive) states the owner's kind;
+         * a scan that knows no kind leaves nothing out.
+         */
+        default String cutLeftOut(String block) { return null; }
         /** The most logs one chop takes as one tree (Baritone's chopComponentMax); unknown: no cap. */
         default int treeCap() { return Integer.MAX_VALUE; }  // structural: no cap known
         /** station-memory: the stations I placed myself (the ledger), any distance, loaded or not, as {x, y, z} with their block. */
@@ -533,12 +545,27 @@ public final class Nearby {
         Spot waitFor = null;                 // 0.39.z60 review 1: the nearest block whose structure fact is not loaded yet
         if (s != null && blocks != null && !blocks.isEmpty()) {
             int checked = 0;
-            for (int[] p : sorted(s.find(blocks, scanR()), me)) {
-                if (checked++ >= maxChecks()) break;
+            List<int[]> found = s.find(blocks, scanR());
+            java.util.Map<String, java.util.Optional<String>> leftOut = new java.util.HashMap<>();
+            for (int[] p : sorted(found, me)) {
                 String id = s.blockAt(p[0], p[1], p[2]);
+                // review of w058-2: a log the cut's hand leaves out (the owner's logs kind) is no source for the planner
+                // either - passed over and counted with the reason (the source line), so the next tree is the answer.
+                // Second review: BEFORE the checks are counted - a left-out cell is no candidate, so a forest of an
+                // excluded kind (more than nearby.maxChecks cells nearer) never hides the kept tree behind it
+                if (id != null && blocks.contains(id) && leftOutOfCut(s, id, refused, leftOut)) continue;
+                // owner's ruling 2026-11-23 (village logs are protected): a log the structure rule refuses (a log of a built
+                // thing, a log kind no tree feature places) is no candidate either, and like a left-out kind it is passed over
+                // BEFORE the checks are counted, so a village's logs nearer than the next tree never hide that tree
+                Integer logMay = null;
+                if (id != null && blocks.contains(id) && s.isLog(id) && s.allowed(p[0], p[1], p[2])) {
+                    logMay = mayBreak(s, id, p[0], p[1], p[2], refused, unloaded);
+                    if (logMay == REFUSED) continue;
+                }
+                if (checked++ >= maxChecks()) break;
                 if (id == null || !blocks.contains(id) || !s.allowed(p[0], p[1], p[2]) || !s.fairOk(p[0], p[1], p[2])) continue;
                 if (!counts(s, id, p[0], p[1], p[2], buried, unloaded)) continue;
-                int may = mayBreak(s, id, p[0], p[1], p[2], refused, unloaded);
+                int may = logMay != null ? logMay : mayBreak(s, id, p[0], p[1], p[2], refused, unloaded);
                 if (may == NOT_KNOWN) {
                     if (waitFor == null) waitFor = new Spot(p[0], p[1], p[2], dist(p, me), id).notLoaded();
                     continue;
@@ -549,10 +576,13 @@ public final class Nearby {
                     refused.merge(id + HELD, 1, Integer::sum);
                     continue;
                 }
-                Spot found = withCover(s, new Spot(p[0], p[1], p[2], dist(p, me), id, s.isLog(id) ? treeLogs(s.logs(scanR()), p, s.treeCap())
+                // review of w058-2 (the w058-2 world: one acacia_log joined to 51 acacia_wood was a "tree of 52" for an order
+                // of acacia_log, priced as covering it, and the hand cut one block): a tree's size is the connected cells of
+                // the NEED's block set the hand cuts (treeCut), never every log-tagged cell of the scan
+                Spot spot = withCover(s, new Spot(p[0], p[1], p[2], dist(p, me), id, s.isLog(id) ? treeCut(s, found, blocks, p)
                         : s.isOre(id) ? clusterSize(s, blocks, p) : 0), buried);
-                if (found == null) continue;                // job-sight: covered deeper than the cap, or marked with no cover: counted
-                return new Source(found, "baritone", buried, unloaded, refused);
+                if (spot == null) continue;                 // job-sight: covered deeper than the cap, or marked with no cover: counted
+                return new Source(spot, "baritone", buried, unloaded, refused);
             }
         }
         Spot f = fallback == null ? null : fallback.get();
@@ -561,6 +591,8 @@ public final class Nearby {
         // counted" here, so the chain priced no raw_iron way for two minutes): a sighting was SEEN (the rays), so an ore with
         // six closed faces is still a source - withCover below prices the dig to it; a side not loaded stays not known (rule 15)
         if (f != null && s != null && f.block() != null && !sightingCounts(s, f, unloaded)) f = null;
+        // review of w058-2: a sighted tree of a kind the cut leaves out is passed over as a scanned one is
+        if (f != null && s != null && f.block() != null && leftOutOfCut(s, f.block(), refused, null)) f = null;
         // 0.39.z60 item 2: a sighting goes through the structure rule as a scanned block does
         if (f != null && s != null && f.block() != null) {
             int may = mayBreak(s, f.block(), f.x(), f.y(), f.z(), refused, unloaded);
@@ -576,6 +608,23 @@ public final class Nearby {
         // loaded - the chain waits on it with the reason (NeedChain: "not known yet"), never "no source known"
         if (f == null && waitFor != null) return new Source(waitFor, "not loaded", buried, unloaded, refused);
         return new Source(f, f == null ? "none" : "fallback", buried, unloaded, refused);
+    }
+
+    /**
+     * Review of w058-2: a log block the cut leaves out ({@link Scan#cutLeftOut}): counted in {@code refused} (null: not
+     * counted) with the reason; true: no source. {@code memo}: the answers by block of one lookup (the test runs before the
+     * checks are counted, so once per block kind, not per cell); null: asked now.
+     */
+    private static boolean leftOutOfCut(Scan s, String id, java.util.Map<String, Integer> refused, java.util.Map<String, java.util.Optional<String>> memo) {
+        java.util.Optional<String> why = memo == null ? cutLeftOut(s, id) : memo.computeIfAbsent(id, k -> cutLeftOut(s, k));
+        if (why.isEmpty()) return false;
+        if (refused != null) refused.merge(id + " left out of the cut (" + why.get() + ")", 1, Integer::sum);
+        return true;
+    }
+
+    /** Why the cut leaves the block out ({@link Scan#cutLeftOut}, asked of a log only); empty: it may be cut, or it is no log. */
+    private static java.util.Optional<String> cutLeftOut(Scan s, String id) {
+        return s.isLog(id) ? java.util.Optional.ofNullable(s.cutLeftOut(id)) : java.util.Optional.empty();
     }
 
     /** z60 review 1: the unloaded bucket's key suffix for a block whose structure fact is not loaded yet. */
@@ -659,6 +708,18 @@ public final class Nearby {
     /** job-sight: the bucket key of a covered block left out ({@link Source#buried} words). */
     static final String MARKED_OPEN = " marked covered with nothing over it";
 
+    /** jbf-1 (run JBF-T2: stone under the spawn lake, 13 cells of water in its column): a cover column with a fluid in it is no dig. */
+    static final String FLUID_COLUMN = " covered with water or lava in the column over it (the dig hand cannot dig a fluid column)";
+
+    /** Tester runs 10, 11 (2026-11-21): a cover column with a fluid beside one of its cells is no dig (the dig hand leaves that block). */
+    static final String FLUID_BESIDE = " covered with water or lava beside the column over it (the dig hand leaves a block that touches a fluid)";
+
+    /** A seen fluid in one of the four cells beside x y z (the sides of ClearEngine.nextToLiquid; not known: no). */
+    static boolean fluidBeside(Scan s, int x, int y, int z) {
+        return Boolean.TRUE.equals(s.fluidAt(x + 1, y, z)) || Boolean.TRUE.equals(s.fluidAt(x - 1, y, z))
+                || Boolean.TRUE.equals(s.fluidAt(x, y, z + 1)) || Boolean.TRUE.equals(s.fluidAt(x, y, z - 1));
+    }
+
     /**
      * job-sight (run JAH 00:29: "dig cobblestone seen 5 m" was stone under grass; Baritone's mine takes only blocks it sees,
      * so it ended "none in sight"): the spot's cover fact from the same chunk reads as the exposed rule ({@link Scan#seeThrough}).
@@ -684,6 +745,19 @@ public final class Nearby {
             Boolean a = s.seeThrough(x, y + d + 1, z);
             if (a == null) return sp;                       // the cover is not known (its chunk): priced by estimate
             if (a) break;
+            // jbf-1 (run JBF-T2 10:36-10:50: the lake's bottom stone, 13 cells of water over it, "goto" into the rock 82 times):
+            // a fluid in the column is no cover to dig - the spot is no source, said (rule 7)
+            if (Boolean.TRUE.equals(s.fluidAt(x, y + d + 1, z))) {
+                if (buried != null) buried.merge(sp.block() + FLUID_COLUMN, 1, Integer::sum);
+                return null;
+            }
+            // tester runs 10, 11 (2026-11-21: "dig -261 49 -94 -261 62 -94: blocked by water at -261 60 -94 ... 1 next to
+            // water/lava", the order parked): the dig hand leaves a block that touches a fluid (ClearEngine.nextToLiquid:
+            // above or beside), so a cover cell with a seen fluid beside it is no cover to dig - no source, said (rule 7)
+            if (fluidBeside(s, x, y + d + 1, z)) {
+                if (buried != null) buried.merge(sp.block() + FLUID_BESIDE, 1, Integer::sum);
+                return null;
+            }
             if (over == null) over = s.blockAt(x, y + d + 1, z);
             d++;
             // job-lookup (run JAY): a cover deeper than sight.coverMax is no longer left out - the chain prices it as a dig of
@@ -701,18 +775,92 @@ public final class Nearby {
     public static int maxChecks() { return Tuning.i("nearby.maxChecks"); }
     public static int leafReach() { return Tuning.i("nearby.leafReach"); }
 
-    /** The nearest tree's log by Baritone's scan, else the fallback (AA's sightings); null: none. */
+    /**
+     * The nearest tree's log by Baritone's scan, else the fallback (AA's sightings); null: none. Review of the village
+     * logs build (rules 15 and 7): a log that would be the tree but whose structure fact is not known yet (the world-gen
+     * read still running) is never passed over without a word - with no tree counted and no sighting, the nearest such
+     * log comes back marked not loaded ({@link Spot#unloaded}), as {@link #source} hands its wait spot: the reader says
+     * "not known yet", never "no tree".
+     */
     public static Spot log(Scan s, int[] me, Supplier<Spot> fallback) {
+        Spot waitFor = null;
         if (s != null) {
             int checked = 0;
             List<int[]> logs = s.logs(scanR());
+            java.util.Map<String, java.util.Optional<String>> leftOut = new java.util.HashMap<>();
             for (int[] p : sorted(logs, me)) {
+                String id = s.blockAt(p[0], p[1], p[2]);
+                // review of w058-2: a kind the cut leaves out is no tree to cut (the reason: the live scan says it once per
+                // kind). Second review: passed over before the checks are counted, as in source()
+                if (id != null && leftOutOfCut(s, id, null, leftOut)) continue;
+                // owner's ruling 2026-11-23 (village logs are protected): a log the break policy's structure rule refuses (a
+                // log of a built thing, a log kind no tree feature places: Scan#sourceBreak, the click's own answer) is no
+                // tree nearby (the reason: the live scan says it once per kind), passed over before the checks are counted as
+                // in source(); one whose structure fact is not known yet is no tree to claim either (rule 15)
+                int may = id == null || !s.allowed(p[0], p[1], p[2]) ? COUNTS : mayBreak(s, id, p[0], p[1], p[2], new java.util.HashMap<>(), new java.util.HashMap<>());
+                if (may == REFUSED) continue;
                 if (checked++ >= maxChecks()) break;
                 if (!s.allowed(p[0], p[1], p[2]) || !s.leavesNear(p[0], p[1], p[2], leafReach())) continue;
-                return new Spot(p[0], p[1], p[2], dist(p, me), s.blockAt(p[0], p[1], p[2]), treeLogs(logs, p, s.treeCap()));
+                if (may != COUNTS) {
+                    if (waitFor == null) waitFor = new Spot(p[0], p[1], p[2], dist(p, me), id).notLoaded();
+                    continue;
+                }
+                return new Spot(p[0], p[1], p[2], dist(p, me), id, treeCut(s, logs, null, p));
             }
         }
-        return fallback == null ? null : fallback.get();
+        Spot f = fallback == null ? null : fallback.get();
+        // owner's ruling 2026-11-23: a sighted log the structure rule refuses is no tree either; one whose fact is not known
+        // (its chunk not loaded from here) stays the sighting it was (rule 15: not known is never a no)
+        if (f != null && s != null && f.block() != null && mayBreak(s, f.block(), f.x(), f.y(), f.z(), new java.util.HashMap<>(), new java.util.HashMap<>()) == REFUSED) f = null;
+        return f != null ? f : waitFor;
+    }
+
+    /**
+     * Review of the village logs build (rule 15): the "a tree nearby" fact of {@link #log}'s answer - true: a tree (or a
+     * sighted one); false: none; null: not known yet (the nearest log's structure fact is not loaded), never kept and
+     * never said as "no tree". Pure.
+     */
+    public static Boolean treeFact(Spot sp) { return sp == null ? Boolean.FALSE : sp.unloaded() ? null : Boolean.TRUE; }
+
+    /**
+     * Review of w058-2 (rule 23: the price and the hand read one block set): the tree a cut for {@code blocks} takes at
+     * {@code start} - the fork chop's component rule ({@link #treeLogs}: 26 neighbours, at most the scan's tree cap) over
+     * the cells of {@code cells} (the scan's answer for the set) whose block is one of {@code blocks}, a log by the game's
+     * tag, and not left out by the owner's logs kind ({@link Scan#cutLeftOut}). {@code blocks} null: any log of the list
+     * (the "a tree nearby" fact, a cut of the whole logs tag). A cell not loaded now is not counted. At least 1 (the start).
+     */
+    public static int treeCut(Scan s, List<int[]> cells, Set<String> blocks, int[] start) {
+        Set<String> known = new java.util.HashSet<>();
+        if (cells != null) for (int[] p : cells) known.add(key(p[0], p[1], p[2]));
+        Set<String> seen = new java.util.HashSet<>();
+        java.util.ArrayDeque<int[]> queue = new java.util.ArrayDeque<>();
+        seen.add(key(start[0], start[1], start[2]));
+        queue.add(start);
+        int n = 0, cap = s.treeCap();
+        while (!queue.isEmpty() && n < cap) {
+            int[] at = queue.poll();
+            n++;
+            for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) {   // structural: the 26 neighbours
+                int x = at[0] + dx, y = at[1] + dy, z = at[2] + dz;
+                String k = key(x, y, z);
+                // the block is read only for a cell the walk reaches (at most the cap's cells and their neighbours)
+                if (known.contains(k) && seen.add(k) && cuts(s, blocks, s.blockAt(x, y, z), x, y, z)) queue.add(new int[]{x, y, z});
+            }
+        }
+        return n;
+    }
+
+    /**
+     * {@link #treeCut}'s cell test: the block is one the cut for {@code blocks} breaks (null set: any log of the scan's list).
+     * Owner's ruling 2026-11-23: and the break policy's structure rule lets the hand break the cell ({@link Scan#sourceBreak},
+     * the click's and the fork chop's own answer): a log of a built thing joined to the tree is not counted into its size.
+     */
+    private static boolean cuts(Scan s, Set<String> blocks, String block, int x, int y, int z) {
+        if (block == null) return false;                    // not loaded now: not counted
+        if (blocks != null && (!blocks.contains(block) || !s.isLog(block))) return false;
+        if (s.cutLeftOut(block) != null) return false;
+        io.github.mojolowjo.entropybot.guard.BreakPolicy.Verdict v = s.sourceBreak(x, y, z);
+        return v == null || v.allowed();                    // refused, or its structure fact not loaded yet: not counted
     }
 
     /**

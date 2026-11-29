@@ -62,8 +62,6 @@ final class TuningDefs {
         Tuning.def("aaScorer.reportBackNearM", 2, "owner 2026-10-29 (the report-back spot)", "blocks from the base place that count as 'at it': the walk back's goal radius and the option's own test");
         Tuning.def("aaScorer.onFloor", 12, "rm-constants 0.39.u2 (was AaScorer.ON_FLOOR)", "the on floor of AaScorer");
         // aaTree
-        Tuning.def("aaTree.calmMs", 3000, "rm-constants 0.39.u2 (was AaTree.CALM_MS)", "the calm ms of AaTree");
-        Tuning.def("aaTree.airHoldMs", 30_000, "rm-constants 0.39.u2 (was AaTree.AIR_HOLD_MS)", "the air hold ms of AaTree");
         // actionTable
         Tuning.def("actionTable.budget", 30_000, "rm-constants 0.39.u2 (was ActionTable.BUDGET)", "The document's size budget without the state");
         // areaFacts
@@ -79,6 +77,11 @@ final class TuningDefs {
         Tuning.def("bedSpot.far", 10, "rm-constants 0.39.u2 (was BedSpot.FAR)", "How far from the anchor a bed may stand");
         // blueprint
         Tuning.def("blueprint.maxFails", 3, "rm-constants 0.39.u2 (was Blueprint.MAX_FAILS)", "Largest schematic AA takes (cells, air included)");
+        Tuning.def("clock.clientTickRate", 0, "test tooling (cloud tester runs 25-28: the world sped up, the bot did not)", "1: the client ticks at the server's tick rate above 20 too (mixin ClockMixinMinecraft; at most 10 ticks a frame); 0: vanilla, 20 ticks a second at most");
+        Tuning.def("clock.ticksAFrame", 50, "tick-rate trial 2 (cloud tester runs 30-33: 4 frames a second at rate 200, the bot 3.4 to 4.7 times)", "with clock.clientTickRate 1: the client ticks run in one frame at most (vanilla 10), so a slow renderer does not cap the tick rate");
+        Tuning.def("clock.gameTicks", 0, "test tooling (the owner 2026-11-21: games run with the tick rate raised)", "1: every wait, timeout and hold of the bot counts client ticks (50 ms each) instead of the wall clock, so it stays right at a raised tick rate; 0: the wall clock as ever");
+        Tuning.def("goals.lookAroundAfterS", 30, "stop-wake (cloud tester run 11: 26 min at the chest, every order stopped)", "every order stopped on the surface for this many s (a deposit walk after the last stop moves the bot by itself first): one order takes one look-around explore leg");
+        Tuning.def("goals.waitEndedMaxS", 180, "wait-not-park, bounded (merge review 2026-11-23, read from the source, no run yet: an order waiting on a source's structure fact not loaded was neither stopped nor held, so its line never ended)", "an order whose run ended while its chain waits on an answer, and that nothing holds with a said reason, is stopped after this many s of that wait (a stop on the place: priced again when the place changes)");
         Tuning.def("steps.bandProbeS", 0, "job-digpace (run JAT: 46 levels in 6 min, no line in between)", "the dig-down leg's probe: every this many s a line with y, levels, s, feet/head in water, on ground, Baritone active; 0 = off");
         Tuning.def("band.dryLevels", 4, "job-digpace (run JAT: dug from a lake)", "the dig-down leg's start column is dry when none of its first this many cells under the feet holds a fluid");
         Tuning.def("band.askWaitS", 5, "job-dig2 (run JAU: two not-known dig ends parked the order)", "the dig-down leg's price ask still not known after this many seconds: Baritone digs on its own path, the band price stands");
@@ -95,6 +98,9 @@ final class TuningDefs {
         Tuning.def("trail.clearAfterS", 10, "job-price 2026-11-08 (run JAO: pop-outs at a lip under 1 s; 10 s out is a real exit)", "seconds out (0 under ground) before the trail clears");
         Tuning.def("trail.routeReach", 1, "D4 pass two (a guess: a neighbour cell, as the loop cut)", "blocks between the trail's start and a stored route's start for the route to price the way on from the trail's start");
         Tuning.def("debug.trailProbe", 0, "D4 (design 3.7)", "1: a '[entropybot] probe trail:' line per segment recorded and per goal walked back, and the counts (segments recorded, trail chosen, segments walked, breaks) once a minute; 0: off");
+        Tuning.def("forecast.digBlocksPerLevel", 1, "forecast (owner 2026-11-08; run JBJ-T2 13:21: 18 cobblestone from 13 levels of a 1x1 shaft; a 1x1 column gives one a level, the walls a few more)", "blocks a covered spot's collect takes per level it digs down (the way back up is priced by the levels: a pillar of spare blocks, a staircase, or extra blocks first)");
+        Tuning.def("forecast.stairBreaksPerLevel", 3, "pickaxe price (run 3 w070: the staircase wore the pickaxe unpriced; Baritone MovementAscend breaks dest, dest+1 and src+2 in solid rock)", "the pickaxe uses a staircase up takes a level, counted against the uses left");
+        Tuning.def("forecast.climbFromLevels", 2, "forecast (owner 2026-11-08; a guess: one level is a jump out)", "a covered spot's collect that digs down fewer levels than this prices no way back up (no Climb step)");
         Tuning.def("estimate.freeDropLevels", 3, "job-est (runs JAI 00:45, JAD: mineshaft planks 45 blocks under the feet priced as a surface walk; a guess: Baritone's safe fall)", "levels under the feet an estimated walk takes without digging; each level below that (less the spot's known cover) is priced as a stone break (Baritone's DigDownGoal does the same in its search)");
         Tuning.def("estimate.failedDigLevels", 10, "job-est2 (run JAY 07:22:25: dug y 62 to 26 after a mineshaft's planks, then 'no path ... 27 blocks short'; a guess)", "a walk to a source that went down more than this many levels before it failed says the depth reached in the spot's held fact (the dig is not repeated)");
         Tuning.def("debug.wayProbe", 0, "job-est (runs JAI 00:45, JAD)", "1: a '[entropybot] probe ways:' line per requirement priced, its top three standing ways with their parts (walk, dig, rest); 0: off");
@@ -103,6 +109,7 @@ final class TuningDefs {
         Tuning.def("place.roomsKept", 8, "0.39.z67 item 1 (run Y)", "solid-ground cells the bot stood on that are kept as cells with room (each more than place.failedNearM from the last kept one; the oldest goes)");
         Tuning.def("needChain.maxTrials", 4000, "one-planner 0.39.z1", "ways priced in one chain before a requirement takes the first of its ways that stands, the rest unpriced (a bound on the search)");
         Tuning.def("station.materialS", 10, "D14 (stations placed once)", "seconds a new station's materials (a table's planks, a furnace's cobblestone) are worth when it is made rather than taken from the bag: priced on the make-new way against the walk to a known station");
+        Tuning.def("recorder.guardStreakN", 5, "flight recorder (the guard refusal streak's own count, moved here by the merge review 2026-11-25 finding 17 send-back)", "enforced guard refusals within a minute that make a flight recorder incident; RefusedBreaks.echo lets a held cell's first this-many refusals through to the event ring so a slow one-cell loop reaches it");
         Tuning.def("station.baseReachM", 16, "D14 (stations placed once)", "a station is placed near the base spot instead of the feet when the feet are within this many blocks of it");
         Tuning.def("station.takeNear", 2, "0.39.z48 (S63)", "the walk before taking a known station block ends within this many blocks of it (Baritone's GoalNear)");
         Tuning.def("station.takeReachM", 6, "0.39.z48 (S63)", "a station take starts only within this many blocks of the station (the walk before it got there); farther, the step fails with the distance");
@@ -135,6 +142,7 @@ final class TuningDefs {
         Tuning.def("pathCost.firstSegmentMaxS", 60, "job-segpick (run JAR 04:09:41: a 55-cell segment of 39677 ticks was walked; a guess: a minute)", "seconds of Baritone ticks a first segment may take and still be walked by the stand; a longer partial path is a guess, not a start, and the stand stands");
         Tuning.def("pathCost.notKnownHoldS", 60, "job-stand2 (run JAS: stands re-asked walks the fork had timed out; a guess: two first-answer waits)", "seconds a walk whose price ask timed out is taken by Baritone's estimate and not asked again");
         Tuning.def("pathCost.notKnownMoveM", 8, "job-stand2 (a guess: a short walk changes the search's start enough to try again)", "blocks the bot moves from where a price ask timed out before that walk is asked again");
+        Tuning.def("pathCost.researchHoldAsks", 2, "jbf-3 (run JBF-T2 10:41-10:50: 133 re-plans flipping dig-down / stand, every walk 're-search waiting' and never landing)", "re-search-wait answers of one walk in a row before it is held by Baritone's estimate like a timed-out ask (pathCost.notKnownHoldS / notKnownMoveM)");
         Tuning.def("pathCost.segmentRetryS", 30, "job-segpick (run JAR 04:09:42: the walked segment's price ask timed out; a guess: one first-answer wait)", "seconds a way whose first-segment walk ended on a no-path landing (an ask timeout among them) is not walked as a segment again");
         Tuning.def("pathCost.queueKeepS", 30, "path-queue 0.39.z58", "seconds a queued walk ask stays in the fork's queue without being asked again; past them it leaves (nobody wants it now; the chain re-prices on every landing, about once a second in run Q, so a wanted ask is asked again well within)");
         Tuning.def("price.walkX", 1.0, "full-path 0.39.z41 (owner: \"I may want to price things myself\")", "TickPrice: multiplier on every walk's seconds from Baritone's path ticks");
@@ -191,8 +199,8 @@ final class TuningDefs {
         Tuning.def("breakPolicy.fallingAbove", 3, "surface 2026-11-02 (run HT)", "TRAVEL / BUILD under ground: a break under gravel or sand costs this much more (the surface still refuses it)");
         Tuning.def("breakPolicy.capPer", 4, "surface 2026-11-02 (owner: the cap should scale with the distance)", "the surface-break cap grows by this many per capPerBlocks walked on the job, never under travelCap");
         Tuning.def("breakPolicy.capPerBlocks", 50, "surface 2026-11-02", "blocks walked (straight, from the job's start) per capPer more surface breaks");
-        Tuning.def("cave.ravineDrop", 10, "surface 2026-11-02 (owner: a ravine is a cave mouth)", "a column whose ground lies this far below the highest ground within cave.ravineR is indexed as cave air up to that rim (its floor counts as under ground)");
-        Tuning.def("cave.ravineR", 8, "surface 2026-11-02", "blocks around a column (inside its chunk) searched for the rim");
+        Tuning.def("cave.ravineDrop", 10, "surface 2026-11-02 (owner: a ravine is a cave mouth)", "a column whose ground lies this far below a wall on both sides within cave.ravineR is indexed as cave air up to the lower wall (its floor counts as under ground); one higher side alone, a cliff or a slope, is open surface");
+        Tuning.def("cave.ravineR", 8, "surface 2026-11-02", "blocks from a column (inside its chunk), along the four lines through it, searched for a ravine's two walls");
         // buildSpotter
         Tuning.def("buildSpotter.radius", 8, "rm-constants 0.39.u2 (was BuildSpotter.RADIUS)", "the radius of BuildSpotter");
         Tuning.def("buildSpotter.minBlocks", 6, "rm-constants 0.39.u2 (was BuildSpotter.MIN_BLOCKS)", "the min blocks of BuildSpotter");
@@ -263,13 +271,6 @@ final class TuningDefs {
         Tuning.def("craftPlanner.smeltAlts", 10, "rm-constants 0.39.u2 (was CraftPlanner.SMELT_ALTS)", "How many alternatives of a missing furnace input are tried");
         // crafting
         // creeperSprint
-        Tuning.def("creeperSprint.start", 6, "rm-constants 0.39.u2 (was CreeperSprint.START)", "the start of CreeperSprint");
-        Tuning.def("creeperSprint.maxTicks", 100, "rm-constants 0.39.u2 (was CreeperSprint.MAX_TICKS)", "the max ticks of CreeperSprint");
-        Tuning.def("creeperSprint.moving", 0.15, "rm-constants 0.39.u2 (was CreeperSprint.MOVING)", "Blocks a tick that count as moving (a sprint is about 0.28)");
-        Tuning.def("creeperSprint.awayDot", 0.5, "rm-constants 0.39.u2 (was CreeperSprint.AWAY_DOT)", "the away dot of CreeperSprint");
-        Tuning.def("creeperSprint.watch", 10, "rm-constants 0.39.u2 (was CreeperSprint.WATCH)", "After a sprint the bot holds still (no job walking it back) while the creeper is this close, for WATCH_TICKS");
-        Tuning.def("creeperSprint.watchTicks", 100, "rm-constants 0.39.u2 (was CreeperSprint.WATCH_TICKS)", "the watch ticks of CreeperSprint");
-        Tuning.def("creeperSprint.chaseTicks", 60, "rm-constants 0.39.u2 (was CreeperSprint.CHASE_TICKS)", "A creeper that keeps coming within CHASE_TICKS of the last sprint");
         // curves
         Tuning.def("curves.costC", 600, "rm-constants 0.39.u2 (was Curves.COST_C)", "Seconds at which a progress desire's value halves");
         Tuning.def("curves.foodW", 175, "rm-constants 0.39.u2 (was Curves.FOOD_W)", "the food w of Curves");
@@ -572,19 +573,15 @@ final class TuningDefs {
         // reflexRules
         Tuning.def("reflexRules.eatFood", 14, "rm-constants 0.39.u2 (was ReflexRules.EAT_FOOD)", "eat at this food level or below");
         Tuning.def("reflexRules.goldenBelow", 12f, "rm-constants 0.39.u2 (was ReflexRules.GOLDEN_BELOW)", "health under 6 hearts");
-        Tuning.def("reflexRules.retreatAt", 6f, "rm-constants 0.39.u2 (was ReflexRules.RETREAT_AT)", "health at or below: get away");
         Tuning.def("reflexRules.look", 8, "rm-constants 0.39.u2 (was ReflexRules.LOOK)", "monsters within this many blocks count");
         Tuning.def("reflexRules.lookHurt", 24, "rm-constants 0.39.u2 (was ReflexRules.LOOK_HURT)", "... or this many after a hit");
         Tuning.def("reflexRules.hurtTicks", 100, "rm-constants 0.39.u2 (was ReflexRules.HURT_TICKS)", "'after a hit' lasts this long");
-        Tuning.def("reflexRules.shoreRadius", 32, "rm-constants 0.39.u2 (was ReflexRules.SHORE_RADIUS)", "0.34.3: how far the swim to the shore looks, and how far up or down from the water line");
-        Tuning.def("reflexRules.shoreDy", 4, "rm-constants 0.39.u2 (was ReflexRules.SHORE_DY)", "0.34.3: how far the swim to the shore looks, and how far up or down from the water line");
         Tuning.def("reflexRules.reach", 2.8, "rm-constants 0.39.u2 (was ReflexRules.REACH)", "attack from this close");
         Tuning.def("reflexRules.urgent", 5, "rm-constants 0.39.u2 (was ReflexRules.URGENT)", "a monster this close stops a bridge job (as the bridge did)");
         Tuning.def("reflexRules.eatUrgent", 6, "rm-constants 0.39.u2 (was ReflexRules.EAT_URGENT)", "aa-food: at or below this the bar is urgent");
         // reflexes
         Tuning.def("reflexes.forcedRange", 24, "rm-constants 0.39.u2 (was Reflexes.FORCED_RANGE)", "---- attack | nearest (C1, 0.20.5)");
         Tuning.def("reflexes.forcedTicks", 600, "rm-constants 0.39.u2 (was Reflexes.FORCED_TICKS)", "30 s");
-        Tuning.def("reflexes.creeperOverride", 10, "rm-constants 0.39.u2 (was Reflexes.CREEPER_OVERRIDE)", "0.32.1: a creeper this close is the target whatever else is near (the owner's rule)");
         // replan
         Tuning.def("replan.refill", 0.05, "rm-constants 0.39.u2 (was Replan.REFILL)", "the refill of Replan");
         Tuning.def("replan.climbBlock", 3, "rm-constants 0.39.u2 (was Replan.CLIMB_BLOCK)", "the climb block of Replan");
@@ -663,11 +660,12 @@ final class TuningDefs {
         // shelterPlan
         Tuning.def("shelterPlan.full", 10, "rm-constants 0.39.u2 (was ShelterPlan.FULL)", "Blocks the full shell takes (4 at the feet, 4 at the head, the roof's support, the roof)");
         // shoreWatch
-        Tuning.def("shoreWatch.shoreTries", 4, "rm-constants 0.39.u2 (was ShoreWatch.SHORE_TRIES)", "the shore tries of ShoreWatch");
         // sightings
         Tuning.def("sightings.animalRange", 32, "rm-constants 0.39.u2 (was Sightings.ANIMAL_RANGE)", "the animal range of Sightings");
         Tuning.def("sight.coverMax", 4, "job-sight (run JAH 00:29)", "the deepest cover (blocks over it) priced by its own cover block; deeper is priced as a dig of that many levels of stone (job-lookup: never left out)");
         Tuning.def("sight.maxCovered", 4096, "job-sight", "the most covered marks the sightings store keeps per dimension (oldest go first)");
+        Tuning.def("sight.lookNearM", 32, "Tester 1 runs 02 and 07 (2026-11-20/21: an order waited 18 and 7 min on a tree 85 and 110 m away whose fact was not loaded)", "blocks within which the walk to a seen spot whose structure fact is not loaded ends (go and look; two chunks: the smallest view a client loads); nearer than this the chain waits for the fact as before");
+        Tuning.def("sight.coverNear", 2, "jbf-1 (run JBF-T2 10:36-10:50: the walk to a covered spot went for the buried cell itself, 82 re-plans)", "blocks within which the walk to a covered spot ends of the top of its column (the first open cell over the cover)");
         Tuning.def("sightings.merge", 16,"rm-constants 0.39.u2 (was Sightings.MERGE)", "the merge of Sightings");
         Tuning.def("sightings.maxCaves", 400, "rm-constants 0.39.u2 (was Sightings.MAX_CAVES)", "the max caves of Sightings");
         Tuning.def("sightings.maxAnimals", 400, "rm-constants 0.39.u2 (was Sightings.MAX_ANIMALS)", "the max animals of Sightings");
@@ -712,9 +710,6 @@ final class TuningDefs {
         // summaryBuilder
         Tuning.def("summaryBuilder.mineshaftBelow", 45, "rm-constants 0.39.u2 (was SummaryBuilder.MINESHAFT_BELOW)", "the mineshaft below of SummaryBuilder");
         // survivalRules
-        Tuning.def("survivalRules.healBelow", 6, "rm-constants 0.39.u2 (was SurvivalRules.HEAL_BELOW)", "the heal below of SurvivalRules");
-        Tuning.def("survivalRules.healEveryTicks", 600, "rm-constants 0.39.u2 (was SurvivalRules.HEAL_EVERY_TICKS)", "the heal every ticks of SurvivalRules");
-        Tuning.def("survivalRules.waterR", 8, "rm-constants 0.39.u2 (was SurvivalRules.WATER_R)", "the water r of SurvivalRules");
         // swimWatch
         Tuning.def("swimWatch.stallMs", 20_000, "rm-constants 0.39.u2 (was SwimWatch.STALL_MS)", "the stall ms of SwimWatch");
         // techTree
@@ -790,10 +785,7 @@ final class TuningDefs {
         Tuning.def("aaDesires.ironBase", 40, "rm-constants 0.39.u2 (inline literal in AaDesires)", "the iron need score floor");
         Tuning.def("aaDesires.ironSpan", 30, "rm-constants 0.39.u2 (inline literal in AaDesires)", "the iron need score span (scaled by the missing share of ingots)");
         Tuning.def("aaDesires.ownerBuildMin", 40, "rm-constants 0.39.u2 (inline literal in AaDesires)", "minutes an owner build task may run before it ends");
-        Tuning.def("aaDesires.pointAgeMs", 60_000, "rm-constants 0.39.u2 (inline literal in AaDesires)", "milliseconds a remembered point stays good");
-        Tuning.def("aaDesires.samePointR", 4, "rm-constants 0.39.u2 (inline literal in AaDesires)", "blocks within which a point counts as the same one");
         Tuning.def("aaDesires.shareScore", 30, "rm-constants 0.39.u2 (inline literal in AaDesires)", "score of a desire per unit of its planned share");
-        Tuning.def("aaRuntime.creeperNear", 10, "rm-constants 0.39.u2 (inline literal in AaRuntime)", "blocks within which an owner-side creeper counts");
         Tuning.def("aaRuntime.errorWindowMs", 60_000, "rm-constants 0.39.u2 (inline literal in AaRuntime)", "milliseconds an error count covers");
         Tuning.def("aaRuntime.errorsLogged", 3, "rm-constants 0.39.u2 (inline literal in AaRuntime)", "errors logged in full before only their text is");
         Tuning.def("aaRuntime.haveEveryMs", 10_000, "rm-constants 0.39.u2 (inline literal in AaRuntime)", "milliseconds between two reads of the items had");
@@ -815,10 +807,6 @@ final class TuningDefs {
         Tuning.def("aaRuntime.waterNear", 12, "rm-constants 0.39.u2 (inline literal in AaRuntime)", "blocks within which water counts as near");
         Tuning.def("aaRuntime.writeErrorMs", 60_000, "rm-constants 0.39.u2 (inline literal in AaRuntime)", "milliseconds between two logs of a write error");
         Tuning.def("aaScorer.bagBandWidth", 6, "rm-constants 0.39.u2 (inline literal in AaScorer)", "free slots between the bag need switching on and off");
-        Tuning.def("aaTree.airShort", 300, "rm-constants 0.39.u2 (inline literal in AaTree)", "air ticks under which air counts as short (a full breath is 300)");
-        Tuning.def("aaTree.airUrgent", 100, "rm-constants 0.39.u2 (inline literal in AaTree)", "air ticks under which the air reflex is urgent");
-        Tuning.def("aaTree.drownHealth", 8, "rm-constants 0.39.u2 (inline literal in AaTree)", "health at or under which short air is drowning");
-        Tuning.def("aaTree.pauseWindowMs", 60_000, "rm-constants 0.39.u2 (inline literal in AaTree)", "milliseconds a reflex pause counts toward the paused sum");
         Tuning.def("breakPolicy.diveRiskK", 4, "rm-constants 0.39.u2 (inline literal in BreakPolicy)", "weight of the dive risk squared in the break price");
         Tuning.def("buildCount.fractionDiv", 10L, "rm-constants 0.39.u2 (inline literal in BuildCount)", "a build counts as done when it holds at least 1/this of what it needs");
         Tuning.def("clearEngine.breakSlack", 30, "rm-constants 0.39.u2 (inline literal in ClearEngine)", "ticks of slack added to the expected break time");
@@ -885,8 +873,6 @@ final class TuningDefs {
         Tuning.def("crafting.openWaitTicks", 80, "0.39.z77 furnace (run BN 11:39:27: Seq.openStep's inline literal, now counted from the click)", "client ticks a container's menu is given to come after the open step's click (then one more click, then the step fails)");
         Tuning.def("crafting.slotsTicks", 4, "rm-constants 0.39.u2 (inline literal in Crafting)", "ticks the slots are given to arrive");
         Tuning.def("crafting.tableWaitTicks", 60, "rm-constants 0.39.u2 (inline literal in Crafting)", "ticks a table is given to open");
-        Tuning.def("creeperSprint.safeMax", 17, "rm-constants 0.39.u2 (inline literal in CreeperSprint)", "the most safe distance a chain asks for");
-        Tuning.def("creeperSprint.safePerChain", 5, "rm-constants 0.39.u2 (inline literal in CreeperSprint)", "blocks of safe distance added per sprint in a chain");
         Tuning.def("curves.minSamples", 3, "rm-constants 0.39.u2 (inline literal in Curves)", "samples a rate needs before it is trusted over the prior");
         Tuning.def("dangerMoves.baseFar", 8, "rm-constants 0.39.u2 (inline literal in DangerMoves)", "blocks beyond which a base counts as far");
         Tuning.def("dangerMoves.seenDist", 2.5, "rm-constants 0.39.u2 (inline literal in DangerMoves)", "blocks within which a mob counts as seen without a line of sight");
@@ -903,13 +889,6 @@ final class TuningDefs {
         Tuning.def("threatFacts.shooterHit", 3, "rm-final 0.39.u3 (prior: no attribute exists)", "raw damage per shot assumed for a shooter: its arrow carries the damage, the game has no per-mob number (vanilla arrows hurt about 3 at Normal)");
         Tuning.def("threatFacts.unknownHealth", 20, "rm-final 0.39.u3 (was the table's default)", "health assumed for a mob kind the game data does not know (the player's own 20)");
         Tuning.def("exploreRules.endedNear", 4, "rm-constants 0.39.u2 (inline literal in ExploreRules)", "blocks from the start within which an explore counts as having ended where it started");
-        Tuning.def("fireReflex.pickUpAgainAt", 12, "rm-constants 0.39.u2 (inline literal in FireReflex)", "use tick at which it is picked up again");
-        Tuning.def("fireReflex.pickUpAt", 4, "rm-constants 0.39.u2 (inline literal in FireReflex)", "use tick at which the water is picked up");
-        Tuning.def("fireReflex.scanDown", 3, "rm-constants 0.39.u2 (inline literal in FireReflex)", "blocks down searched for water");
-        Tuning.def("fireReflex.useEndTicks", 16, "rm-constants 0.39.u2 (inline literal in FireReflex)", "use ticks after which the bucket use ends");
-        Tuning.def("fireReflex.useMaxTicks", 45, "rm-constants 0.39.u2 (inline literal in FireReflex)", "ticks a water bucket use may last");
-        Tuning.def("fireReflex.useStartTicks", 5, "rm-constants 0.39.u2 (inline literal in FireReflex)", "ticks a use gets to start");
-        Tuning.def("fireReflex.whyLogTicks", 100, "rm-constants 0.39.u2 (inline literal in FireReflex)", "ticks between two logs of why the bucket is not used");
         Tuning.def("foodOptions.berryYieldK", 2.5, "rm-constants 0.39.u2 (inline literal in FoodOptions)", "berry energy per bush visit, in sweet berries");
         Tuning.def("foodOptions.fishPerTrip", 4, "rm-constants 0.39.u2 (inline literal in FoodOptions)", "fish one fishing trip brings");
         Tuning.def("foodOptions.kelpPerTrip", 8, "rm-constants 0.39.u2 (inline literal in FoodOptions)", "dried kelp one kelp trip brings");
@@ -921,6 +900,9 @@ final class TuningDefs {
         Tuning.def("freeSpots.maxRing", 3, "rm-constants 0.39.u2 (inline literal in FreeSpots)", "rings of cells round a spot the free-spot search looks through");
         Tuning.def("goals.maxN", 4096, "rm-constants 0.39.u2 (inline literal in Goals)", "the most items one goal may ask for");
         Tuning.def("guard.astarLogTicks", 100, "rm-constants 0.39.u2 (inline literal in Guard)", "ticks between two logs of the A* search");
+        Tuning.def("guard.builtLogWalk", 96, "owner's ruling 2026-11-23 (village logs are protected; BuiltLogs)", "the most joined logs one walk visits to find a block only a build has; a bigger group with none among them is a tree");
+        Tuning.def("guard.refusedCells", 512, "job-review-leftovers (worlds run 3, Tester 2 w072: 8,115 refused-break lines on one rail cell in about 60 s; a long run refuses thousands of cells, so the count store is bounded)", "the most cells the guard's refused-break count store holds; the oldest goes out first, its unsaid count said");
+        Tuning.def("guard.builtLogMemoS", 2, "owner's ruling 2026-11-23 (village logs are protected; PolicyRuntime)", "seconds a log cell's built-thing answer is kept (a lookup asks every cell of a tree)");
         Tuning.def("help.giveWeight", 1.5, "rm-constants 0.39.u2 (inline literal in Help)", "weight of the give pick");
         Tuning.def("help.lightWeight", 1.25, "rm-constants 0.39.u2 (inline literal in Help)", "weight of the light pick");
         Tuning.def("help.perMob", 10, "rm-constants 0.39.u2 (inline literal in Help)", "score added per hostile near the owner");
@@ -939,30 +921,15 @@ final class TuningDefs {
         Tuning.def("reachGrid.climbMax", 3, "rm-constants 0.39.u2 (inline literal in ReachGrid)", "blocks a step may climb");
         Tuning.def("reachGrid.dropMax", 3, "rm-constants 0.39.u2 (inline literal in ReachGrid)", "blocks a step may drop");
         Tuning.def("reflexNotes.lowHealth", 6, "rm-constants 0.39.u2 (inline literal in ReflexNotes)", "health at or under which the note says low health");
-        Tuning.def("reflexRules.airDiv", 3, "rm-constants 0.39.u2 (inline literal in ReflexRules)", "the air reflex takes over under one third of the air");
         Tuning.def("reflexRules.seenDist", 2.5, "rm-constants 0.39.u2 (inline literal in ReflexRules)", "blocks within which a mob counts as seen without a line of sight");
-        Tuning.def("reflexes.aaOffRepriceTicks", 20, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks between two prices of the AA-off way");
         Tuning.def("reflexes.bitesMax", 10, "rm-constants 0.39.u2 (inline literal in Reflexes)", "bites one meal may take");
-        Tuning.def("reflexes.creeperKeep", 4, "rm-constants 0.39.u2 (inline literal in Reflexes)", "blocks beyond which a creeper out of sight is dropped");
-        Tuning.def("reflexes.deadRetryTicks", 200, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks between two respawn asks");
-        Tuning.def("reflexes.deadWaitTicks", 40, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks dead before the respawn is asked");
-        Tuning.def("reflexes.deniedRetryTicks", 1200, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks between two asks");
-        Tuning.def("reflexes.deniedWaitTicks", 40, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks after a denied dimension before it is asked again");
         Tuning.def("reflexes.eatCheckTicks", 6, "rm-constants 0.39.u2 (inline literal in Reflexes)", "eat ticks after which an unused item ends the try");
         Tuning.def("reflexes.eatCoolTicks", 200, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks the eat reflex cools after a try");
         Tuning.def("reflexes.eatDoneCoolTicks", 600, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks the eat reflex cools after a meal");
         Tuning.def("reflexes.eatMaxTicks", 60, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks one meal may take");
         Tuning.def("reflexes.eatUseFrom", 2, "rm-constants 0.39.u2 (inline literal in Reflexes)", "eat tick from which use is held");
         Tuning.def("reflexes.eatUseTo", 50, "rm-constants 0.39.u2 (inline literal in Reflexes)", "eat tick until which use is held");
-        Tuning.def("reflexes.fleeKeepTicks", 20, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks a creeper flee is kept");
-        Tuning.def("reflexes.seenDist", 2.5, "rm-constants 0.39.u2 (inline literal in Reflexes)", "blocks within which a mob counts as seen without a line of sight");
-        Tuning.def("reflexes.swimLogTicks", 200, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks between two logs of the air reflex");
-        Tuning.def("reflexes.watchCreeperTicks", 160, "rm-constants 0.39.u2 (inline literal in Reflexes)", "ticks a seen creeper stays watched");
         Tuning.def("runLedger.lowFood", 6, "rm-constants 0.39.u2 (inline literal in RunLedger)", "food under which the run ledger counts the bot as hungry");
-        Tuning.def("shoreWatch.floatTicks", 100, "rm-constants 0.39.u2 (inline literal in ShoreWatch)", "ticks afloat before the shore watch looks for land");
-        Tuning.def("shoreWatch.giveUpTicks", 1200, "rm-constants 0.39.u2 (inline literal in ShoreWatch)", "ticks before the shore watch asks again after a failure");
-        Tuning.def("shoreWatch.retryTicks", 200, "rm-constants 0.39.u2 (inline literal in ShoreWatch)", "ticks before the shore watch retries");
-        Tuning.def("shoreWatch.shoreDy", 3, "rm-constants 0.39.u2 (inline literal in ShoreWatch)", "blocks of height difference within which the spot counts as reached");
         Tuning.def("threatFacts.sprintFood", 6, "rm-constants 0.39.u2 (inline literal in ThreatFacts)", "food from which the bot may sprint (vanilla needs more than 6)");
         Tuning.def("threatRules.pathBudgetK", 1.6, "rm-constants 0.39.u2 (inline literal in ThreatRules)", "times the straight distance a path may take");
         Tuning.def("threatRuntime.errorLogMs", 60_000, "rm-constants 0.39.u2 (inline literal in ThreatRuntime)", "milliseconds between two error logs");
@@ -978,6 +945,8 @@ final class TuningDefs {
         Tuning.def("replan.switchMarginS", 10, "0.39.z48 (runs I/J: 12-24 re-price job ends a run)", "a mid-job re-price switches the order's pick (at the next step boundary) only when the new way is cheaper by at least this many seconds");
         Tuning.def("debug.walkProbe", 0, "0.39.z54 B (run M 19:00:59: the strip leg's walk ended at y 70 short of y 16 while its priced path was complete)", "1: one '[entropybot] probe walk:' line per client tick while a walk step runs, every Baritone path event, the priced path at its landing and every unreachable answer, in latest.log; 0: off, no cost");
         Tuning.def("interact.stuckTicks", 200, "0.39.z56 review 3 (run O 22:11:55-22:14:51: the craft's walk to its table bobbed y 62/63 in water for 180 s with no reason said; the fork's interactStuckTicks default)", "client ticks the feet may stay on one spot (their column, y within one) while a station use walks to its stand before the use ends 'stuck'; 200 ticks = 10 s; handed to the fork per use, never written to Baritone's settings");
+        Tuning.def("debug.scenarioOnFail", 0, "sim step 1 2026-11-13 (owner: \"give in information, it does calculations, spits out an answer\"; to-do/simulator-plan.md)", "1: a simulator scenario file (entropybot/scenarios/*.json.gz: the blocks round the feet, the bag, the orders and status) is written when an order or a job ends failed, one per 5 s at most, each said in the log; 0: off, only aa scenario writes one");
+        Tuning.def("debug.scenarioRadius", 24, "sim step 1 2026-11-13 (a guess: a deposit's stuck walk was 20 blocks from its chest; 49 x 49 x 49 = 117,649 block reads on the game thread, once)", "the blocks each way from the feet a scenario file holds (a cube of 2r+1 a side, cut at the world's floor and ceiling)");
         Tuning.def("debug.stepProbe", 0, "0.39.z56 item 1 (run O 22:11:46-22:14:51: the craft's walk to its table said nothing for 3 min, then 'no progress 180 s at craft furnace 1')", "1: '[entropybot] probe step:' lines for every step - its start, each sub-phase change (status, job hands, Baritone's process in control, goal), a still line once per debug.probeEveryTicks while it makes no progress, its path events, cancels and end; 0: off, no cost");
         Tuning.def("debug.loadProbe", 0, "0.39.z56 item 3 (owner 2026-10-24: very low frame rates at times)", "1: one '[entropybot] probe load:' line per debug.probeEveryTicks (fps, client tick and mod ms, frames, path searches, recorder, heap, GC) and a 'probe slowtick:' line for every client tick over debug.slowTickMs; 0: off, no cost");
         Tuning.def("debug.slowTickMs", 50, "0.39.z56 item 3 (a client tick is 50 ms at 20 TPS)", "a client tick longer than this (ms) gets its own 'probe slowtick:' line while debug.loadProbe is on");
@@ -997,6 +966,7 @@ final class TuningDefs {
         Tuning.def("cave.passageLipNear", 5, "D15 pass two 2026-11-08 (run JAJ: the lip at -124 64 -32, 4 blocks from the entry, found no passage)", "at the lip (no walkable cave cell under the feet) the passage flood starts at the nearest walkable cave cell within this many blocks; the lip walk ends with the entry in reach (about 4.5), so a little more");
         Tuning.def("cave.passageRoomWidth", 8, "D15 pass two 2026-11-08 (a bot in a room's middle read it as one passage)", "a layer piece of the passage flood wider than this many walkable cells is a room: the passage ends there and each exit of the room is an arm");
         Tuning.def("cave.passageSecPerCell", 0.5, "D15 2026-11-08", "the seconds a passage's price counts per layer walked from the feet to its far end (a cave walk: about 2 blocks a second with the turns)");
+        Tuning.def("cave.dearerTimes", 5, "cave-guard 2026-11-10 (run JBP-T1: a cave walk priced 8.5 s ran 7 min for 0 ore; a guess, no run measured it)", "a caving step ends DEARER once it has been inside this many times the seconds its price gave for the walk inside and the ore, with the need unmet (0: off)");
         Tuning.def("cave.orePerCellNotKnown", 0.01, "job-price 2026-11-08 (a guess, said in the line: the old cave.orePerUnseenCell; used only when no placement fact and no seen ore exist)", "ore per unseen cave cell when the order's ore has no placement fact and the record saw none of it (rule 15: not known, the price line says so)");
         Tuning.def("band.facesPerBreak", 3, "job-band 2026-11-08 (a 1 x 2 tunnel: each step forward breaks 2 blocks and opens 6 faces, 2 a side wall, the roof and the floor)", "the rock faces one broken block exposes in the band way's dig (BandPrice: faces a second = this / one break's seconds)");
         Tuning.def("band.caveSpanY", 8, "job-band2 2026-11-08 (the cave's Y span is read from its record: its Y, its openings' and passages' ends; this only widens a record holding one Y - about a vanilla cave carver tunnel's height, still a guess, no run measured it)", "the band way takes a known cave at the band when the band's Y is in the cave's recorded Y span; a record with one Y is widened this many levels each way");
@@ -1014,6 +984,7 @@ final class TuningDefs {
         Tuning.def("tunnel.fluidAheadM", 2, "job-tunnel 2026-11-08 (a guess: the next two steps of the tunnel)", "while tunnelling, water or lava within this many blocks ahead (feet and head level) ends the tunnel and holds its heading");
         Tuning.def("tunnel.legBlocks", 6, "job-tunnel3 2026-11-08 (run JAW: 51-block goals timed out (TIME) or hit CHUNKS on all four headings; a guess: a dig path the price ask lands in 1-2 s)", "the tunnel digs in legs: each leg is one priced-path walk to the cell this many blocks ahead along the heading");
         Tuning.def("tunnel.shortLegBlocks", 2, "job-tunnel3 2026-11-08 (a guess: one step and the next)", "a tunnel leg that ends short is retried once from the feet with its goal this many blocks ahead; only a second short end holds the heading");
+        Tuning.def("planner.maxWays", 20000, "job-plan-budget 2026-11-25 (worlds run 4: w003, w052, w066, w075, w079, w080, w084 out of a 3 GB heap while the planner resolved one trip; needChain.maxTrials ends a search only once a way stands; review 2: the 100 worlds' largest resolve 3981 ways (w005), a pack with eight more pickaxes and six more woods 9856 in PlanBudgetTest under ground, about 0.3 to 1.2 s and 55 MB at most on the test JVM)", "ways one resolve may price, reused nodes' counted; past it the resolve fails \"plan too large\" with its deepest chain (rule 7), never an out-of-heap");
         Tuning.def("planner.dropsBeforeTake", 5, "job-freeze 2026-11-08 (run JAP: 293 results in a row dropped, the order stood 2:28 and parked)", "after this many worker results in a row dropped for the same changed fact, the next result is taken and said (rule 7: a planner that cannot settle says so and acts)");
         Tuning.def("cave.seenMarginM", 4, "D15 2026-11-08 (run JAD: 66 re-plans in 4 minutes on sightings of the same ore)", "while a caving step runs, a new sighting re-prices the order only when it is this many blocks closer than the step's current target");
         Tuning.def("replan.unchangedHoldS", 15, "0.39.z51 (run L: 66 explore-until-stone starts in ~5 s, 2 a second)", "an explore whose until-source was already known when it started (nothing changed) holds this many seconds before it ends on that source; the order's re-price still cancels it the moment its pick changes");
@@ -1037,6 +1008,29 @@ final class TuningDefs {
         Tuning.def("steps.carIdleTicks", 80, "0.39.z76 J3-mod item 0 (run AL 21:06:51 'probe stall: process INACTIVE, goal null'; run AK 20:49:42-20:50:10: the goal null 1-5 ticks after each CALC_FAILED, the explore sets it again within 20 ticks; the travel walk sees an idle Baritone only after jobs.startWaitTicks 40 + its once-a-second check = 60 ticks): above the longest gap a working step leaves, far under monitor.stallS", "ticks Baritone may stand idle with no goal, no process in control, nothing executing and no search running under a step that drives it before the step ends with Baritone's own reason (which process dropped the goal, after a failed search or not, or 'the goal was never set') - instead of the monitor's monitor.stallS");
         Tuning.def("pathCost.pricedTop", 2, "0.39.z76 J3-mod item 2 (rule 18 amended 2026-10-25 late evening, owner: rank rough, walk exact; runs P-AB: slow ticks of 2-5 s while the planner priced whole chains, run AD notes 3; run AL's probe load: a priced search per known source before the first step)", "the known sources of one need ranked by Baritone's estimate (IPathEstimate, no search; the straight metres when it is not known) that get a full priced path; the rest are 'ranked' (no ask, never a price; aa why says so). A source whose walk Baritone found unreachable does not use a place");
         Tuning.def("pathCost.askFactor", 2, "job-start (run JAK 01:28:31: 7 first answers pending in the fork while the bot stood 40 s before its first move; asks queue first come behind pathCost.maxPending)", "a way of one need is asked for a priced path only when Baritone's estimate is at most this many times the estimate of the first way asked; past it the way is 'ranked' (no ask, never a price), so the search slots go to the ways that can win");
+        // nav step 9c, the route checker (the ghost body from dry-run package 1, m0j 2026-11-27: "bring its parts into a 9c branch")
+        Tuning.def("ghost.check", 1, "nav step 9c (m0j 2026-11-27, report only)", "1: a ghost flies each part of an aa nav go trip first and the books compare it with the real walk (aa nav status); 0: off");
+        Tuning.def("ghost.ticksPerTick", 200, "dry-run package 3 (package 1: about 0.01-0.03 ms per ghost tick)", "the most ghost ticks one game tick may run");
+        Tuning.def("ghost.msPerTick", 2, "dry-run plan (m0j 2026-11-26: under 2 ms per game tick on average)", "milliseconds of ghost work one game tick may spend; it stops at the first step past it");
+        Tuning.def("ghost.deadlineTicks", 40, "dry-run package 3, a guess (2 s: a part is usually still being walked)", "game ticks a part may wait for the ghost's verdict before it is marked unchecked (never pass)");
+        // ghost steering S1 (plan to-do/nav-steer.md, m0j 2026-11-27: "do what you think makes sense"); first guesses, set by the S4 water course
+        Tuning.def("nav.front", 1, "front door F3 (m0j 2026-11-28: every walk through our own route and steering, Baritone behind a switch)", "1: a travel walk to a fixed cell (goto, come, home on foot, AA's walk steps) is driven by our nav, walk only; 0: Baritone drives every walk as before");
+        Tuning.def("nav.parkour", 1, "front door, gap jumps (m0j 2026-11-28: the gap lanes fell back to Baritone)", "1: our nav's walks jump gaps (up to 3 air cells with a sprint, as the fork's parkour; never placing mid-jump); 0: walks go round or fall back");
+        Tuning.def("nav.longJump", 0, "4-block jumps (m0j 2026-11-29: curious about 4 block jumps; off by default: 8 of 10 landed in cloud lane 12, the take-off depends on where the last ground tick falls)", "1: with nav.parkour on, our walks also jump a 4-air gap (a sprint jump off the last sliver of the block, the longest flat jump in vanilla); 0: at most 3 air, as the fork");
+        Tuning.def("nav.fallback", 1, "front door F3 (m0j 2026-11-28: note every failure from our nav; the bot keeps working)", "1: a walk our nav refuses or fails is taken over by Baritone from there, logged with our reason and counted in aa nav status; 0: the walk fails with our reason");
+        Tuning.def("steer.on", 1, "steering S2 (m0j 2026-11-27)", "1: in water, or more than 2 blocks off the route, an aa nav go trip is steered by trying key choices on the ghost first; 0: the moves drive as before");
+        Tuning.def("steer.horizon", 15, "steering S1, a guess (m0j 2026-11-27: 8 options x 10-20 ticks, about 3 ms at 0.02 ms a ghost tick)", "ticks each key choice is tried in the ghost before the steerer compares them");
+        Tuning.def("steer.every", 2, "steering S1, a guess", "the steerer re-tests its options every this many game ticks");
+        Tuning.def("steer.hold", 4, "steering S1, a guess (keeps it from flip-flopping)", "a newly picked key choice is kept at least this many ticks, unless the held one now hurts");
+        Tuning.def("steer.giveUpTicks", 60, "steering S1 plan, error catching (3 s)", "ticks the real body may go without getting closer to the aim before the steerer gives up with a reason");
+        Tuning.def("steer.progress", 0.25, "steering S1, a guess (a quarter block)", "blocks closer to the aim that count as progress for steer.giveUpTicks");
+        Tuning.def("steer.upWeight", 1, "steering S1, a guess (height counts like distance across)", "how much a block of height weighs against a block across in the steerer's distance");
+        Tuning.def("steer.hurtCost", 20, "steering S1, a guess (worse than any miss within the horizon)", "blocks added to a try that hurts (lava, fire, a hard fall, drowning); low air adds up to this much more");
+        Tuning.def("steer.airLow", 100, "steering S1, a guess (a third of the lungs, about 5 s of air)", "air (300 = full) under which a try costs more as the air runs out");
+        Tuning.def("steer.keepBonus", 0.1, "steering S1, a guess", "blocks taken off the held choice's score, so a near-tie does not switch");
+        // brain plan 6 step 1 (m0j 2026-11-28: the planner must not loop or freeze on a big modpack; keep the old search behind a switch)
+        Tuning.def("recipeMap.on", 1, "brain plan step 1 (m0j 2026-11-28)", "1: an item's recipes are trimmed by the bottom-up recipe map (the cheapest recipeMap.ways by the map's price kept, ties too; ones it cannot price kept after) before the planner prices them; 0: every recipe, the old search");
+        Tuning.def("recipeMap.ways", 4, "brain plan step 1, a guess (keeps coal and charcoal both in for a torch)", "recipes of one item the planner still prices by time after the recipe map's trim");
         Tuning.def("strip.areaMinFactor", 0.5, "0.39.z64 review 5 (a vein is several ore blocks together - 1.21 ore_iron_middle size 9 - so one vein in few faces is clumping, not a richer area)", "the lowest an area's seen yield may scale the band's blocks per ore: 0.5 = at most twice as rich as the band says, so one vein cannot make a strip look 30x richer");
     }
 }

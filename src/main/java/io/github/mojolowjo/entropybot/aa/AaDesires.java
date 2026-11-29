@@ -464,6 +464,16 @@ public final class AaDesires {
         String id = g.id();
         RunJob job = new RunJob(id + ".job", TaskKind.EXPLORE, bb -> {
             io.github.mojolowjo.entropybot.aa.brain.Goals.runStarts(g);     // 0.39.z70 review 1: no stale honest-loop try
+            // stop-wake (Goals.parkedTick): every order was stopped on the surface - this run is the one look-around leg,
+            // the explore step (Baritone's explore) until a source of the order's item is known; the order is priced after it
+            if (g.lookAround) {
+                g.lookAround = false;
+                // job-deposit-park-wake review 1 (rule 22: an explore only with a target): the deposit goal's leg is its move
+                // away (Goals.moveAway, set by Goals.parkedTick) - Baritone's run-away goal, ended by the distance its held walk
+                // lifts at; then the deposit is priced from there. No leg (never set): nothing runs, the goal stays as it is
+                if (g.depositGoal) return g.awayLeg == null ? null : JobPort.TaskSpec.steps(TaskKind.EXPLORE, List.<Step>of(g.awayLeg), "owner goal");
+                return JobPort.TaskSpec.steps(TaskKind.EXPLORE, List.<Step>of(new Step.Explore(NeedChain.exploreMinutes(), g.r.key())), "owner goal");
+            }
             var rt = io.github.mojolowjo.entropybot.aa.brain.Goals.routine(bb, g);
             List<Step> s = rt == null ? null : rt.steps();
             if (s == null) {
@@ -471,7 +481,7 @@ public final class AaDesires {
                 // no world facts yet or the order already met is no reason to park
                 var ch = io.github.mojolowjo.entropybot.aa.brain.Goals.chain(bb, g);
                 // loot-book-bg: a chain that only waits on the loot book is no reason to park (it is priced again when the book lands)
-                if (ch != null && !ch.waiting() && io.github.mojolowjo.entropybot.aa.brain.Goals.have(bb.in.bag, g) < g.n && (!ch.ok() || ch.steps().isEmpty()))
+                if (ch != null && !ch.waiting() && io.github.mojolowjo.entropybot.aa.brain.Goals.have(io.github.mojolowjo.entropybot.aa.brain.Goals.free(bb, g), g) < g.n && (!ch.ok() || ch.steps().isEmpty()))
                     io.github.mojolowjo.entropybot.aa.brain.Goals.park(bb, g, io.github.mojolowjo.entropybot.aa.brain.BatchWay.NO_WAY + ch.why());
                 return null;
             }
@@ -654,7 +664,7 @@ public final class AaDesires {
         String dw = "kit " + Math.round(dc[1]) + " + walk back " + (bb.in.spawnPos == null ? "0 (spawn unknown)" : String.valueOf(Math.round(dc[2])))
                 + " + respawn " + Math.round(Tuning.get("respawnS")) + " + night " + Math.round(dc[3]);
         return new DangerOptions.Need(v, why, nd, bb.in.sheltered || sealedHere(bb), shellBlocks(bb.in.bag),
-                bb.in.bedKnown || bb.in.bedInBag, bb.in.baseKnown, AaEscape.pillarBlocks(bb.in.bag), waterHere(bb), bb.in.air, dc[0], dw);
+                bb.in.bedKnown || bb.in.bedInBag, bb.in.baseKnown, AaEscape.pillarBlocks(bb.in.bag), false /* waterHere: set only by the danger guard, gone 2026-11-28; Ways.inWater is the live fact */, bb.in.air, dc[0], dw);
     }
 
     /** AA_STEP3 A1: seconds the death screen and the respawn take (the respawn button, the chunks loading). */
@@ -676,17 +686,6 @@ public final class AaDesires {
         return new double[]{kit + walk + Tuning.get("respawnS") + night, kit, walk, night};
     }
 
-    /** AA_STEP3 A5: blackboard fact (long[]{x, y, z, at ms}): where and when the air reflex paused a job too long (this spot is water). */
-    public static final String WATER_HERE_FACT = "aa.waterHere";
-
-    /** The air reflex paused a job here within the last minute (within 4 blocks). */
-    static boolean waterHere(Blackboard bb) {
-        if (!(bb.fact(WATER_HERE_FACT) instanceof long[] a) || bb.in.pos == null) return false;
-        int[] p = bb.in.pos;
-        if (bb.clock.now() - a[3] > Tuning.i("aaDesires.pointAgeMs")) return false;
-        return Math.abs(p[0] - a[0]) <= Tuning.i("aaDesires.samePointR") && Math.abs(p[1] - a[1]) <= Tuning.i("aaDesires.samePointR") && Math.abs(p[2] - a[2]) <= Tuning.i("aaDesires.samePointR");
-    }
-
     /** The priced ways now (null: no facts supplier); the held ways (Failures, this desire's options) are out. */
     static DangerOptions.Choice dangerChoice(Blackboard bb) {
         if (!(bb.fact(THREAT_FACT) instanceof java.util.function.Supplier<?> s)) return null;
@@ -695,13 +694,8 @@ public final class AaDesires {
         long now = bb.clock.now();
         java.util.function.Function<String, String> held = bb.fact(Brain.FAILURES_FACT) instanceof io.github.mojolowjo.entropybot.aa.brain.Failures fs
                 ? k -> fs.held(DANGER_ID, k, now) : k -> null;
-        // reflex probe 0.39.s5: a spent reflex (its line while it holds) re-prices with its ways held and runs a way that acts
-        if (bb.fact(REFLEX_FAILED_FACT) instanceof io.github.mojolowjo.entropybot.aa.moves.ReflexLadder.Spent sp) return DangerOptions.afterReflex(tf, need(bb), sp.line(), sp.held(), held);
         return DangerOptions.choose(tf, need(bb), held);
     }
-
-    /** Reflex probe 0.39.s5: blackboard fact (ReflexLadder.Spent: the line and the danger ways to hold), the spent reflex while it holds the danger (AaRuntime). */
-    public static final String REFLEX_FAILED_FACT = "aa.reflexFailed";
 
     /** The foes' saved seconds x danger.perS, or the need's score (at most 99: trumps); -1 calm or staying is best. */
     static double dangerScore(Blackboard bb) {

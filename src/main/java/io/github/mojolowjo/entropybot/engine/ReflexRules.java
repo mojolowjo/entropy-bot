@@ -5,8 +5,10 @@ import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 import java.util.Set;
 
 /**
- * The reflexes' rules without Minecraft types, so JUnit can pin them (docs/BOT_PLAN.md 5.8, the owner's
- * answers of 2026-10-01): when to eat, which food, how far to look for monsters, when to run.
+ * The body rules without Minecraft types, so JUnit can pin them (docs/BOT_PLAN.md 5.8, the owner's answers of
+ * 2026-10-01): when a meal is worth it, which food, how far monsters count, reach. The reflexes that used them went
+ * (m0j 2026-11-28); the asked-for attack and eat, the threat facts and AA's food need still read them. Pure (JUnit:
+ * ReflexRulesTest, FoodAndSwordTest). Loader notes: none.
  */
 public final class ReflexRules {
     private ReflexRules() {}
@@ -16,73 +18,10 @@ public final class ReflexRules {
     public static int eatFood() { return Tuning.i("reflexRules.eatFood"); }  // eat at this food level or below
     public static final int EAT_FOOD_HURT = 18; // game fact: natural regeneration needs food level 18  // ... or below this while hurt (natural healing needs 18)
     public static float goldenBelow() { return (float) Tuning.get("reflexRules.goldenBelow"); }  // health under 6 hearts
-    public static float retreatAt() { return (float) Tuning.get("reflexRules.retreatAt"); }  // health at or below: get away
     public static int look() { return Tuning.i("reflexRules.look"); }  // monsters within this many blocks count
     public static int lookHurt() { return Tuning.i("reflexRules.lookHurt"); }  // ... or this many after a hit
     public static int hurtTicks() { return Tuning.i("reflexRules.hurtTicks"); }  // "after a hit" lasts this long
-    /**
-     * 0.33.1: the air reflex. Head under water: swim up when nothing else drives the bot (a stopped job left it sinking
-     * in the ocean and it drowned, 0.33.0 agent C), and always once the air is below a third, whoever drives.
-     */
-    public static boolean swimUp(boolean eyesInWater, int air, int maxAir, boolean somethingDrives) {
-        if (!eyesInWater) return false;
-        if (air * Tuning.i("reflexRules.airDiv") < maxAir) return true;
-        return !somethingDrives;
-    }
-
-    /** 0.36.a1: what the air reflex does this tick. */
-    public enum Air { NONE, DEFER, SWIM, TAKEOVER }
-
-    /**
-     * 0.36.a1 (live: the held jump fought Baritone's dig under water - the bot bobbed off the block, lost its look and
-     * ran out of air digging down). While something drives: DEFER (no key of ours; Baritone jumps in liquid itself)
-     * until the air is below a third, then TAKEOVER (Baritone paused, jump held) - kept until the air is full again or
-     * the bot is out of the water, so it does not dive straight back at a third and bounce. Nothing driving: SWIM.
-     */
-    public static Air air(boolean eyesInWater, boolean inWater, int air, int maxAir, boolean somethingDrives, boolean tookOver) {
-        if (tookOver && inWater && air < maxAir) return Air.TAKEOVER;
-        if (!eyesInWater) return Air.NONE;
-        if (!somethingDrives) return Air.SWIM;
-        return air * Tuning.i("reflexRules.airDiv") < maxAir ? Air.TAKEOVER : Air.DEFER;
-    }
-
-    /** 0.34.3: a dry cell to stand on (solid ground under it, feet and head free of blocks and fluid). */
-    public interface Dry { boolean standable(int x, int y, int z); }
-
-    /** 0.34.3: how far the swim to the shore looks, and how far up or down from the water line. */
-    public static int shoreRadius() { return Tuning.i("reflexRules.shoreRadius"); }
-    public static int shoreDy() { return Tuning.i("reflexRules.shoreDy"); }
-
-    /**
-     * 0.34.3 (the bot trod water forever where the air reflex surfaced it): the nearest dry standable cell, ring by ring
-     * out to {@code radius} (within a ring the nearest by straight line; the same height first), or null.
-     */
-    public static int[] nearestShore(int x, int y, int z, int radius, Dry dry) {
-        for (int r = 1; r <= radius; r++) {
-            int[] best = null;
-            double bestD = Double.MAX_VALUE;
-            for (int dx = -r; dx <= r; dx++) {
-                for (int dz = -r; dz <= r; dz++) {
-                    if (Math.abs(dx) != r && Math.abs(dz) != r) continue;       // the ring only
-                    for (int dy = 0; dy <= shoreDy(); dy = dy <= 0 ? -dy + 1 : -dy) {
-                        if (dy < -shoreDy()) break;
-                        if (!dry.standable(x + dx, y + dy, z + dz)) continue;
-                        double d = dx * dx + dz * dz + dy * dy * 0.5;
-                        if (d < bestD) { bestD = d; best = new int[]{x + dx, y + dy, z + dz}; }
-                        break;
-                    }
-                }
-            }
-            if (best != null) return best;
-        }
-        return null;
-    }
-
     public static double reach() { return Tuning.get("reflexRules.reach"); }  // attack from this close
-    /** Run from a creeper this close (Tuning reflex.creeper.run). */
-    public static double creeperRun() { return io.github.mojolowjo.entropybot.aa.brain.Tuning.get("reflex.creeper.run"); }
-    /** ... to this far away (Tuning reflex.creeper.runTo). */
-    public static int creeperRunTo() { return (int) io.github.mojolowjo.entropybot.aa.brain.Tuning.get("reflex.creeper.runTo"); }
     public static double urgent() { return Tuning.get("reflexRules.urgent"); }  // a monster this close stops a bridge job (as the bridge did)
 
     /** Worth eating now: food 14 or less, or below 18 while hurt. */
@@ -148,9 +87,4 @@ public final class ReflexRules {
         return recentlyHurt || dist <= Tuning.get("reflexRules.seenDist") || seen;
     }
 
-    /** A spot dist blocks straight away from the threat: {x, z}. */
-    public static int[] awayFrom(double px, double pz, double tx, double tz, double dist) {
-        double dx = px - tx, dz = pz - tz, len = Math.max(Math.sqrt(dx * dx + dz * dz), 0.1);
-        return new int[] { (int) Math.floor(px + dx / len * dist), (int) Math.floor(pz + dz / len * dist) };
-    }
 }

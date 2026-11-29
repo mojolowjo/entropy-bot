@@ -78,6 +78,9 @@ public final class StepHands implements Steps.Hands {
     private int[] lastFeet;
     private long lastMoveTick = -1;
 
+    /** job-refusal-fact: the guard's refused breaks since the last ask (guard.RefusedBreaks, the one store). */
+    @Override public String refusedBreaks() { return io.github.mojolowjo.entropybot.guard.RefusedBreaks.INSTANCE.take(); }
+
     /**
      * 0.39.z75 (run AI 20:11:05-20:14:16): a frozen walk's or explore's facts for the probe line. Loader notes: Baritone's
      * IPathingControlManager#mostRecentInControl, IBaritoneProcess#displayName, IPathingBehavior#getCurrent / getGoal /
@@ -178,7 +181,8 @@ public final class StepHands implements Steps.Hands {
      * walking. Not: a hunt (its strike and pick-up have their own cadence), placements, strips, mines at a cell, item jobs.
      */
     private boolean drivesCar(Step s) {
-        boolean travel = walkJob != null && c.jobs.running() && c.jobs.job == walkJob;
+        // F3 review 2: a walk on our nav does not drive Baritone (its idle is no reason to fail); after a fallback it does
+        boolean travel = walkJob != null && c.jobs.running() && c.jobs.job == walkJob && !walkJob.ours;
         return switch (s) {
             case Step.Walk w -> travel;
             case Step.ToStation t -> travel;
@@ -203,6 +207,12 @@ public final class StepHands implements Steps.Hands {
     @Override public void exploreFrozen(Step s, String why) {
         LocalPlayer fp = Minecraft.getInstance().player;
         if (fp != null && s instanceof Step.Explore) Mining.frozen(Jobs.here(fp), why);
+    }
+
+    /** found-fast (owner 2026-11-08): the walks on a first-answer clock are past their wait now (as a served stand does). */
+    @Override public boolean pastWait() {
+        LivePathPrice.INSTANCE.standServed();
+        return true;
     }
 
     @Override public Car.Status status(Step s) {
@@ -303,7 +313,7 @@ public final class StepHands implements Steps.Hands {
         if (s instanceof Step.AwaitPaths a && stand.standing()) return "standing while the walks compute (its own bound pathCost.firstAnswerWaitS " + a.waitS() + " s; rule 22)";
         if (s instanceof Step.ToBand && !bandWalking && bandCell != null) return "the priced path to " + Jobs.fmt(bandCell) + " is not known yet (its own bound steps.stepMaxS)";
         if (s instanceof Step.Smelt || s instanceof Step.Cook) {
-            long now = System.currentTimeMillis();
+            long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
             for (var j : c.crafting.furnaces().all())
                 if (!j.stalled && j.remaining() > 0 && j.startedAt >= stepStartMs && now < j.dueAt + io.github.mojolowjo.entropybot.craft.FurnaceJobs.slackMs())
                     return io.github.mojolowjo.entropybot.craft.FurnaceJobs.waitStatus(j, now) + " (its own watch furnaceJobs.stallMs)";
@@ -359,6 +369,12 @@ public final class StepHands implements Steps.Hands {
         return c.aaRuntime == null ? List.of() : c.aaRuntime.orderReserves();
     }
 
+    /** deposit-kept, steps: the bag less the other orders' -d amounts (the skip check, the dry run, a repair). */
+    @Override public io.github.mojolowjo.entropybot.aa.moves.StepNeeds.Bag freeBag() {
+        var bag = bag();
+        return c.aaRuntime == null ? bag : io.github.mojolowjo.entropybot.aa.moves.StepNeeds.less(bag, c.aaRuntime.keptFromOthers());
+    }
+
     /** 0.39.z34: the bag as the step checks see it: the player's main inventory (one pass of its slots per look). */
     @Override public io.github.mojolowjo.entropybot.aa.moves.StepNeeds.Bag bag() {
         if (Minecraft.getInstance().player == null) return null;
@@ -405,7 +421,7 @@ public final class StepHands implements Steps.Hands {
         LocalPlayer p = Minecraft.getInstance().player;
         if (p == null) return "error: not in a world";
         live.begin(s, p);                        // 0.39.z71: the monitor's made baseline (before the step takes or makes anything)
-        stepStartMs = System.currentTimeMillis();
+        stepStartMs = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         // 0.39.z66 item 1 (run X 08:38:24, 08:40:39): AA's own put-back holding the slot is halted for every step kind - a
         // job step would answer "busy" and end the order's run, a Baritone step (collect, chop) would lose control to it
         String halt = c.haltRestoreFor(s.text());
@@ -503,6 +519,17 @@ public final class StepHands implements Steps.Hands {
         }
     }
 
+    /**
+     * job-planner-stick, review round 3: the step watch's timeout of a caving step is the caving's minutes end
+     * (FactChange.caveStopped: ONE fact for both ends, keyed by the ore the round mined), read here while the caving's
+     * state is still there (the cancel that follows ends it STOPPED, which says no fact). Every other step: none.
+     */
+    @Override public io.github.mojolowjo.entropybot.aa.moves.FactChange.Fact timedOut(Step s, String out) {
+        Caving cv = caving;
+        if (!(s instanceof Step.Cave k) || cv == null) return null;
+        return io.github.mojolowjo.entropybot.aa.moves.FactChange.caveStopped(k, cv.mined, cv.passagesLeft, out);
+    }
+
     @Override public void cancel(String why) {
         try {
             if (mining) {
@@ -515,6 +542,10 @@ public final class StepHands implements Steps.Hands {
             if (fishing != null) fishing.end();
             if (vein != null) vein.stop();
             if (deposit != null) {
+                // review 4 (point 2): a cancel between the clicks and the count still hands over what went in
+                // merge review 2026-11-25 (14): and the leg ends there, so a pause's resume (putDiffers) sees what went in
+                // and never puts it again; a task cancel read the put first, so this is nothing then
+                if (c.aaRuntime != null) c.aaRuntime.putLegOver(deposit.putItems(), false);
                 LocalPlayer dp = Minecraft.getInstance().player;
                 if (dp != null && Gui.open(dp)) Gui.close(dp);
                 io.github.mojolowjo.entropybot.aa.moves.JobHands.get().stop(why);
@@ -555,6 +586,16 @@ public final class StepHands implements Steps.Hands {
             LOG.warn("[entropybot] steps: cancel of {} ({}) failed: {}", step == null ? "-" : step.text(), why, e.toString());
         }
         reset();
+    }
+
+    /**
+     * job-hold-sight (worlds run 4 w037, w039): the feet when they stand under ground (Jobs.underGround, the planner's own
+     * test), null: on the surface, or no level. A cut that got nothing from there is the place's fact (ChopEnd).
+     */
+    private static int[] feetUnder(LocalPlayer p) {
+        if (p == null || p.level() == null) return null;
+        int[] me = Jobs.here(p);
+        return Jobs.underGround(p.level(), me[0], me[1], me[2]) ? me : null;
     }
 
     /** A collect / chop ended: the policy intent back to travel (the fork process put its own settings back). */
@@ -724,15 +765,38 @@ public final class StepHands implements Steps.Hands {
                 return follow("walk", () -> c.stepJob("walk " + x + " " + y + " " + z, () -> c.walkNearTo(p, x, y, z)));
             }
         }, this::requestStatus);
+        // deposit-goal stage 4: the planned put (a chest given: the deposit goal's step) starts here - what is owed goes on
+        // its way (the take-back cutoff); its end is read with the task's (AaRuntime.putOver). The strip order's deposit
+        // and the plain aa deposit carry no chest and are unchanged
+        if (d.chest() != null) {
+            if (c.aaRuntime == null) return "error: deposit: the put to the chest at " + d.chestText() + " has no owed store (aa not loaded)";
+            // stage 4 review: the step's items were fixed at the plan; what is owed may have changed since (a line came due,
+            // a take-back) - then the put does not start, said, and the goal plans again from what is owed; never send on
+            // its way what is not put. Review 2 (fault 3): not a failed step - a failed Deposit charges the chest's key
+            // (NeedChain.sourceKey), and a stale plan is not the chest's fault. The step ends with nothing put; the owed
+            // amount is untouched, so the deposit goal stays and the run's nothing-gained end is counted failed (FastEnd)
+            String differs = c.aaRuntime.putDiffers(d.only());
+            if (differs != null) { deposit = null; instant = "ok: no put - " + differs; return null; }
+        }
         String[] inst = new String[1];
         String r = deposit.start(p, inst);
+        // review 3 (fault 1): the put goes on its way only when the leg really starts - an instant end ("none of X in the
+        // bag": nothing is put) sends nothing on its way, the owed amount stays owed and the goal's run is a nothing-gained
+        // end (FastEnd, said); never a put counted as in the chest that moved nothing
+        if (d.chest() != null && r == null && inst[0] == null) c.aaRuntime.putStarted();
         if (inst[0] != null) { instant = inst[0]; deposit = null; }
         return r;
     }
 
     private Car.Status depositStatus(LocalPlayer p) {
         Car.Status st = deposit.tick(p);
-        if (st.state() != Car.State.RUNNING) deposit = null;
+        if (st.state() != Car.State.RUNNING) {
+            // review 2 (fault 2): what the planned put moved, so a failed put owes only the rest (AaRuntime.putOver)
+            // review 5: and that part comes off the owed amount now, so an in-run re-plan never asks for it again
+            // merge review 2026-11-25 (1): and whether the step itself ended done (the task's end counts the put reached only then)
+            if (c.aaRuntime != null) c.aaRuntime.putLegOver(deposit.putItems(), st.state() == Car.State.DONE);
+            deposit = null;
+        }
         return st;
     }
 
@@ -975,7 +1039,7 @@ public final class StepHands implements Steps.Hands {
         caving = new Caving();
         caving.step = k;
         caving.dim = dim;
-        caving.startMs = System.currentTimeMillis();
+        caving.startMs = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         caving.fam = io.github.mojolowjo.entropybot.sense.KnownOre.familyOf(k.family());
         f = sg.caveFacts(dim, k.x(), k.y(), k.z());
         caving.seenAtStart = f.cellCount() - f.unseen();
@@ -995,7 +1059,7 @@ public final class StepHands implements Steps.Hands {
         var idx = pass.caveIndex();
         Step.Cave k = cv.step;
         int[] me = Jobs.here(p);
-        long nowMs = System.currentTimeMillis();
+        long nowMs = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         // run EK: the record's cells come from ChunkPass's one budgeted feeder (Sightings.caveFeed); the step only reads it
         // D15 pass three (run JAK: 234 cells "seen" by a 3 s walk): seen is looked at - the stand's cells in the eyes' cone
         // and the ore rays' range (seen.coneDeg, seen.range), as the rays cover them; a cell walked past behind the back is not
@@ -1147,7 +1211,7 @@ public final class StepHands implements Steps.Hands {
                 !java.util.Arrays.equals(me, cv.firstFeet));
         var next = io.github.mojolowjo.entropybot.cave.CaveWalk.next(cv.mined, k.n(), minutes, k.minutes(), f, found.passages(),
                 left, me, io.github.mojolowjo.entropybot.aa.moves.Step.Collect.MINE_SIGHT,
-                new int[]{k.x(), k.y(), k.z()}, cv.dropped, found.capped(), cv.reflooded, pocket, caveDensity(f, cv.fam));   // pass three: the capped flood goes on from its farthest ends     // pass two: the mouth, when no passage is found from the feet; run EN: the dropped passed over
+                new int[]{k.x(), k.y(), k.z()}, cv.dropped, found.capped(), cv.reflooded, pocket, caveDensity(f, cv.fam), k.planS());   // pass three: the capped flood goes on from its farthest ends     // pass two: the mouth, when no passage is found from the feet; run EN: the dropped passed over
         switch (next) {
             case io.github.mojolowjo.entropybot.cave.CaveWalk.Stop s -> {
                 return caveEnd(s.end(), s.why() + (cv.drops.isEmpty() ? "" : "; dropped: " + String.join("; ", cv.drops)));
@@ -1541,7 +1605,7 @@ public final class StepHands implements Steps.Hands {
         if (b != null) Jobs.cancel(b);
         var sg = io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE.sightings();
         Step.Cave k = cv.step;
-        double minutes = (System.currentTimeMillis() - cv.startMs) / 60000.0;   // structural: ms a minute
+        double minutes = (io.github.mojolowjo.entropybot.aa.brain.GameClock.ms() - cv.startMs) / 60000.0;   // structural: ms a minute
         io.github.mojolowjo.entropybot.sense.CaveRecord.Facts after = null;
         if (sg != null) {
             // D15 pass two: the step's end re-opens the planner's cave price - the step's last passage measure is stored
@@ -1551,7 +1615,7 @@ public final class StepHands implements Steps.Hands {
             // review 4: a walk that saw no cell and mined no ore holds the cave until something new is known (no loop); an owner's
             // stop judges nothing (57db13b7 review (b)); FK fix: a stop for a stall is the walk's own verdict (CaveWalk.judged)
             Boolean gained = io.github.mojolowjo.entropybot.cave.CaveWalk.judged(end, why, seenNow > cv.seenAtStart || cv.mined > 0);
-            sg.caveWalked(cv.dim, k.x(), k.y(), k.z(), minutes, cv.oreSeen, System.currentTimeMillis(), gained);
+            sg.caveWalked(cv.dim, k.x(), k.y(), k.z(), minutes, cv.oreSeen, io.github.mojolowjo.entropybot.aa.brain.GameClock.ms(), gained);
             // D15 pass three (run JAK): a DONE cave is held done in its record (not entered again until more of it is known)
             if (end == io.github.mojolowjo.entropybot.cave.CaveWalk.End.DONE) sg.caveDone(cv.dim, k.x(), k.y(), k.z(), why);
             after = sg.caveFacts(cv.dim, k.x(), k.y(), k.z());
@@ -1567,8 +1631,9 @@ public final class StepHands implements Steps.Hands {
         // record not loaded stays a plain end (said; rule 15 for the latter).
         int[] entry = {k.x(), k.y(), k.z()};
         switch (end) {
-            case DONE, NO_BRANCH, NO_PROGRESS -> io.github.mojolowjo.entropybot.aa.moves.FactChange.caveEnded(entry, end.name(), why);
-            case MINUTES -> io.github.mojolowjo.entropybot.aa.moves.FactChange.caveMinutes(entry, cv.mined, cv.passagesLeft, why);
+            case DONE, NO_BRANCH, NO_PROGRESS -> io.github.mojolowjo.entropybot.aa.moves.FactChange.caveEnded(entry, k.family(), end.name(), why);
+            case MINUTES -> io.github.mojolowjo.entropybot.aa.moves.FactChange.say(io.github.mojolowjo.entropybot.aa.moves.FactChange.caveStopped(k, cv.mined, cv.passagesLeft, why));   // the one fact of both ends (the step watch's timeout: timedOut above)
+            case DEARER -> io.github.mojolowjo.entropybot.aa.moves.FactChange.caveDearer(entry, k.family(), cv.mined, cv.passagesLeft, why);   // cave-guard: the same kind of fact as its minutes
             default -> { }
         }
         return Car.Status.failed(line);
@@ -1698,6 +1763,12 @@ public final class StepHands implements Steps.Hands {
             var lv = net.minecraft.client.Minecraft.getInstance().level;
             return lv != null && lv.canSeeSky(new BlockPos(x, y, z));
         }
+
+        /** shaft-goal: the done test's own reader (Jobs.belowSurface reads it too); no level: not out, so a hole. */
+        @Override public boolean hole(int x, int y, int z) {
+            var lv = net.minecraft.client.Minecraft.getInstance().level;
+            return lv == null || Jobs.holeDepth(lv, x, y, z) > 0;
+        }
     };
 
     // ---- the item actions and the mine steps: the typed step calls its method (never a verb line), its job's request ----
@@ -1710,7 +1781,7 @@ public final class StepHands implements Steps.Hands {
         String me = c.owner();
         return switch (s) {
             case Step.Craft k -> c.stepJob(s.text(), () -> c.crafting.craft(p, k.item() + " " + k.n(), null));
-            case Step.Smelt k -> c.stepJob(s.text(), () -> c.crafting.smelt(p, k.item() + " " + k.n() + (k.here() ? " here" : "")));
+            case Step.Smelt k -> c.stepJob(s.text(), () -> c.crafting.smelt(p, k.item() + " " + k.n() + (k.here() ? " here" : ""), k.fuel()));
             case Step.Cook k -> {
                 String t = io.github.mojolowjo.entropybot.farm.Cooking.smeltText(k.item() + " " + k.n());
                 yield t == null ? now("error: " + s.text() + ": " + io.github.mojolowjo.entropybot.farm.Cooking.USAGE) : c.stepJob(s.text(), () -> c.crafting.smelt(p, t));
@@ -1745,6 +1816,8 @@ public final class StepHands implements Steps.Hands {
             case Step.Shelter k -> c.stepJob(s.text(), () -> ShelterJob.start(c, p, "", true, me));
             case Step.Sleep k -> c.stepJob(s.text(), () -> SleepJob.start(c, p, ""));
             case Step.Wait k -> c.stepJob(s.text(), () -> c.jobs.startWait(String.valueOf(k.seconds())));
+            // job-deposit-park-wake review 1: the deposit goal's wake leg - Baritone's run-away goal as a travel job
+            case Step.MoveAway k -> c.stepJob(s.text(), () -> c.jobs.startAway(s.text(), new int[]{k.x(), k.y(), k.z()}, k.dist()));
             case Step.GoBase k -> c.stepJob(s.text(), () -> c.goBase(p));
             case Step.Come k -> c.stepJob(s.text(), () -> c.comeTo(me, p));
             case Step.Give k -> c.stepJob(s.text(), () -> {
@@ -1812,11 +1885,15 @@ public final class StepHands implements Steps.Hands {
         // job-side (run JAY 07:27: the band way's side-step "goto -165 19 -41 ... inside stone and there's no free spot within
         // 3 blocks"): every Step.Walk is a mod step, so none runs walkTo's free-spot test (a chooser, RULES); the owner's typed
         // goto keeps it
-        String r = follow(w.text(), () -> c.stepJob(w.text(), () -> c.walkNearTo(p, w.x(), w.y(), w.z())));
+        String r = follow(w.text(), () -> c.stepJob(w.text(), () -> c.walkNearTo(p, w.x(), w.y(), w.z(), w.near())));
         if (r != null) return r;
+        // front door F3: a walk on our nav already has its goal (GoalNear for a near walk); Baritone's goals below are for
+        // a walk Baritone took (nav.front 0, or our nav refused it at the start)
         if (c.jobs.running() && "travel".equals(c.jobs.job.type)) {
-            walkJob = c.jobs.job;
-            if (w.near() > 0 && walkJob.finalGoal != null) {
+            walkJob = c.jobs.job;                         // F3 review 2: every walk's job, so walkStatus reads its shortEnd
+            if (walkJob.ours) {
+                // our nav drives it with its own goal
+            } else if (w.near() > 0 && walkJob.finalGoal != null) {
                 walkJob.finalGoal = new GoalNear(new BlockPos(w.x(), w.y(), w.z()), w.near());   // the far walk's last leg
             } else if (walkJob.finalGoal == null) {
                 // 0.39.z47 (item 4): the chain's walk starts Baritone on the path its price kept (LivePathPrice.walk: the
@@ -2047,26 +2124,48 @@ public final class StepHands implements Steps.Hands {
 
     // ---- Baritone's MineProcess: a tree, a block to collect ----
 
+    /**
+     * The cut's start. w058-2 (cloud tester 2, probe round 3, 2026-11-23: "aa want acacia_log 16" ran "cut 1 logs - Baritone's
+     * chop process on 20 block kind(s)", broke acacia_wood only, the next cut read "until 67 in the bag" = 51 bark + 16): the
+     * blocks are the ones whose DROP is the word the cut is for, by the collect's own source set ({@link #plainSources} for
+     * an item, AaRuntime.sourceBlocksOf for a tag word - the set the planner's tree lookup reads too, rule 23), kept where
+     * the game tags them as logs and the owner's logs kind holds them (ChopSet, read through CutFacts: the planner's lookup
+     * passes over the same kinds and sizes the tree by the same set); the bag count is the word's items only
+     * ({@link #memberIds} for a tag). The loot book not loaded: the not-known refusal (rule 15), never the whole tag.
+     */
     private String chop(LocalPlayer p, Step.ChopTree t) {
+        String word = t.word();
+        boolean plain = io.github.mojolowjo.entropybot.aa.NeedChain.plain(word);
+        // the sources, the game's logs tag and the owner's logs kind (less what "kinds logs exclude" left out): CutFacts, the
+        // one place the planner's tree lookup and its refusal up front read too (review of w058-2, rule 23 (2))
+        var pick = c.cutFacts.pick(word);
+        if (!pick.ok()) return "error: " + t.text() + ": " + pick.refusal();
         List<Block> blocks = new ArrayList<>();
-        if (t.log() != null) {
-            Block b = BuiltInRegistries.BLOCK.getOptional(ResourceLocation.tryParse(t.log())).orElse(null);
-            if (b == null) return "error: no block " + t.log();
-            blocks.add(b);
-        } else {
-            // the owner's logs kind (the game's log tag, less what "kinds logs exclude" left out)
-            for (String id : c.vocab.expand("logs")) {
-                Block b = BuiltInRegistries.ITEM.getOptional(ResourceLocation.tryParse(id)).map(Block::byItem).orElse(net.minecraft.world.level.block.Blocks.AIR);
-                if (b != net.minecraft.world.level.block.Blocks.AIR && b.defaultBlockState().is(BlockTags.LOGS) && !blocks.contains(b)) blocks.add(b);
-            }
-        }
-        if (blocks.isEmpty()) return "error: no log block left in the logs kind (kinds logs)";
-        // 0.39.z36 (S42): the cut's source (its log or the logs kind, at its tree): an end with none got is its changed fact
-        mineSource = t.log() != null ? t.log() : "logs";
+        for (String bid : pick.kept()) BuiltInRegistries.BLOCK.getOptional(ResourceLocation.tryParse(bid)).ifPresent(b -> { if (!blocks.contains(b)) blocks.add(b); });
+        LOG.info("[entropybot] steps: {} - the log blocks that drop {} (the game's loot data): {}", t.text(), io.github.mojolowjo.entropybot.aa.NeedChain.shw(word), pick.line());
+        // 0.39.z36 (S42): the cut's source (the logs kind, at its tree): an end with none got is its changed fact
+        mineSource = "logs";
         if (t.at() != null) mineFrom = "at " + t.at()[0] + " " + t.at()[1] + " " + t.at()[2];
+        return mine(p, blocks, plain ? List.of(word) : memberIds(word), t.logs(), "cut " + t.logs() + " " + io.github.mojolowjo.entropybot.aa.NeedChain.shw(word));
+    }
+
+    /**
+     * The blocks that give a plain item: the game's loot data (LootBook), and the block of the item itself when it gives it
+     * (0.39.z66 item 2: Nearby.sourceBlocks, the chain's own pairing - an iron_ore block drops raw_iron, not iron_ore). The
+     * one read of the collect and the cut (w058-2).
+     */
+    static java.util.Set<String> plainSources(String id, io.github.mojolowjo.entropybot.aa.brain.LootBook book) {
+        return io.github.mojolowjo.entropybot.aa.Nearby.sourceBlocks(id, book, AaRuntime::ownBlock);
+    }
+
+    /** TAG_NEEDS: every item a need word takes (a tag's members by the game's tag index): what a tag collect or cut counts in the bag. */
+    private static List<String> memberIds(String word) {
         List<String> ids = new ArrayList<>();
-        for (Block b : blocks) ids.add(BuiltInRegistries.ITEM.getKey(b.asItem()).toString());
-        return mine(p, blocks, ids, t.logs(), "cut " + t.logs() + " " + (t.log() == null ? "logs" : t.log().replaceFirst("^minecraft:", "")));
+        for (var it : BuiltInRegistries.ITEM) {
+            String iid = BuiltInRegistries.ITEM.getKey(it).toString();
+            if (io.github.mojolowjo.entropybot.aa.NeedChain.gives(word, iid)) ids.add(iid);
+        }
+        return ids;
     }
 
     /** 0.39.z76 send-back 2 (run AP): the running collect's priced spot (null: none named) and the feet's metres from it at the start. */
@@ -2079,11 +2178,9 @@ public final class StepHands implements Steps.Hands {
         collectStartDist = k.dist(Jobs.here(p));
         if (!io.github.mojolowjo.entropybot.aa.NeedChain.plain(k.item())) return collectAny(p, k);
         String id = k.item().contains(":") ? k.item() : "minecraft:" + k.item();
-        // the blocks that give it: the game's loot data (LootBook), and the block of the item itself when it gives it
-        // (0.39.z66 item 2: Nearby.sourceBlocks, the chain's own pairing - an iron_ore block drops raw_iron, not iron_ore)
         List<Block> blocks = new ArrayList<>();
         var book = c.aaRuntime == null ? null : c.aaRuntime.currentLootBook();
-        for (String bid : io.github.mojolowjo.entropybot.aa.Nearby.sourceBlocks(id, book, AaRuntime::ownBlock))
+        for (String bid : plainSources(id, book))
             BuiltInRegistries.BLOCK.getOptional(ResourceLocation.tryParse(bid)).ifPresent(b -> { if (!blocks.contains(b)) blocks.add(b); });
         if (blocks.isEmpty()) return "error: no block gives " + k.item() + (book == null || book.isEmpty() ? " (no loot data in this world)" : " (the game's loot data)");
         return mine(p, blocks, List.of(id), k.n(), "collect " + k.n() + " " + k.item());
@@ -2268,12 +2365,7 @@ public final class StepHands implements Steps.Hands {
         List<Block> blocks = new ArrayList<>();
         for (String bid : c.aaRuntime.sourceBlocksOf(word)) BuiltInRegistries.BLOCK.getOptional(ResourceLocation.tryParse(bid)).ifPresent(blocks::add);
         if (blocks.isEmpty()) return "error: no block gives any of " + k.item() + " (the game's loot data and tags)";
-        List<String> ids = new ArrayList<>();
-        for (var it : BuiltInRegistries.ITEM) {
-            String iid = BuiltInRegistries.ITEM.getKey(it).toString();
-            if (io.github.mojolowjo.entropybot.aa.NeedChain.gives(word, iid)) ids.add(iid);
-        }
-        return mine(p, blocks, ids, k.n(), "collect " + k.n() + " " + k.item());
+        return mine(p, blocks, memberIds(word), k.n(), "collect " + k.n() + " " + k.item());
     }
 
     /** chop B1: blocks the game tags as logs go to the fork's chop process (the whole tree); ores too (S26, {@link #allOres}); others to the mine process. */
@@ -2338,7 +2430,7 @@ public final class StepHands implements Steps.Hands {
                 if (!b.getChopProcess().isActive()) {          // it ended at its start (none in range): its own reason
                     endMining();
                     String end = endOf(b.getChopProcess().lastEnd());
-                    ChopEnd.zeroGot(0, mineSource, mineFrom, end);   // 0.39.z36 (S42): none got: the source fact, the order re-plans
+                    ChopEnd.zeroGot(0, mineSource, mineFrom, end, component ? null : feetUnder(p));   // 0.39.z36 (S42): none got: the source fact, the order re-plans; job-hold-sight: from under ground the place's
                     return "error: " + what + ": " + end;
                 }
             } else if (veining) {
@@ -2446,8 +2538,9 @@ public final class StepHands implements Steps.Hands {
             // chop: the whole tree is the job; the process ends itself (the count is checked between trees) with its reason
             if (b == null) return Car.Status.failed("baritone not loaded");
             if (b.getChopProcess().isActive() || Core.INSTANCE.reflexes.hold()) return Car.Status.running(miningWhat + ": " + got + " of " + want + " (Baritone's chop)");
+            boolean tree = !component;           // read before endMining clears the hand's state
             endMining();
-            return ChopEnd.of(miningWhat, got, want, endOf(b.getChopProcess().lastEnd()), mineSource, mineFrom, dropsGot(p));
+            return ChopEnd.of(miningWhat, got, want, endOf(b.getChopProcess().lastEnd()), mineSource, mineFrom, dropsGot(p), tree && got <= 0 ? feetUnder(p) : null);
         }
         if (veining) return veinStatus(p, b, got);
         if (got >= want) {
@@ -2740,14 +2833,20 @@ public final class StepHands implements Steps.Hands {
                 drySteppingMs = System.currentTimeMillis();
                 return null;
             }
+            // the owner's yes 2026-11-21 ("no dig-down from a wet start"): the base block's dig ends here with the place's
+            // fact, the order re-plans (a band walk digs on as before, priced times band.wetBreakFactor)
+            if (t.until() != null) return wetStart(t, st, "no dry standable cell is within " + io.github.mojolowjo.entropybot.aa.brain.Tuning.i("band.dryStepM") + " blocks (band.dryStepM)");
             LOG.info("[entropybot] steps: {} - the start {} is wet and no dry standable cell is within {} blocks (band.dryStepM): digging from here, priced times band.wetBreakFactor",
                     t.text(), Jobs.fmt(st.cell()), io.github.mojolowjo.entropybot.aa.brain.Tuning.i("band.dryStepM"));
+        } else if (!dry && t.until() != null && y > t.target(y)) {
+            return wetStart(t, st, "the walk to a dry column ended on a wet one");
         }
         drySteppingMs = 0;
         bandStart = st;
         bandCell = new int[]{st.cell()[0], t.target(st.cell()[1]), st.cell()[2]};
         if (t.until() != null) digFrom = st.cell().clone();
-        bandMs0 = System.currentTimeMillis();
+        bandMs0 = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
+        bandWallMs0 = System.currentTimeMillis();
         bandLines0 = io.github.mojolowjo.entropybot.baritone.BaritoneHook.lines();
         bandSolid0 = solidYs(p, bandCell[0], bandCell[2], st.cell()[1] - 1, bandCell[1]);
         bandLeg = io.github.mojolowjo.entropybot.aa.moves.BandLegCount.start(bandLeg, prevSegBroken, st.cell()[1], bandCell[1], bandMs0, Tuning.get("band.legCarryS"));
@@ -2767,6 +2866,15 @@ public final class StepHands implements Steps.Hands {
         LOG.info("[entropybot] steps: {} - Baritone's priced path to {} (the band's nearest Y under the search's start {}{}; walked once its path is known)", t.text(), Jobs.fmt(bandCell),
                 Jobs.fmt(st.cell()), st.standable() ? "" : " - it has no floor: a no-path from it is not known, never the band's fact");
         return null;
+    }
+
+    /** The owner's yes 2026-11-21: the base block's dig does not start from a wet cell - its place's fact, the failed start's words. */
+    private String wetStart(Step.ToBand t, Start st, String why) {
+        String w = "the start " + Jobs.fmt(st.cell()) + " is wet (in water, no floor, or a fluid under it) and " + why + ": no dig down from a wet start";
+        LOG.info("[entropybot] steps: {} - {}", t.text(), w);
+        io.github.mojolowjo.entropybot.aa.moves.FactChange.digDown(w);
+        drySteppingMs = 0;
+        return "error: " + w;
     }
 
     /** job-dig2: the leg digs on Baritone's own search (no price asked; the band price stands). */
@@ -2866,7 +2974,7 @@ public final class StepHands implements Steps.Hands {
                 int[] from = digFrom == null ? Jobs.here(p) : digFrom;
                 String why = t.capFact(from);
                 if (b != null) Jobs.cancel(b);
-                io.github.mojolowjo.entropybot.aa.moves.FactChange.band(t.minY(), t.maxY(), why);     // the order re-plans without this dig
+                io.github.mojolowjo.entropybot.aa.moves.FactChange.digDown(why);     // the order re-plans without a dig down near here
                 return Car.Status.failed(t.text() + ": " + why);
             }
         } else if (y >= t.minY() && y <= t.maxY()) {
@@ -2886,7 +2994,9 @@ public final class StepHands implements Steps.Hands {
             // job-digpace: the column turned wet mid-dig; the water cause is named, the band way's side-step takes over
             Jobs.cancel(b);
             String why = bandStopped(p, t, "water came into the column mid-dig");
-            io.github.mojolowjo.entropybot.aa.moves.FactChange.band(t.minY(), t.maxY(), why);
+            // tester run 10: the base block's dig holds the PLACE (its band's Y moves with the feet); a band walk its band
+            if (t.until() != null) io.github.mojolowjo.entropybot.aa.moves.FactChange.digDown(why);
+            else io.github.mojolowjo.entropybot.aa.moves.FactChange.band(t.minY(), t.maxY(), why);
             return Car.Status.failed(t.text() + ": " + why);
         }
         if (!bandWalking && bandCell != null) {
@@ -2896,7 +3006,7 @@ public final class StepHands implements Steps.Hands {
             Start st = bandStart != null ? bandStart : searchStart(b, p);
             var next = io.github.mojolowjo.entropybot.aa.moves.BandLeg.of(a, st.cell(), st.standable());
             // job-dig2 (run JAU): not known, or still computing past band.askWaitS - Baritone digs on its own path, never an end
-            if (io.github.mojolowjo.entropybot.aa.moves.BandDirect.handOver(next.act(), System.currentTimeMillis() - bandMs0, Tuning.get("band.askWaitS"))) {
+            if (io.github.mojolowjo.entropybot.aa.moves.BandDirect.handOver(next.act(), System.currentTimeMillis() - bandWallMs0, Tuning.get("band.askWaitS"))   /* wall clock: the wait is for a background search's real compute */) {
                 bandDirect(b, t, next.why());
                 return Car.Status.running(t.text() + ": digging on Baritone's own path to " + Jobs.fmt(bandCell) + " (the price not known yet)");
             }
@@ -2941,7 +3051,7 @@ public final class StepHands implements Steps.Hands {
                 // job-dig3 (rule 15): a not-known end repeating at one column is a fact about that column - held, side-step
                 int tries = Tuning.i("band.notKnownTries");
                 double win = Tuning.get("band.notKnownWindowS");
-                if (io.github.mojolowjo.entropybot.aa.moves.BandHold.notKnown(bandCell[0], bandCell[1], bandCell[2], System.currentTimeMillis(), tries, win)) {
+                if (io.github.mojolowjo.entropybot.aa.moves.BandHold.notKnown(bandCell[0], bandCell[1], bandCell[2], io.github.mojolowjo.entropybot.aa.brain.GameClock.ms(), tries, win)) {
                     String why = io.github.mojolowjo.entropybot.aa.moves.BandHold.words(bandCell[0], bandCell[2], tries, win);
                     LOG.info("[entropybot] steps: {} - {}", t.text(), why);
                     io.github.mojolowjo.entropybot.aa.moves.FactChange.band(t.minY(), t.maxY(), why);
@@ -2971,13 +3081,15 @@ public final class StepHands implements Steps.Hands {
         if (every <= 0 || now - bandProbeMs < every) return;
         bandProbeMs = now;
         int fromY = bandStart != null ? bandStart.cell()[1] : y;
-        long secs = (now - bandMs0) / 1000;   // structural: ms to s
+        long secs = (io.github.mojolowjo.entropybot.aa.brain.GameClock.ms() - bandMs0) / 1000;   // structural: ms to s
         LOG.info("[entropybot] band probe: {} - y {} ({} levels, {} s), feet in water {}, head in water {}, on ground {}, Baritone active {}",
                 t.text(), y, fromY - y, secs, p.isInWater(), p.isUnderWater(), p.onGround(), b.getCustomGoalProcess().isActive());
     }
 
     /** job-band2: the band leg's start time, Baritone's line count then, and the solid cells of its column then (the Ys). */
     private long bandMs0;
+    /** The same start on the wall clock: band.askWaitS waits on a background path price (real compute). */
+    private long bandWallMs0;
     private long bandLines0;
     private java.util.Set<Integer> bandSolid0 = java.util.Set.of();
 
@@ -3009,7 +3121,7 @@ public final class StepHands implements Steps.Hands {
         int[] from = bandStart != null ? bandStart.cell() : digFrom;
         int fromY = from == null ? y : from[1];
         int broken = segBroken(p);
-        long now = System.currentTimeMillis();
+        long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         // job-tunnel2 (run JAT): the whole leg's counts - from its first start, over every segment the re-plans restarted
         String r = bandLeg != null ? io.github.mojolowjo.entropybot.aa.moves.BandLegCount.reached(bandLeg, y, now, broken)
                 : io.github.mojolowjo.entropybot.aa.moves.BandEnd.reached(fromY, y, (now - bandMs0) / 1000.0, broken);   // structural: ms to s

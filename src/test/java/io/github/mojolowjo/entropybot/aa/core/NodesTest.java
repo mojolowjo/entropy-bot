@@ -225,7 +225,7 @@ class NodesTest {
         in.torches = 200;
         in.health = 10;
         v = in.vector();
-        assertEquals(1f, v[9], "torches capped");
+        assertEquals(1f, v[8], "torches capped");      // m0j 2026-11-28: the creeper input went (index 4)
         assertEquals(0.5f, v[0]);
     }
 

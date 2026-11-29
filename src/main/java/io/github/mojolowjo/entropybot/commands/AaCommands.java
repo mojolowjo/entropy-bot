@@ -27,7 +27,7 @@ final class AaCommands {
     }
 
     /** 0.39.z27: the help's headings in order; "areas and tags" comes from VerbTable's area row (the owner verb). */
-    static final List<String> GROUPS = List.of("orders", "areas and tags", "stations", "caves", "status", "tuning", "help");
+    static final List<String> GROUPS = List.of("orders", "areas and tags", "stations", "caves", "status", "tuning", "driving tests", "help");
     static final String AREAS = "areas and tags";
 
     /** aa do / use (and their debug forms) while aa is off. */
@@ -59,13 +59,15 @@ final class AaCommands {
         String O = "orders", S = "status", T = "tuning";
         // ---- orders
         v("want", (c, aa, vb, a) -> aa.want(a),
-                f(O, "want <item|group> [n] [high|low]", "get that item or group (vanilla or modded, from the game's data); high|low = its priority"),
-                f(O, "want <item> [n], <item> [n], ... [high|low]", "several orders at once, done in list order"),
-                f(O, "want deposit", "put the bag's items away in the chests"),
+                f(O, "want <item|group> [n] [-d] [high|low]", "get that item or group; -d = into the main chest when the line ends; high|low = priority"),
+                f(O, "want <item> [n] [-d], <item> [n], ... [deposit]", "several orders at once, in list order; a trailing deposit = all of them into the main chest"),
                 f(O, "want strip <ore[ amount]>[,...] [<feet y>] [<heading>]", "dig a strip mine for those ores (at that feet height, that way)"));
-        v("drop", (c, aa, vb, a) -> aa.drop(a), f(O, "drop <item>|all", "drop that order, or every order"));
+        // owner 2026-11-13: "drop" throws items on the floor; "cancel" is what drop was (the order leaves the list)
+        v("cancel", (c, aa, vb, a) -> aa.cancel(a), f(O, "cancel <item>|all", "cancel that order, or every order"));
+        // kept short: the aa help is at the whisper cap. "all" = the whole bag; a -d order's amount stays (DropPlan)
+        v("drop", (c, aa, vb, a) -> aa.dropItems(a), f(O, "drop <item|all> [n]", "throw it on the floor (-d items stay)"));
         v("goals", (c, aa, vb, a) -> aa.goalsText(), f(O, "goals", "the orders waiting, in turn"));
-        v("go", (c, aa, vb, a) -> aa.slow.go(), f(O, "go (the slow mode's next step)", "slow mode: run the next step"));
+        v("go", (c, aa, vb, a) -> aa.slow.go(), f(O, "go (slow mode's next step)", "slow mode: run the next step"));
         v("skip|do|use|pick|ask", (c, aa, vb, a) -> {
             if (!aa.on()) return OFF;
             return aa.manual(vb, a);
@@ -87,7 +89,8 @@ final class AaCommands {
                 f("stations", "station clear <station kind>", "forget the main of that kind"));
         v("deposit", (c, aa, vb, a) -> MainStationsLive.deposit(c, a),
                 f("stations", "deposit", "the chests the deposit uses, the main first"),
-                f("stations", "deposit <x y z>", "that chest becomes the deposit's main"));
+                f("stations", "deposit <x y z>", "that chest becomes the deposit's main"),
+                f("stations", "deposit <item> <n>, ...", "put exactly those amounts into the main chest (says what the bag holds)"));
         v("stations", (c, aa, vb, a) -> {
             String r = OwnerReads.stations(a, io.github.mojolowjo.entropybot.aa.StationBook.now(), io.github.mojolowjo.entropybot.aa.StationBook.clock.getAsLong());
             if (r.startsWith("stations: forgot")) c.nearby.forget();       // the cached station answers go
@@ -104,8 +107,10 @@ final class AaCommands {
                 f("caves", "cave no", "label the air volume at my crosshair (or the nearest opening) not a cave"),
                 f("caves", "cave check", "the cave floor against your labels (precision, recall, misses)"));
         // ---- status
-        v("status", (c, aa, vb, a) -> aa.statusLine() + StripStep.liveLine() + aa.tuningLine() + "\n" + aa.reserveLine() + "\n" + io.github.mojolowjo.entropybot.aa.MainStations.now().line() + "\n" + aa.counts() + "\n" + aa.cavesLine() + "\n" + aa.lootLine() + "\n" + aa.gameDataLine() + (aa.on() ? "\n" + aa.brainCounters() + "\ndesires: " + String.join(" | ", aa.brainLines(5)) + "\n" + aa.goalsLine() + "\n" + aa.wantsLine() + "\nrungs: " + aa.ladderLine() + "\n" + aa.optionStatus() : ""),
+        v("status", (c, aa, vb, a) -> aa.statusLine() + StripStep.liveLine() + aa.tuningLine() + "\n" + aa.reserveLine() + "\n" + io.github.mojolowjo.entropybot.aa.MainStations.now().line() + "\n" + aa.counts() + "\n" + aa.cavesLine() + "\n" + aa.lootLine() + "\n" + aa.gameDataLine() + "\n" + io.github.mojolowjo.entropybot.engine.Reflexes.line() + (aa.on() ? "\n" + aa.brainCounters() + "\ndesires: " + String.join(" | ", aa.brainLines(5)) + "\n" + aa.goalsLine() + "\n" + aa.wantsLine() + "\nrungs: " + aa.ladderLine() + "\n" + aa.optionStatus() : ""),
                 f(S, "status", "who drives, the counters, the desires, goals and wants, each rung's reason"));
+        v("scenario", (c, aa, vb, a) -> ScenarioDump.command(aa, a),     // sim step 1 (to-do/simulator-plan.md)
+                f(S, "scenario", "write a simulator scenario file now (a note after it goes into the file's name)"));
         v("trail", (c, aa, vb, a) -> OwnerReads.trail(a),
                 f(S, "trail", "the way down: state, start, segments with ends and seconds, the climb work home"),
                 f(S, "trail clear", "forget the recorded way down"));
@@ -115,10 +120,13 @@ final class AaCommands {
         v("reserved", (c, aa, vb, a) -> OwnerReads.reservedText(aa.bb.reserved()),
                 f(S, "reserved", "the bag ledger: each item, its count, for which step"));
         v("why", (c, aa, vb, a) -> {
+            // deposit-goal stage 4: aa why deposit - the line's deposit goal alone (its owed items, plan or park, holds)
+            if (a != null && a.trim().equalsIgnoreCase(io.github.mojolowjo.entropybot.aa.brain.Goals.DEPOSIT_KEY)) return aa.depositWhy();
             List<String> d = aa.decisions();
             // STRUCTURE_BLOCKS: the station lookups this why reports, each with its own notes (skipped, priced); a way's
             // structure refusal is in that way's own option line (no global last state, 0.39.z26 fix 11)
-            String refusals = "\n" + aa.reserveLine() + "\n" + c.nearby.stationsLine(io.github.mojolowjo.entropybot.aa.brain.ItemWorth.CRAFT) + "\n" + c.nearby.stationsLine(io.github.mojolowjo.entropybot.aa.brain.ItemWorth.SMELT);
+            List<String> heldDeposits = aa.depositHeldLines();     // parked-holds: the order a line's deposit waits for
+            String refusals = (heldDeposits.isEmpty() ? "" : "\n" + String.join("\n", heldDeposits)) + "\n" + aa.reserveLine() + "\n" + c.nearby.stationsLine(io.github.mojolowjo.entropybot.aa.brain.ItemWorth.CRAFT) + "\n" + c.nearby.stationsLine(io.github.mojolowjo.entropybot.aa.brain.ItemWorth.SMELT);
             String opts = aa.on() ? "\ndesires (top 5):\n" + String.join("\n", aa.brainLines(5)) + "\n" + aa.wantsLine() + "\n" + aa.ideasLine() + "\n" + String.join("\n", aa.optionLines()) : "";
             if (d.isEmpty()) return "aa why: no decisions yet" + (aa.on() ? " (rungs: " + aa.ladderLine() + ")" + opts : " (aa is off)") + StripStep.liveLine() + refusals;
             List<String> last = d.subList(Math.max(0, d.size() - 10), d.size());
@@ -138,13 +146,13 @@ final class AaCommands {
         v("needs", (c, aa, vb, a) -> aa.needs(a), f(S, "needs on|off", "own needs on (an order: only worried hunger/danger cut in), or orders only (per world)"));             // orders-tier: saved per world
         v("forget", (c, aa, vb, a) -> a.equals("stations") ? c.nearby.forgetAllStations() : "usage: aa forget stations (drops every station record of mine in this world)",
                 f(S, "forget stations", "drop every station record of mine in this world"));
-        v("eat", (c, aa, vb, a) -> aa.order("eat", List.of(new io.github.mojolowjo.entropybot.aa.moves.Step.Eat())), f(S, "eat (the best food in the bag)", "eat the best food in the bag"));
-        v("scan", (c, aa, vb, a) -> aa.order("scan", List.of(new io.github.mojolowjo.entropybot.aa.moves.Step.Scan(false))), f(S, "scan (read the chests in reach)", "read the chests in reach"));
+        v("eat", (c, aa, vb, a) -> aa.order("eat", List.of(new io.github.mojolowjo.entropybot.aa.moves.Step.Eat())), f(S, "eat (best food in bag)", "eat the best food in the bag"));
+        v("scan", (c, aa, vb, a) -> aa.order("scan", List.of(new io.github.mojolowjo.entropybot.aa.moves.Step.Scan(false))), f(S, "scan (read chests in reach)", "read the chests in reach"));
         v("restore", (c, aa, vb, a) -> {
             int r;
             try { r = a.isEmpty() ? io.github.mojolowjo.entropybot.restore.RestorePlan.nowDefault() : Integer.parseInt(a); } catch (NumberFormatException e) { return "usage: aa restore [radius]"; }
             return aa.order("restore", List.of(new io.github.mojolowjo.entropybot.aa.moves.Step.PutBack(r)));
-        }, f(S, "restore [radius] (put back the blocks I broke)", "put back the blocks I broke within that radius"));
+        }, f(S, "restore [radius] (put back what I broke)", "put back the blocks I broke within that radius"));
         v("worth", (c, aa, vb, a) -> a.isEmpty() ? "usage: aa worth <item> (e.g. aa worth iron_pickaxe): the terms its worth is derived from, or UNKNOWN" : io.github.mojolowjo.entropybot.aa.brain.ItemWorth.explain(a.replace(" ", "_")),
                 f(S, "worth <item>", "the terms an item's worth is derived from, or UNKNOWN"));
         v("ore", (c, aa, vb, a) -> aa.oreInfo(a), f(S, "ore [info] [<thing>]", "the ore heights learned from the chunks seen"));
@@ -160,27 +168,44 @@ final class AaCommands {
         v("like", (c, aa, vb, a) -> aa.like(a), f(T, "like [<key> <n>]", "the personality (want weights, upkeep, sleep, margin): list or set one"));
         v("replan", (c, aa, vb, a) -> aa.replan(a), f(T, "replan on|off", "whether a task is planned again when its facts change"));
         v("horizon", (c, aa, vb, a) -> aa.horizon(a), f(T, "horizon [seconds]", "how far ahead the sequencer plans (saved)"));
+        // ---- driving tests (nav step 8: our own keys, look and hands, Baritone idle; each result is a "nav" line in latest.log)
+        String D = "driving tests";
+        v("nav", (c, aa, vb, a) -> {
+            String t = navTravel(c, a);
+            return t != null ? t : io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.command(a);
+        },
+                f(D, "nav look|walk|break|place|go|stop|status", "our own driver (Baritone idle): look <yaw> <pitch>, walk <n>, break|place|go <x y z>"));
         // ---- help
         v("help", (c, aa, vb, a) -> help(), f("help", "help", "this list"));
     }
 
     /**
      * aa want's list form: "torch 16, wooden_pickaxe, stone tools high" -> one order per part in list order, a trailing
-     * high|low applied to every part. A strip order (aa want strip ...) and a single order stay one part. Pure.
+     * high|low applied to every part. deposit-words (owner 2026-11-08): a trailing {@code deposit} (before or after the
+     * high|low) flags every part with -d. A strip order (aa want strip ...) and a single order stay one part. Pure.
      */
     static List<String> wantList(String arg) {
         String a = arg == null ? "" : arg.trim();
         if (!a.contains(",") || a.toLowerCase().startsWith("strip ") || a.equalsIgnoreCase("strip")) return List.of(a);
         String prio = null;
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)\\s+(high|low)$").matcher(a);
-        if (m.find()) {
-            prio = m.group(1).toLowerCase();
-            a = a.substring(0, m.start()).trim();
+        boolean deposit = false;
+        for (int round = 0; round < 2; round++) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)\\s+(high|low)$").matcher(a);
+            if (prio == null && m.find()) {
+                prio = m.group(1).toLowerCase();
+                a = a.substring(0, m.start()).trim();
+            }
+            java.util.regex.Matcher d = java.util.regex.Pattern.compile("(?i)\\s+deposit$").matcher(a);   // the bare word only: -d / -deposit belong to their own part
+            if (!deposit && d.find()) {
+                deposit = true;
+                a = a.substring(0, d.start()).trim();
+            }
         }
         List<String> out = new ArrayList<>();
         for (String part : a.split(",")) {
             String p = part.trim();
             if (p.isEmpty()) continue;
+            if (deposit && !p.toLowerCase().matches(".*(\\s|^)(-d|-deposit|deposit)(\\s.*|$)")) p = p + " -d";
             if (prio != null && !p.toLowerCase().matches(".*\\s(high|low)$")) p = p + " " + prio;
             out.add(p);
         }
@@ -212,6 +237,25 @@ final class AaCommands {
      * aa help (and the bare aa), 0.39.z27: every live form with its meaning, one line each, under the headings of
      * {@link #GROUPS}; the area forms come from VerbTable's area row (one place each).
      */
+    /**
+     * Front door F3 test verb: "nav travel x y z [near n]" is the walk an AA walk step makes (the travel job through
+     * Commands.walkNearTo: our nav when nav.front is 1, Baritone's fallback, the job's end line), for the cloud lanes; null
+     * when the words are not a travel.
+     */
+    static String navTravel(Commands c, String a) {
+        String[] w = a == null ? new String[0] : a.trim().split("\\s+");
+        if (w.length == 0 || !w[0].equals("travel")) return null;
+        try {
+            int near = w.length >= 6 && w[4].equals("near") ? Integer.parseInt(w[5]) : 0;
+            var p = net.minecraft.client.Minecraft.getInstance().player;
+            if (p == null) return "nav travel: not in a world";
+            c.jobs.replaceWalk();
+            return "nav travel: " + c.walkNearTo(p, Integer.parseInt(w[1]), Integer.parseInt(w[2]), Integer.parseInt(w[3]), near);
+        } catch (ArrayIndexOutOfBoundsException | NumberFormatException e) {
+            return "nav travel: " + e.getMessage() + " - usage: aa nav travel <x y z> [near <n>]";
+        }
+    }
+
     static String help() {
         List<String> out = new ArrayList<>();
         out.add("aa help: every aa form (docs/COMMANDS.md has the long text)");

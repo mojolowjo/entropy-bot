@@ -69,14 +69,17 @@ class SightCoverTest {
         assertEquals(Spot.COVER_UNKNOWN, Nearby.withCover(w, far, buried).cover(), "not loaded: priced by estimate as today");
     }
 
-    /** The two prices differ by the dig part only: the covered way costs the cover's break by its depth more, and digs first. */
+    /**
+     * The two prices differ by the dig part only: the covered way costs the cover's break by its depth more, and digs first.
+     * (forecast: 2 blocks dig 1 level past the spot - under forecast.climbFromLevels, so no way back up is priced here.)
+     */
     @Test
     void thePricesDifferByTheDigPart() {
         Spot open = new Spot(5, 64, 0, 5, STONE).covered(0, null);
         Spot one = open.covered(1, STONE), two = open.covered(2, STONE);
-        Chain a = NeedChain.resolve("cobblestone", 3, Z77StoneHereTest.world(word -> List.of(open)));
-        Chain b = NeedChain.resolve("cobblestone", 3, Z77StoneHereTest.world(word -> List.of(one)));
-        Chain c = NeedChain.resolve("cobblestone", 3, Z77StoneHereTest.world(word -> List.of(two)));
+        Chain a = NeedChain.resolve("cobblestone", 2, Z77StoneHereTest.world(word -> List.of(open)));
+        Chain b = NeedChain.resolve("cobblestone", 2, Z77StoneHereTest.world(word -> List.of(one)));
+        Chain c = NeedChain.resolve("cobblestone", 2, Z77StoneHereTest.world(word -> List.of(two)));
         assertTrue(a.ok() && b.ok() && c.ok(), a.why() + " / " + b.why() + " / " + c.why());
         double dig1 = b.seconds() - a.seconds(), dig2 = c.seconds() - a.seconds();
         assertTrue(dig1 > 0, a.why() + " / " + b.why());
@@ -111,6 +114,54 @@ class SightCoverTest {
         // saved and loaded with the rest
         Sightings back = Sightings.fromJson(sg.toJson(), new int[1]);
         assertEquals("none in sight: " + end, back.coveredWhy("ow", 5, 64, 0));
+    }
+
+    /** jbf-1 (run JBF-T2): a covered spot beyond the mine's sight is walked to the TOP of its column, near sight.coverNear, then dug down. */
+    @Test
+    void theWalkToACoveredSpotEndsOnTopOfItsColumn() {
+        Spot deep = new Spot(5, 48, 0, 13, STONE).covered(13, STONE);
+        assertEquals(62, NeedChain.columnTop(deep), "48 + 13 of cover + 1: the first open cell");
+        Chain c = NeedChain.resolve("cobblestone", 3, Z77StoneHereTest.world(word -> List.of(deep)));
+        assertTrue(c.ok(), c.why());
+        Step.Walk walk = null;
+        Step.Dig dig = null;
+        for (Step s : c.steps()) {
+            if (s instanceof Step.Walk w && walk == null) walk = w;
+            if (s instanceof Step.Dig d) dig = d;
+        }
+        assertNotNull(walk, c.steps().toString());
+        assertEquals(62, walk.y(), "never the buried cell: " + walk.text());
+        assertEquals(5, walk.x());
+        assertEquals(NeedChain.coverNear(), walk.near(), walk.text());
+        assertNotNull(dig, c.steps().toString());
+        assertArrayEquals(new int[]{5, 49, 0}, dig.from());
+        assertArrayEquals(new int[]{5, 61, 0}, dig.to());
+    }
+
+    /** jbf-1 (run JBF-T2: stone under the spawn lake): a column with water in it is no source, said in the buried words. */
+    @Test
+    void aWaterColumnIsNoSource() {
+        NearbyExposureTest.World w = new NearbyExposureTest.World().put(5, 48, 0, STONE);
+        // merge review 2026-11-23: the scan states the fluid (a mod's fluid block here: no block id of ours decides)
+        for (int y = 49; y <= 61; y++) w.put(5, y, 0, "somemod:oil").fluid(5, y, 0);
+        w.air(5, 62, 0);
+        Map<String, Integer> buried = new HashMap<>();
+        assertNull(Nearby.withCover(w, new Spot(5, 48, 0, 13, STONE), buried));
+        assertEquals(1, buried.getOrDefault(STONE + Nearby.FLUID_COLUMN, 0), buried.toString());
+        // the same column of dirt is a source with its cover
+        NearbyExposureTest.World d = new NearbyExposureTest.World().put(5, 48, 0, STONE);
+        for (int y = 49; y <= 61; y++) d.put(5, y, 0, DIRT);
+        d.air(5, 62, 0);
+        assertEquals(13, Nearby.withCover(d, new Spot(5, 48, 0, 13, STONE), buried).cover());
+    }
+
+    /** Merge review 2026-11-23 (rule 4): a scan that states no fluid answers not known - no block id of ours stands in for the game's fluid state. */
+    @Test
+    void aScanThatStatesNoFluidAnswersNotKnown_neverByABlockId() {
+        VillageLogsLookupTest.World w = new VillageLogsLookupTest.World().put(5, 49, 0, "minecraft:water").put(5, 50, 0, "minecraft:lava");
+        assertNull(w.fluidAt(5, 49, 0));
+        assertNull(w.fluidAt(5, 50, 0));
+        assertFalse(Nearby.fluidBeside(w, 4, 49, 0), "not known is no seen fluid");
     }
 
     /** The store's mark makes the chunk read's "exposed" a covered spot; a refused dig makes it no source, said. */

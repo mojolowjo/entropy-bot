@@ -80,20 +80,103 @@ public final class BatchWay {
          * its facts hold now, else the thinking stand (NeedChain.thinking).
          */
         NeedChain.Chain own(String key, OwnAsk ask, NeedChain.World w);
+
+        /**
+         * job-hold-sight review 3: a request of {@code key} is out (queued or resolving) or its result has landed and is not
+         * taken yet - its answer is still to come. False by default: a planner that answers at once has nothing in flight.
+         */
+        default boolean asking(String key) { return false; }
+    }
+
+    /**
+     * job-hold-sight review 3 (worlds run 4 w044 on the worker path): the parked order {@code g}'s wake is being priced -
+     * a change was asked ({@link Goals.Goal#wakeAsked}) and the planner worker has the order's own chain or its trip in
+     * flight ({@link Planner#asking}). No planner worker: false (the tick prices at once).
+     */
+    public static boolean pricing(Blackboard bb, Goals.Goal g) {
+        if (g == null || g.wakeAsked == null || !(bb.fact(PLANNER_FACT) instanceof Planner port)) return false;
+        // merge review 2026-11-25 (4): a parked asker's trip is asked under its own wake key (slotKey), never the batch's
+        return port.asking(OWN_KEY + g.id()) || port.asking(slotKey(g));
+    }
+
+    /**
+     * merge review 2026-11-25 (finding 8): the deposit goal's request as the worker resolves it - NeedChain.deposit of
+     * {@code owed} (full id to count, LineDeposits.owed) into {@code chest} (MainChest.of). Immutable (a copy).
+     */
+    public record DepositAsk(Map<String, Integer> owed, MainChest.Answer chest) {
+        public DepositAsk {
+            owed = owed == null ? Map.of() : Map.copyOf(new TreeMap<>(owed));
+        }
     }
 
     /**
      * 0.39.z78 D6 (run DT): an order's own chain as the worker resolves it - NeedChain.resolveAll({@code what}, {@code ids},
      * {@code n}) for a group, else NeedChain.resolve({@code what}, {@code n}) - Goals' own supplier as a request.
+     * Merge review 2026-11-25 (finding 8: the deposit goal's chain, with its climb's pickaxe-first and lend ways, resolved on
+     * the client tick): {@code deposit} not null - the deposit goal's request (NeedChain.deposit), off the render thread as
+     * every order's own chain; {@code what}, {@code ids} and {@code n} are then its words only.
      */
-    public record OwnAsk(String what, List<String> ids, int n, boolean group) {
+    public record OwnAsk(String what, List<String> ids, int n, boolean group, Map<String, Integer> aside, DepositAsk deposit) {
         public OwnAsk {
             ids = ids == null ? List.of() : List.copyOf(ids);
+            aside = aside == null ? Map.of() : Map.copyOf(aside);
         }
 
-        /** The chain on {@code w} (the worker's resolve, or Goals' own on the tick). */
-        public NeedChain.Chain resolve(NeedChain.World w) {
-            return group ? NeedChain.resolveAll(what, ids, n, w) : NeedChain.resolve(what, n, w);
+        public OwnAsk(String what, List<String> ids, int n, boolean group, Map<String, Integer> aside) { this(what, ids, n, group, aside, null); }
+
+        public OwnAsk(String what, List<String> ids, int n, boolean group) { this(what, ids, n, group, Map.of()); }
+
+        /** Finding 8: the deposit goal's request (nothing set aside: every kept amount is already off its world, Goals.keptOff). */
+        public static OwnAsk deposit(Map<String, Integer> owed, MainChest.Answer chest) {
+            return new OwnAsk("deposit", List.of(), 0, false, Map.of(), new DepositAsk(owed, chest));
+        }
+
+        /**
+         * The chain on {@code w} (the worker's resolve, or Goals' own on the tick). job-review-leftovers review: {@code aside}
+         * (bag key to count, Goals.ownAside: the order's own held -d amount) is taken off {@code w}'s bag first, so the worker
+         * and the tick price the same world and {@code n} is already the rest.
+         */
+        public NeedChain.Chain resolve(NeedChain.World w) { return resolve(w, w == null ? null : NeedChain.liveBag(w)); }
+
+        /**
+         * job-own-aside-worker review (key order): {@link #resolve(NeedChain.World)} with {@code liveOrder} the bag of
+         * {@code w} in the live World's order (the tick: NeedChain.liveBag of the live World; the worker: its snapshot's
+         * bag). The resolve starts from {@link #bagLess} of it, never from the bag of {@link #pricedOn}'s World made again
+         * (Map.copyOf re-orders it): the first fuel or pickaxe a scan finds is the same whoever resolves.
+         */
+        public NeedChain.Chain resolve(NeedChain.World w, Map<String, Integer> liveOrder) {
+            NeedChain.World on = pricedOn(w);
+            java.util.function.Supplier<NeedChain.Chain> run = () -> deposit != null ? NeedChain.deposit(deposit.owed(), deposit.chest(), on)
+                    : group ? NeedChain.resolveAll(what, ids, n, on) : NeedChain.resolve(what, n, on);
+            if (aside.isEmpty() || liveOrder == null) return run.get();
+            return NeedChain.startingFrom(bagLess(liveOrder), run);
+        }
+
+        /** The world {@link #resolve} prices on: {@code w} with {@code aside} off its bag. */
+        public NeedChain.World pricedOn(NeedChain.World w) {
+            if (aside.isEmpty() || w == null) return w;
+            return w.withBag(lowered(w.bag()));
+        }
+
+        /**
+         * job-own-aside-worker (worlds run 4, w003/w007/w010/w055/w057/w058/w063: the worker started the resolve from the
+         * snapshot's whole live bag, so the held amount counted twice - the ask was the rest, the bag still showed it all, the
+         * order parked "oak_log is in the bag"): the bag a resolve of this ask starts from on the planner worker
+         * (NeedChain.offThread's bag): {@code bag} (the snapshot's live bag, in its order) with {@code aside} off, the words
+         * held at 0 left out as NeedChain.liveBag leaves them out. The same lowering as {@link #pricedOn}: one answer whoever
+         * resolves.
+         */
+        public java.util.LinkedHashMap<String, Integer> bagLess(Map<String, Integer> bag) {
+            java.util.LinkedHashMap<String, Integer> out = lowered(bag);
+            out.values().removeIf(v -> v == null || v <= 0);
+            return out;
+        }
+
+        /** {@code bag} with {@code aside} off each word, clamped at 0, in its order. */
+        private java.util.LinkedHashMap<String, Integer> lowered(Map<String, Integer> bag) {
+            java.util.LinkedHashMap<String, Integer> out = new java.util.LinkedHashMap<>(bag);
+            for (var e : aside.entrySet()) out.computeIfPresent(e.getKey(), (k, v) -> Math.max(0, v - e.getValue()));
+            return out;
         }
     }
 
@@ -185,6 +268,7 @@ public final class BatchWay {
     /** The batch's kept trip is priced again on its next ask (a re-price: the stand's estimates, a landed path). */
     static void forget(Goals.Goal g) {
         TRIPS.remove(tripKey(g));
+        TRIPS.remove(WAKE_KEY + g.id());
         OWN.remove(g.id());
     }
 
@@ -196,6 +280,25 @@ public final class BatchWay {
     /** The trip's key: the batch ("b1"), or the order alone ("order goal.torch"). */
     public static String tripKey(Goals.Goal g) { return g.batch != null ? g.batch : "order " + g.id(); }
 
+    /** Merge review 2026-11-25 (4): the start of a parked asker's own trip key ("wake goal.torch"). */
+    public static final String WAKE_KEY = "wake ";
+
+    /**
+     * Merge review 2026-11-25 (4; the reviewer: two parked orders of one batch priced their wakes under the batch's one key,
+     * each with its own playbook - open() keeps the parked asker and leaves out its parked siblings - so each ask replaced the
+     * other's request on the planner worker and dropped the other's answer; neither landed, wakeAsked stayed and the line's
+     * deposit was held with no end): where {@code g}'s trip is kept and asked - the batch's key, or for a parked asker
+     * (its wake's price) its own key, so one key always carries one asker's playbook and its answer lands.
+     */
+    static String slotKey(Goals.Goal g) { return g.parked != null ? WAKE_KEY + g.id() : tripKey(g); }
+
+    /** Finding 4: the wake slot of {@code id} is let go (the order is no longer parked, or it is forgotten). */
+    private static void dropWake(String id) {
+        String k = WAKE_KEY + id;
+        if (TRIPS.remove(k) == null) return;
+        LEGS.remove(k); FUELS.remove(k); ANCHOR_SURFACE.remove(k); HOLDS.remove(k); SAID.remove(k); TOLD.remove(k); PRICED.remove(k);
+    }
+
     /** The leg starts of the trip last priced for {@code key} (by identity of its steps); empty: none. */
     public static Map<Step, String> legs(String key) {
         Map<Step, String> m = key == null ? null : LEGS.get(key);
@@ -205,13 +308,14 @@ public final class BatchWay {
     /** The open orders of {@code g}'s trip (its batch's, not parked, not met, plain items, in the batch's order; alone: itself). */
     static List<Goals.Goal> open(Blackboard bb, Goals.Goal g) {
         List<Goals.Goal> out = new ArrayList<>();
+        if (g.depositGoal) return out;          // deposit-goal (stage 3): no trip of its own, no order's amounts set aside for it
         if (g.batch == null || !(bb.fact(Goals.FACT) instanceof List<?>)) {
-            if (bb.in == null || Goals.have(bb.in.bag, g) < g.n) out.add(g);
+            if (bb.in == null || Goals.have(Goals.free(bb, g), g) < g.n) out.add(g);
             return out;
         }
         for (Goals.Goal o : Goals.of(bb)) {
-            if (!g.batch.equals(o.batch) || o.parked != null || o.strip != null || o.r.group()) continue;
-            if (bb.in != null && Goals.have(bb.in.bag, o) >= o.n) continue;
+            if (!g.batch.equals(o.batch) || (o.parked != null && o != g) || o.strip != null || o.r.group()) continue;   // review 2026-11-21: a parked ASKER is priced in its own trip (the wake's price), never judged on its siblings' trip
+            if (bb.in != null && Goals.have(Goals.free(bb, o), o) >= o.n) continue;
             out.add(o);
         }
         return out;
@@ -220,7 +324,7 @@ public final class BatchWay {
     static String itemOf(Goals.Goal o) { return o.r.ids().isEmpty() ? o.r.key() : o.r.ids().get(0); }
 
     /** A trip is for plain-item orders only (a strip order or a group runs its own chain). */
-    static boolean tripOrder(Goals.Goal g) { return g.strip == null && !g.r.group(); }
+    static boolean tripOrder(Goals.Goal g) { return g.strip == null && !g.depositGoal && !g.r.group(); }
 
     /**
      * The trip's key (pure): the batch, its open orders, the place, the batch's holds (the bag's part: {@link #bagPart}). The
@@ -315,8 +419,25 @@ public final class BatchWay {
     /** 0.39.z78 D6: the planner key of an order's own chain ("own " + the order's id), apart from the trips' keys. */
     public static final String OWN_KEY = "own ";
 
+    /**
+     * Merge review 2026-11-25 (finding 8; the reviewer: the deposit goal's chain was resolved only on the client tick, so the
+     * D6 guard did not hold for it - under ground its climb prices a worn pickaxe's spare, a lend's collect-again or a whole
+     * cheapest-pickaxe tree, on the render thread at each fact change): the deposit goal's chain {@code ask} on {@code w},
+     * asked of the planner worker under the goal's own key as an order's own chain is (the port's applied result while its
+     * facts hold, else the thinking stand: the bot stands, rule 22); no worker installed: resolved here as before.
+     */
+    static NeedChain.Chain depositChain(Blackboard bb, Goals.Goal g, OwnAsk ask, NeedChain.World w) {
+        if (!(bb.fact(PLANNER_FACT) instanceof Planner port)) return ask.resolve(w);
+        NeedChain.Chain c = port.own(OWN_KEY + g.id(), ask, w);
+        return NeedChain.thinking(c) ? ownStand(c) : c;
+    }
+
     private static NeedChain.Chain own(Blackboard bb, Goals.Goal g, String key, long landed, java.util.function.Supplier<NeedChain.Chain> own,
                                        OwnAsk ask, NeedChain.World w) {
+        // wait-not-park (sim, OrderLineScenariosTest: the chain kept "the mining data is not loaded yet" after the data had
+        // landed - no path answer landed in between, and the key did not name that fact): the kept chain is keyed by the
+        // mining data too, so the chain resolved without it is not the answer once it is there
+        if (!MiningTiers.ready()) key = key + " |no mining data";
         Own o = OWN.get(g.id());
         if (o != null && o.key().equals(key) && (o.settled() || o.landed() == landed)) return o.chain();
         // 0.39.z78 D6 (run DT 16:25:09-21: 2.1-2.2 s on the client tick at each landing): with the planner worker installed the
@@ -357,6 +478,9 @@ public final class BatchWay {
         List<Goals.Goal> open = open(bb, g);
         if (open.isEmpty()) open = List.of(g);
         String tk = tripKey(g);
+        // merge review 2026-11-25 (4): the trip is kept and asked under the slot - the batch's, or a parked asker's own wake key
+        String sk = slotKey(g);
+        if (g.parked == null) dropWake(g.id());
         Run run = bb.fact(RUN_FACT) instanceof Run r ? r : null;
         Goals.Goal runner = runner(bb, tk, run);
         // 0.39.z77 trip (run CU 20:52-21:05: "playbook 2" on every AA tick exactly while a met order carried the run on): the
@@ -377,14 +501,14 @@ public final class BatchWay {
         if (pos == feet) {
             // D11 fix review: no anchor (no running step, a step that moves the bot nowhere known, a cancelled run) - the held
             // anchor surface goes; a later anchor at the same cell reads the surface again (a shaft may have been dug there)
-            ANCHOR_SURFACE.remove(tk);
+            ANCHOR_SURFACE.remove(sk);
         } else {
             NeedChain.World at = Goals.chainWorld(bb, g, pos);
             if (at != null) {
                 // D11 fix (run FF): the surface fact at the anchor too, read once per anchor (the live one moved every block)
                 @SuppressWarnings("unchecked")
                 var read = bb.fact(SURFACE_AT_FACT) instanceof java.util.function.Function<?, ?> f ? (java.util.function.Function<int[], NeedChain.Surface>) f : null;
-                NeedChain.Surface s = anchorSurface(ANCHOR_SURFACE, tk, pos, read);
+                NeedChain.Surface s = anchorSurface(ANCHOR_SURFACE, sk, pos, read);
                 anchored = at.withFeetAt(pos, s == null ? null : () -> s);
             }
         }
@@ -398,16 +522,16 @@ public final class BatchWay {
         held.addAll(WorldFacts.of(bb).heldAt(bb.in, pos, WorldFacts.fluid(bb)).keySet());     // 0.39.z77 world 3: by state (hysteresis), never the raw distance
         held.addAll(Goals.stationHolds(bb, pos).keySet());           // 0.39.z78 J5 slice 1: the stations held (the one store)
         boolean under = anchorUnder(runningStep, under(bb.in));
-        String base = tripKeyOf(tk, open, pos, under, held);
-        Trip kept = TRIPS.get(tk);
-        Held h = waitTest ? hold(bb, tk, run, runner, kept) : Held.NONE;
+        String base = tripKeyOf(sk, open, pos, under, held);
+        Trip kept = TRIPS.get(sk);
+        Held h = waitTest ? hold(bb, sk, run, runner, kept) : Held.NONE;
         if (h == Held.KEEP) return kept.chain();
         // 0.39.z77 carry 2: the kept trip's own band Ys say whether the feet crossed one (its legs placed again)
         // 0.39.z77 seen: and its own references say which of the bag's counts it depends on
         // 0.39.z78 D6: a kept thinking stand is priced again as soon as the planner's result for it has arrived
         boolean answered = kept != null && kept.chain() != null && kept.chain().why().startsWith(STAND + NeedChain.NOT_PRICED + NeedChain.THINKING)
-                && bb.fact(PLANNER_FACT) instanceof Planner pp && pp.ready(tk);
-        Trip t = h != Held.AGAIN && !answered && kept != null && kept.holds(base + bagPart(kept.refs(), w.bag()) + bandPlace(kept.pb(), pos, under), landed(w)) ? kept : price(bb, g, tk, base, pos, under, open, w);
+                && bb.fact(PLANNER_FACT) instanceof Planner pp && pp.ready(sk);
+        Trip t = h != Held.AGAIN && !answered && kept != null && kept.holds(base + bagPart(kept.refs(), w.bag()) + bandPlace(kept.pb(), pos, under), landed(w)) ? kept : price(bb, g, sk, base, pos, under, open, w);
         // 0.39.z77 noway (run BU 13:34:23: the helmet's band leg had no way and ended the PICKAXE's order, never made): a leg's
         // no-way ends only the orders whose own items need it (with the leg's reasons, as an order's no-way always did); every
         // other order of the batch derives its trip again without them and runs on
@@ -542,7 +666,7 @@ public final class BatchWay {
         PRICED.merge(tk, 1, Integer::sum);
         long t0 = TickLaps.AA.now();
         List<Playbook.Target> targets = new ArrayList<>();
-        for (Goals.Goal o : open) targets.add(new Playbook.Target(itemOf(o), o.n));
+        for (Goals.Goal o : open) targets.add(new Playbook.Target(itemOf(o), o.n, o.deposit > 0));     // deposit-kept: a -d order's items are no later get's ingredients
         @SuppressWarnings("unchecked")
         BiFunction<String, Integer, Double> perSlab = bb.fact(PER_SLAB_FACT) instanceof BiFunction<?, ?, ?> f ? (BiFunction<String, Integer, Double>) f : null;
         long d0 = TickLaps.AA.now();
@@ -659,7 +783,11 @@ public final class BatchWay {
             // 0.39.z77 pending (run BV 13:59:36): a leg whose ways still wait on answers is not priced yet - the trip stands, its
             // line says the leg and what it waits on (said to the owner once while that leg waits, price()); nobody is parked
             if (pc.missing().startsWith(NeedChain.NOT_PRICED)) {
-                NeedChain.Chain stand = new NeedChain.Chain(List.of(new Step.AwaitPaths(NeedChain.firstAnswerWaitS())), 0, STAND + pc.missing() + ")", true, null);
+                // thinking-stand (run JBO-T1 22:53:39.69-.85, a line of three: the trip's "the planner waits on its answer
+                // (thinking: ...)" stand ended twice in 160 ms, was counted as two path stands, the walks dropped, "no way
+                // is left", two orders parked): the trip's thinking stand is the planner worker's stand as an order's own
+                // is (ownStand, J6c run EU 1b) - the step machine never counts it
+                NeedChain.Chain stand = new NeedChain.Chain(List.of(new Step.AwaitPaths(NeedChain.firstAnswerWaitS(), NeedChain.thinking(pc))), 0, STAND + pc.missing() + ")", true, null);
                 int cut = pc.missing().indexOf(NeedChain.WAITS_ON);
                 return new Shaped(stand, head + "stand: " + pc.missing(), false, bare + " | stand: " + (cut < 0 ? pc.missing() : pc.missing().substring(0, cut)));
             }

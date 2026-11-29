@@ -118,16 +118,35 @@ public final class NeedChain {
      */
     public static final String CAVE_KEY = "known cave ";    // run EY: FactChange.ownSourceKey reads it too
 
+    /**
+     * job-planner-stick (worlds run 2, w060 04:46-04:52: "cave coal 1 at -8 92 -3 for 10 min" timed out, the hold named the
+     * entry -8,92,-3, and the same cave record was entered five more times from -101 92 162, -173 96 95, -56 88 -10 ... at
+     * "2.3 s", while charcoal stood at 32.3 s): the start of the key a caving step's end holds - "caving FAMILY in the cave
+     * entered at x,y,z" ({@link CaveWay#cavedKey}). It is NOT the opening's key ({@link CaveWay#keyOf}: a lip with no path
+     * holds that one cell and the next opening is tried): a caving that failed is a fact about the cave SPACE - every known
+     * cave of the same record ({@link CaveWay#space}) is out for the family while it is held ({@link CaveWay#without}),
+     * whichever spot it would be entered from, the bot inside it or not.
+     */
+    public static final String CAVED_KEY = "caving ";
+
     public record CaveWay(int x, int y, int z, double dist, String ore, String family, double expected, double explored,
                           io.github.mojolowjo.entropybot.sense.CaveIndex.Size size, double unseenMinutes, List<String> leftKeys, List<int[]> entries,
                           List<CaveWay> more, String out, boolean inside, String basis, List<io.github.mojolowjo.entropybot.cave.Passages.Passage> passages, Map<String, String> lipOut,
-                          io.github.mojolowjo.entropybot.cave.CaveWalk.Density density) {
+                          io.github.mojolowjo.entropybot.cave.CaveWalk.Density density, String space) {
         public CaveWay {
             leftKeys = leftKeys == null ? List.of() : List.copyOf(leftKeys);
             entries = entries == null ? List.of() : List.copyOf(entries);
             more = more == null ? List.of() : List.copyOf(more);
             passages = passages == null ? null : List.copyOf(passages);
             lipOut = lipOut == null ? Map.of() : Map.copyOf(lipOut);
+        }
+
+        /** As before job-planner-stick: no {@code space} given - the cave is its own space ({@link #spaceKey}). */
+        public CaveWay(int x, int y, int z, double dist, String ore, String family, double expected, double explored,
+                       io.github.mojolowjo.entropybot.sense.CaveIndex.Size size, double unseenMinutes, List<String> leftKeys, List<int[]> entries,
+                       List<CaveWay> more, String out, boolean inside, String basis, List<io.github.mojolowjo.entropybot.cave.Passages.Passage> passages, Map<String, String> lipOut,
+                       io.github.mojolowjo.entropybot.cave.CaveWalk.Density density) {
+            this(x, y, z, dist, ore, family, expected, explored, size, unseenMinutes, leftKeys, entries, more, out, inside, basis, passages, lipOut, density, null);
         }
 
         public CaveWay(int x, int y, int z, double dist, String ore, String family, double expected, double explored,
@@ -162,8 +181,22 @@ public final class NeedChain {
         }
 
         private CaveWay copy(List<int[]> entries, List<CaveWay> more, String out, boolean inside, String basis, List<io.github.mojolowjo.entropybot.cave.Passages.Passage> passages) {
-            return new CaveWay(x, y, z, dist, ore, family, expected, explored, size, unseenMinutes, leftKeys, entries, more, out, inside, basis, passages, lipOut, density);
+            return new CaveWay(x, y, z, dist, ore, family, expected, explored, size, unseenMinutes, leftKeys, entries, more, out, inside, basis, passages, lipOut, density, space);
         }
+
+        /**
+         * job-planner-stick: the cave SPACE this known cave lies in - its record's own entry "x,y,z" (Sightings: an entry
+         * merged into another record reads that record, so many known caves can be one space); null: not known - its own.
+         */
+        public CaveWay withSpace(String recordKey) {
+            return new CaveWay(x, y, z, dist, ore, family, expected, explored, size, unseenMinutes, leftKeys, entries, more, out, inside, basis, passages, lipOut, density, recordKey);
+        }
+
+        /** job-planner-stick: the key of this cave's space - its record's entry, its own entry when none was given. */
+        public String spaceKey() { return space != null ? space : x + "," + y + "," + z; }
+
+        /** job-planner-stick: the hold key of a caving step for {@code family} that entered at {@code t} ({@link NeedChain#CAVED_KEY}). */
+        public static String cavedKey(String family, int[] t) { return CAVED_KEY + family + " in the cave entered at " + t[0] + "," + t[1] + "," + t[2]; }
 
         /**
          * Run EY (rules 7, 23 (2)): the openings the snapshot's lip test left out (opening key -> "no standable cell within
@@ -171,12 +204,12 @@ public final class NeedChain {
          * openings in {@code entries} only. {@code entries} never holds one of these.
          */
         public CaveWay withLipOut(Map<String, String> out) {
-            return new CaveWay(x, y, z, dist, ore, family, expected, explored, size, unseenMinutes, leftKeys, entries, more, this.out, inside, basis, passages, out, density);
+            return new CaveWay(x, y, z, dist, ore, family, expected, explored, size, unseenMinutes, leftKeys, entries, more, this.out, inside, basis, passages, out, density, space);
         }
 
         /** Job-price: the order's ore per unseen cell (CaveWalk.Density; null: not known, the fallback said). */
         public CaveWay withDensity(io.github.mojolowjo.entropybot.cave.CaveWalk.Density d) {
-            return new CaveWay(x, y, z, dist, ore, family, expected, explored, size, unseenMinutes, leftKeys, entries, more, out, inside, basis, passages, lipOut, d);
+            return new CaveWay(x, y, z, dist, ore, family, expected, explored, size, unseenMinutes, leftKeys, entries, more, out, inside, basis, passages, lipOut, d, space);
         }
 
         /** J6c: the world-gen estimate's words ({@code basis}: CaveYield.Prior#why; null: none said). */
@@ -237,15 +270,29 @@ public final class NeedChain {
         /**
          * The way with only the targets not held ({@code held}: a key the order holds), for this cave and each after it;
          * a cave with every opening held is out and the next one leads (run EM); null: every cave held.
+         * <p>job-planner-stick (w060): a caving step's end is held by {@link #cavedKey} of the entry it went in by; every
+         * cave of that entry's space ({@link #spaceKey}) is then out for the family - kept in the list with its reason
+         * ({@link #out}, so the planner says each one left out, rule 7; caveOffered passes none of them), inside it or not.
+         * Only such caves left: null, as every cave held (the held lines say why).
          */
         public CaveWay without(java.util.function.Predicate<String> held) {
+            Map<String, String> failed = new java.util.LinkedHashMap<>();       // the space -> the entry its held caving went in by
+            for (CaveWay w : all()) if (held.test(cavedKey(w.family, new int[]{w.x, w.y, w.z}))) failed.putIfAbsent(w.spaceKey(), w.x + " " + w.y + " " + w.z);
             List<CaveWay> out = new ArrayList<>();
+            int spaceHeld = 0;
             for (CaveWay w : all()) {
+                String from = failed.get(w.spaceKey());
+                if (from != null) {
+                    spaceHeld++;
+                    out.add(w.out != null ? w : w.copy(w.entries, List.of(), "a caving step for " + w.family + " in this cave space (its record at " + w.spaceKey().replace(',', ' ')
+                            + ") ended with the need unmet, entered at " + from + ": the space is held for " + w.family + " from every spot (the held line says why)", w.inside, w.basis, w.passages));
+                    continue;
+                }
                 List<int[]> left = new ArrayList<>();
                 for (int[] t : w.targets()) if (!held.test(keyOf(t))) left.add(t);
                 if (!left.isEmpty() || w.inside) out.add(w.copy(left.isEmpty() ? w.entries : left, List.of(), w.out, w.inside, w.basis, w.passages));   // run EO: inside, no opening is walked to
             }
-            if (out.isEmpty()) return null;
+            if (out.size() == spaceHeld) return null;
             return out.get(0).withMore(out.subList(1, out.size()));
         }
 
@@ -438,6 +485,25 @@ public final class NeedChain {
 
         public Surface(int depth, int x, int y, int z, double dist) { this(depth, x, y, z, dist, false); }
 
+        /**
+         * job-hold-sight (rule 23 (2): the explore's, the deposit's and the planner port's copies of this test made one):
+         * the feet are under ground - aaLadder.surfaceDepth or more below the surface, or in a hole round the feet at any
+         * depth over a step (run EH: a sky-open shaft, SurfaceHeight.pitDepth). The one "not on the surface" answer the
+         * orders and the deposit read.
+         */
+        public boolean under() { return depth >= AaLadder.surfaceDepth() || hole && depth > 0; }
+
+        /**
+         * Merge review 2026-11-25 findings 11 and 16 (rule 23 (2): the station place step kept its own leaf-free ring test):
+         * the feet's own surface fact from the one "below the surface" reading - {@code rock} over the head
+         * (Jobs.rockOverHead) and the {@code hole} round the feet (Jobs.holeDepth, SurfaceHeight.pitDepth over Jobs.ground).
+         * The planner's surface (AaRuntime.surfaceAt), Jobs.underGround and the station place step build it here. Pure.
+         */
+        public static Surface atFeet(int[] feet, int rock, int hole) {
+            int depth = io.github.mojolowjo.entropybot.world.SurfaceHeight.belowSurface(rock, hole);
+            return new Surface(depth, feet[0], feet[1], feet[2], 0, hole > 0 && hole >= rock);
+        }
+
         /** Run EM: the feet (no leg needed), with the ring's top kept for a boxed-in explore's way out ({@code top}, {@code topDist}). */
         public static Surface noLeg(int depth, int[] feet, boolean hole, int[] top, double topDist) { return new Surface(depth, feet[0], feet[1], feet[2], 0, hole, top == null ? null : top.clone(), topDist); }
     }
@@ -494,6 +560,24 @@ public final class NeedChain {
 
         @Override
         default List<Spot> apply(String word) { return apply(word, null); }
+
+        /**
+         * Review of w058-2 (an order of a log kind the owner's logs kind leaves out was planned and priced on each known
+         * tree, each cut refused, then an explore that could never end on a usable source): why NO block could ever be a
+         * source of {@code word} by the owner's own rules (ChopSet.noSource: every block that gives it is a log his logs
+         * kind leaves out). The explore leaf fails with it before any walk. Null: none said (a lookup that knows no such
+         * rule, or the facts it needs are not loaded: rule 15, not known is never a no).
+         */
+        default String refused(String word) { return null; }
+
+        /** This lookup with {@link #refused} answered by {@code why} (a lambda cannot state it). */
+        default Lookup refusing(Function<String, String> why) {
+            Lookup me = this;
+            return new Lookup() {
+                @Override public List<Spot> apply(String word, java.util.function.BiPredicate<String, Spot> skip) { return me.apply(word, skip); }
+                @Override public String refused(String word) { return why == null ? null : why.apply(word); }
+            };
+        }
     }
 
     /**
@@ -509,7 +593,31 @@ public final class NeedChain {
     public record World(Map<String, Integer> bag, boolean tableNear, boolean furnaceNear, Function<String, List<Spot>> seenAll,
                         Function<String, List<Mob>> mobs, LootBook loot, Function<String, int[]> band, double horizonBlocks, PathPrice path,
                         Function<String, Spot> stationAt, Function<String, Integer> usesLeft, List<String> held, Function<String, StripBand> strip,
-                        Function<String, CaveWay> cave, Rooms rooms, WhereFacts where) {
+                        Function<String, CaveWay> cave, Rooms rooms, WhereFacts where,
+                        List<baritone.api.process.Reserves.Reserve<String>> reserves, Map<String, Integer> fills) {
+        /**
+         * job-kept-crafts review 3: no other order's -d hold fills from what comes into the bag ({@link #fills} empty).
+         */
+        public World(Map<String, Integer> bag, boolean tableNear, boolean furnaceNear, Function<String, List<Spot>> seenAll,
+                     Function<String, List<Mob>> mobs, LootBook loot, Function<String, int[]> band, double horizonBlocks, PathPrice path,
+                     Function<String, Spot> stationAt, Function<String, Integer> usesLeft, List<String> held, Function<String, StripBand> strip,
+                     Function<String, CaveWay> cave, Rooms rooms, WhereFacts where,
+                     List<baritone.api.process.Reserves.Reserve<String>> reserves) {
+            this(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, strip, cave, rooms, where, reserves, null);
+        }
+
+        /**
+         * forecast (owner 2026-11-08): no reserve table (nothing in the bag is claimed: every placeable block is spare). Merge
+         * review 2026-11-23: a copy of a World (every with...() and without...()) never goes through this one - it hands its
+         * own table on (the live table was dropped by withWhere / withoutSources one call after AaRuntime.needWorld set it).
+         */
+        public World(Map<String, Integer> bag, boolean tableNear, boolean furnaceNear, Function<String, List<Spot>> seenAll,
+                     Function<String, List<Mob>> mobs, LootBook loot, Function<String, int[]> band, double horizonBlocks, PathPrice path,
+                     Function<String, Spot> stationAt, Function<String, Integer> usesLeft, List<String> held, Function<String, StripBand> strip,
+                     Function<String, CaveWay> cave, Rooms rooms, WhereFacts where) {
+            this(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, strip, cave, rooms, where, (List<baritone.api.process.Reserves.Reserve<String>>) null);
+        }
+
         /** 0.39.z68: no "where" facts ({@link WhereFacts#NONE}: every explore as before z68). */
         public World(Map<String, Integer> bag, boolean tableNear, boolean furnaceNear, Function<String, List<Spot>> seenAll,
                      Function<String, List<Mob>> mobs, LootBook loot, Function<String, int[]> band, double horizonBlocks, PathPrice path,
@@ -569,11 +677,13 @@ public final class NeedChain {
             Map<String, List<Spot>> memo = new ConcurrentHashMap<>();
             Function<String, List<Spot>> once = w -> memo.computeIfAbsent(word(w), k -> { List<Spot> l = sa.apply(k); return l == null ? List.of() : List.copyOf(l); });
             // 0.39.z77 stone: a lookup that can pass over held spots stays one through the memo (World#without asks it so)
-            seenAll = sa instanceof Lookup lk ? (Lookup) (w, skip) -> {
+            // review of w058-2: the lookup's refusal (Lookup#refused) stays with it through the memo, read once per word
+            Map<String, java.util.Optional<String>> rmemo = new ConcurrentHashMap<>();
+            seenAll = sa instanceof Lookup lk ? ((Lookup) (w, skip) -> {
                 if (skip == null) return once.apply(w);
                 List<Spot> l = lk.apply(word(w), skip);
                 return l == null ? List.of() : List.copyOf(l);
-            } : once;
+            }).refusing(w -> rmemo.computeIfAbsent(word(w), k -> java.util.Optional.ofNullable(lk.refused(k))).orElse(null)) : once;
             Function<String, List<Mob>> mb = mobs == null ? w -> List.of() : mobs;
             Map<String, List<Mob>> mmemo = new ConcurrentHashMap<>();
             mobs = w -> mmemo.computeIfAbsent(id(w), k -> { List<Mob> l = mb.apply(k); return l == null ? List.of() : List.copyOf(l); });
@@ -582,6 +692,10 @@ public final class NeedChain {
             if (cave == null) cave = w -> null;
             if (rooms == null) rooms = Rooms.NONE;
             if (where == null) where = WhereFacts.NONE;
+            reserves = reserves == null ? List.of() : List.copyOf(reserves);
+            Map<String, Integer> fl = new java.util.TreeMap<>();
+            if (fills != null) for (var e : fills.entrySet()) if (e.getValue() != null && e.getValue() > 0) fl.merge(io.github.mojolowjo.entropybot.aa.brain.Thing.path(e.getKey()), e.getValue(), Integer::sum);
+            fills = Map.copyOf(fl);
             if (horizonBlocks <= 0) horizonBlocks = Unit.blocks(Sequencer.defaultHorizonS());
         }
 
@@ -594,36 +708,42 @@ public final class NeedChain {
             this(bag, tableNear, false, w -> { Spot s = seen == null ? null : seen.apply(w); return s == null ? List.of() : List.of(s); }, null, null, null, horizonBlocks);
         }
 
-        public World withMobs(Function<String, List<Mob>> m, LootBook l) { return new World(bag, tableNear, furnaceNear, seenAll, m, l, band, horizonBlocks, path, stationAt, usesLeft, held, strip, cave, rooms, where); }
+        public World withMobs(Function<String, List<Mob>> m, LootBook l) { return new World(bag, tableNear, furnaceNear, seenAll, m, l, band, horizonBlocks, path, stationAt, usesLeft, held, strip, cave, rooms, where, reserves, fills); }
 
-        public World withBand(Function<String, int[]> b) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, b, horizonBlocks, path, stationAt, usesLeft, held, strip, cave, rooms, where); }
+        public World withBand(Function<String, int[]> b) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, b, horizonBlocks, path, stationAt, usesLeft, held, strip, cave, rooms, where, reserves, fills); }
 
         /** path-cost: the walks priced by Baritone's complete path (null: no walk has a price). */
-        public World withPath(PathPrice p) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, p, stationAt, usesLeft, held, strip, cave, rooms, where); }
+        public World withPath(PathPrice p) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, p, stationAt, usesLeft, held, strip, cave, rooms, where, reserves, fills); }
 
         /** station-memory: where the known stations stand (recipe kind -> spot; null: no position known). */
-        public World withStations(Function<String, Spot> at) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, at, usesLeft, held, strip, cave, rooms, where); }
+        public World withStations(Function<String, Spot> at) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, at, usesLeft, held, strip, cave, rooms, where, reserves, fills); }
 
         /** 0.39.z33: the uses left of the bag's best stack of a tool id ({@link io.github.mojolowjo.entropybot.aa.brain.ToolUses}). */
         /** 0.39.z43: the strip facts per need word ({@link StripBand}; null: no strip way for it). */
-        public World withStrip(Function<String, StripBand> s) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, s, cave, rooms, where); }
+        public World withStrip(Function<String, StripBand> s) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, s, cave, rooms, where, reserves, fills); }
 
         /** 0.39.z44: the cave-mouth facts per need word ({@link CaveWay}; null: no cave way for it). */
-        public World withCave(Function<String, CaveWay> k) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, strip, k, rooms, where); }   // z68 review 1: keeps the where facts
+        public World withCave(Function<String, CaveWay> k) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, strip, k, rooms, where, reserves, fills); }   // z68 review 1: keeps the where facts
 
-        public World withUses(Function<String, Integer> u) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, u, held, strip, cave, rooms, where); }
+        public World withUses(Function<String, Integer> u) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, u, held, strip, cave, rooms, where, reserves, fills); }
 
         /** 0.39.z67 item 1: the cells with room known now (solid ground the bot stood on, known stations; dist from the bot). */
         public World withRooms(List<Spot> cells) {
             return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, strip, cave,
-                    new Rooms(cells, rooms.hereFailed()), where);
+                    new Rooms(cells, rooms.hereFailed()), where, reserves, fills);
         }
 
+        /**
+         * forecast (owner 2026-11-08, run JBJ-T2: a 14-level shaft with no block to spare): the reserve table the fork's lease
+         * holds (the chain's claims and the orders' targets, D1) - what the forecast bag may NOT place on a way back up.
+         */
+        public World withReserves(List<baritone.api.process.Reserves.Reserve<String>> r) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, strip, cave, rooms, where, r, fills); }
+
         /** 0.39.z76 send-back 2: the order's held sources ("key: why"), as the live world reads them from the order. */
-        public World withHeld(List<String> h) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, h, strip, cave, rooms, where); }
+        public World withHeld(List<String> h) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, h, strip, cave, rooms, where, reserves, fills); }
 
         /** 0.39.z68: where explore targets generate and the surface over the bot ({@link WhereFacts}). */
-        public World withWhere(WhereFacts w) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, strip, cave, rooms, w); }
+        public World withWhere(WhereFacts w) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, strip, cave, rooms, w, reserves, fills); }   // merge review 2026-11-23: keeps the reserve table
 
         /**
          * D11 (the anchor rule; z75's "later steps priced from where the bot will be"): the same world with the FEET fact at
@@ -643,8 +763,15 @@ public final class NeedChain {
             return withWhere(new WhereFacts(where.of(), surface == null ? where.surface() : surface, () -> p, where.base()));
         }
 
+        /**
+         * job-kept-crafts review 3 (worlds run 4 w044): per item path, how many of the item that comes into the bag go into
+         * another order's -d hold before any is free (Goals.keptOff from LineDeposits.fills, the one reader of the holds);
+         * a source way of the item asks them on top of its need ({@link NeedChain#sourceFrom}). Empty: none.
+         */
+        public World withFills(Map<String, Integer> f) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, strip, cave, rooms, where, reserves, f); }
+
         /** 0.39.z77 J2: the same world with another bag (a chain priced from the bag another left). */
-        public World withBag(Map<String, Integer> b) { return new World(b, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, strip, cave, rooms, where); }
+        public World withBag(Map<String, Integer> b) { return new World(b, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, strip, cave, rooms, where, reserves, fills); }
 
         /**
          * 0.39.z67 item 1 (run Y 09:26:14 / 09:31:16): the order's held place failures ({@code keyWhy}: its dropped sources;
@@ -672,7 +799,7 @@ public final class NeedChain {
                 if (!close) cells.add(s);
             }
             return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, strip, cave,
-                    new Rooms(cells, here), where);
+                    new Rooms(cells, here), where, reserves, fills);
         }
 
         /**
@@ -683,9 +810,9 @@ public final class NeedChain {
         public World without(java.util.function.BiPredicate<String, Spot> held) {
             Function<String, List<Spot>> sa = seenAll;
             Function<String, List<Spot>> less = sa instanceof Lookup lk
-                    ? (Lookup) (w, skip) -> lk.apply(w, skip == null ? held : held.or(skip)).stream().filter(sp -> !held.test(word(w), sp)).toList()
+                    ? ((Lookup) (w, skip) -> lk.apply(w, skip == null ? held : held.or(skip)).stream().filter(sp -> !held.test(word(w), sp)).toList()).refusing(lk::refused)
                     : w -> sa.apply(w).stream().filter(sp -> !held.test(word(w), sp)).toList();
-            return new World(bag, tableNear, furnaceNear, less, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, this.held, strip, cave, rooms, where);
+            return new World(bag, tableNear, furnaceNear, less, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, this.held, strip, cave, rooms, where, reserves, fills);
         }
 
         /**
@@ -697,7 +824,8 @@ public final class NeedChain {
             List<String> h = new ArrayList<>(held);
             for (var e : keyWhy.entrySet()) h.add(e.getKey() + ": " + e.getValue());
             List<String[]> near = nearHolds(keyWhy.keySet());                                // z75 review 2: a short collect's position
-            World less = without((item, sp) -> spotHeld(item, sp, keyWhy::containsKey) || nearHeld(near, item, sp));     // 0.39.z69 fix 1: an item key or one spot's
+            var trunks = trunksHeld(heldCuts(keyWhy.keySet()), seenAll);                     // job-review-leftovers (3): the held trees, by their known logs
+            World less = without((item, sp) -> spotHeld(item, sp, keyWhy::containsKey, trunks) || nearHeld(near, item, sp));     // 0.39.z69 fix 1: an item key or one spot's
             // 0.39.z42: a dropped band (no path into it from here) is no band for the order: its explore goes overland
             Function<String, int[]> b = band == null ? null : word -> {
                 int[] r = band.apply(word);
@@ -739,7 +867,7 @@ public final class NeedChain {
             boolean fn = furnaceNear && !heldStation(sa, keyWhy, io.github.mojolowjo.entropybot.aa.brain.ItemWorth.SMELT);
             // 0.39.z77 walk: a walk target the order holds (ended short twice at the same feet) answers unreachable
             PathPrice pathLess = heldWalks(path, keyWhy);
-            return new World(bag, tn, fn, less.seenAll, mobs, loot, b, horizonBlocks, pathLess, stationLess, usesLeft, h, stripLess, caveLess, rooms, where);
+            return new World(bag, tn, fn, less.seenAll, mobs, loot, b, horizonBlocks, pathLess, stationLess, usesLeft, h, stripLess, caveLess, rooms, where, reserves, fills);
         }
 
         /** 0.39.z65 review 1: the known station of the kind is one the order dropped. */
@@ -800,6 +928,51 @@ public final class NeedChain {
     public static double exploreReturn() { return Tuning.get("needChain.exploreReturn"); }
     static int maxTrials() { return Tuning.i("needChain.maxTrials"); }
 
+    /** job-plan-budget: the ways one resolve may price, reused nodes' ways counted (Tuning planner.maxWays). */
+    public static int maxWays() { return Tuning.i("planner.maxWays"); }
+
+    /** job-plan-budget: the start of the failure a resolve past {@link #maxWays} ends with (the tests' and the log's hook). */
+    public static final String TOO_LARGE = "plan too large (";
+
+    /**
+     * job-plan-budget (worlds run 4: seven games out of heap, 3 GB, while the bot stood waiting on the planner; needChain.maxTrials
+     * ends the pricing only once a way stands, so a tree where none stands grew until the heap was gone): the resolve past
+     * {@link #maxWays} ways - thrown out of the resolve, caught at its request ({@link #root}), which fails with these words
+     * (rule 7: said, never an out-of-heap). No node of it is kept (compute and root keep nothing a throw passed).
+     */
+    static final class TooLarge extends RuntimeException {
+        final int ways;
+        final String deepest;
+
+        TooLarge(int ways, String deepest) {
+            super(TOO_LARGE + ways + " ways, planner.maxWays " + maxWays() + "): the deepest chain " + (deepest.isEmpty() ? "(none)" : deepest), null, false, false);
+            this.ways = ways;
+            this.deepest = deepest;
+        }
+    }
+
+    /** job-plan-budget: the largest number of ways one resolve priced since the start (tests: the 100-world table's figure). */
+    static final java.util.concurrent.atomic.AtomicInteger MOST_WAYS = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** job-plan-budget, tests: {@link #MOST_WAYS} read and set back to 0. */
+    public static int mostWays(boolean reset) { return reset ? MOST_WAYS.getAndSet(0) : MOST_WAYS.get(); }
+
+    /**
+     * job-plan-budget: {@code n} more ways priced in this resolve (a way's trial, or a reused node's ways); the deepest need
+     * chain kept; past {@link #maxWays} the resolve ends ({@link TooLarge}).
+     */
+    private static void counted(Ctx c, int n) {
+        c.ways += n;
+        if (c.path.size() > c.deepestN) {
+            c.deepestN = c.path.size();
+            List<String> p = new ArrayList<>(c.path.size());
+            for (String s : c.path) p.add(shw(s));
+            c.deepest = String.join(" > ", p);
+        }
+        MOST_WAYS.accumulateAndGet(c.ways, Math::max);
+        if (c.ways > maxWays()) throw new TooLarge(c.ways, c.deepest);
+    }
+
     /** Game fact: the player's bare hit is 1 damage (Attributes.ATTACK_DAMAGE base), 4 full-strength hits a second (ATTACK_SPEED base). */
     private static final double HAND_DAMAGE = 1; // game fact: the player base attack damage attribute is 1
     private static final double HIT_S = 0.25; // game fact: the player base attack speed attribute is 4 hits a second
@@ -812,7 +985,7 @@ public final class NeedChain {
 
     static String s(double seconds) { return String.format(Locale.ROOT, "%.1f s", seconds); }
 
-    static String id(String w) { return w == null ? null : w.indexOf(':') < 0 ? "minecraft:" + w : w; }
+    public static String id(String w) { return w == null ? null : w.indexOf(':') < 0 ? "minecraft:" + w : w; }
 
     /** The id as the lines and steps write it ("minecraft:torch" -> "torch"; a modded id stays whole). */
     static String sh(String id) { return id == null ? "?" : id.startsWith("minecraft:") ? id.substring(10) : id; }
@@ -1023,6 +1196,9 @@ public final class NeedChain {
         boolean caching() { return run != null; }
         /** job-bandtool2: inside the band way's tool chain a computing walk is charged its straight metres ({@link #walk}). */
         boolean toolEstimate;
+        /** forecast (owner 2026-11-08): the resolve's asked item and count (null: a tag or a sub-chain) - an ORDER reserve of the forecast bag. */
+        String asked;
+        int askedN;
 
         /**
          * Owner 2026-10-29 ("the crafting table keeps on itself"; run FV 23:43:51 "crafting table at -49 62 -33 unusable: no path",
@@ -1221,6 +1397,22 @@ public final class NeedChain {
         int trials;           // ways priced so far (the search's bound)
         double partWalk, partDig;   // job-est: running sums of the source walks and digs (debug.wayProbe reads a way's share as a difference; never restored)
         boolean bandPick;     // 0.39.z69 item 1: a band walk's pickaxe-first is being priced (no second one inside it)
+        boolean lending;      // pickaxe price review 3 item 6: a lend's collect again is being priced (no second lend inside it)
+        boolean climbPick;    // deposit-goal stage 4 review 3: a climb's "make a pickaxe first" is being priced (no second one inside it)
+        /**
+         * job-plan-budget (worlds run 4: seven games out of heap, a cobblestone order priced through diamond_pickaxe <- iron_pickaxe
+         * <- stone_pickaxe <- wooden_pickaxe, every tier's tree priced again inside every other's): the least tier of the
+         * pickaxes whose own price {@link #cheapestPickaxe} is computing now (0: none). Inside it only pickaxes below that tier
+         * are ways: one of that tier or better, made to make this one, already meets the outer requirement alone and costs
+         * less (pickInside). Review 2 (rule 20: the old floor - the requirement's tier - also cut stone_pickaxe <- wooden_pickaxe
+         * for a tier-1 dig, a way that won in 9 worlds): a lower tier inside a higher one's price is priced as before.
+         */
+        int pickCap;
+        /** job-plan-budget: ways priced in this resolve, reused nodes' ways counted too (planner.maxWays; never restored). */
+        int ways;
+        /** job-plan-budget: the deepest need chain priced so far in this resolve (the budget's failure names it; never restored). */
+        String deepest = "";
+        int deepestN;
         /**
          * 0.39.z61 (D1 J2): a craft / smelt step (this very object) -> what the simulated bag took for it, by the recipe slot's
          * need word. Keyed by identity: a dropped way's steps simply never reach the chain (no restore needed).
@@ -1246,6 +1438,7 @@ public final class NeedChain {
         Map<String, Integer> upBag;
         /** 0.39.z75 item 1: a need is being priced before going down ({@link #beforeDown}): no second leg to another level in it. */
         boolean hoisting;
+
         /** 0.39.z75 item 3 (run AE 8): bag items an outer need has counted as had - set aside while its ways are priced. */
         final Map<String, Integer> aside = new LinkedHashMap<>();
         /** 0.39.z75 item 2: the burn the last {@link #burn} planned (the smelt step's counted fuel); null: none named. */
@@ -1532,6 +1725,21 @@ public final class NeedChain {
         }
     }
 
+    /**
+     * job-own-aside-worker review (key order): {@code run} with {@code bag} as the bag every resolve in it starts from (as
+     * {@link #offThread} gives the worker its snapshot's), nothing else changed - the client tick's own ask, whose World
+     * with the held -d amount off is made again and so loses the live order (Map.copyOf) the worker keeps.
+     */
+    public static <T> T startingFrom(LinkedHashMap<String, Integer> bag, Supplier<T> run) {
+        LinkedHashMap<String, Integer> wasBag = BAG.get();
+        BAG.set(bag);
+        try {
+            return run.get();
+        } finally {
+            if (wasBag == null) BAG.remove(); else BAG.set(wasBag);
+        }
+    }
+
     /** 0.39.z78 D6: a fact's answer on {@code w} now (the snapshot's copy, the check of a result; {@code x} null: the live extras). */
     public static Object ask(World w, Extras x, PlanNodes.Fact f) { return Facts.ask(w, x == null ? Extras.LIVE : x, f); }
 
@@ -1553,15 +1761,28 @@ public final class NeedChain {
         public static final Read NONE = new Read(Map.of(), Map.of(), Map.of(), null, List.of(), PlanNodes.Stats.NONE, PlanNodes.FactNodes.NONE);
 
         /** The nodes of the resolve's tree a fact that now answers otherwise ({@code live}: the answers asked now) makes dirty; the bag: its root. */
-        public int dirty(Map<PlanNodes.Fact, Object> live, World w) {
+        public int dirty(Map<PlanNodes.Fact, Object> live, World w) { return dirty(live, liveBag(w)); }
+
+        /**
+         * job-own-aside-worker review: {@link #dirty(Map, World)} against {@code start}, the bag the resolve would start from
+         * now in the live order (an own chain's: the live bag less its held -d amount, BatchWay.OwnAsk#bagLess).
+         */
+        public int dirty(Map<PlanNodes.Fact, Object> live, Map<String, Integer> start) {
             Set<PlanNodes.Fact> changed = new java.util.HashSet<>();
             for (var e : facts.entrySet()) if (live.containsKey(e.getKey()) && !Deep.equal(PlanNodes.unboxed(e.getValue()), live.get(e.getKey()))) changed.add(e.getKey());
             int n = nodes.dirty(changed);
-            return n == 0 && bagChanged(w) != null ? 1 : n;
+            return n == 0 && bagChanged(start) != null ? 1 : n;
         }
 
         /** The first bag word that differs on {@code w}'s bag now ("bag minecraft:coal"), null: none. */
-        public String bagChanged(World w) { return NeedChain.bagChanged(liveBag(w), bag, scans, wholeBag); }
+        public String bagChanged(World w) { return bagChanged(liveBag(w)); }
+
+        /**
+         * job-own-aside-worker review (key order: a World made again re-orders its bag, and the scans and the whole bag are
+         * compared in order): the first bag word that differs on {@code start}, the bag the resolve would start from now in
+         * the live order; null: none.
+         */
+        public String bagChanged(Map<String, Integer> start) { return NeedChain.bagChanged(start, bag, scans, wholeBag); }
 
         /** Runs the kept effects (the strip yield facts, the ranked-out walks) on the client tick, {@code path} the live provider. */
         public void runEffects(PathPrice path) { for (PlanNodes.Effect e : effects) e.run(path); }
@@ -1661,9 +1882,18 @@ public final class NeedChain {
         /** The loot data: read-only data, the cache's epoch (a new or newly read book forgets every node). */
         LootBook loot() { return w.loot(); }
 
+        /** Review of w058-2: why no block could be a source of the word by the owner's rules ({@link Lookup#refused}); null: none said. */
+        String sourceRefused(String word) { return rec("source refused", word, refusedOn(w, word)); }
+
+        private static String refusedOn(World w, String word) { return w.seenAll() instanceof Lookup l ? l.refused(word) : null; }
+
         PathPrice path() { return rec("path provider", null, w.path() != null) ? path : null; }
         double horizonBlocks() { return rec("horizon", null, w.horizonBlocks()); }
         List<String> held() { return rec("held", null, w.held()); }
+        /** forecast: the reserve table (the fork's lease's claims; empty: nothing claimed). */
+        List<baritone.api.process.Reserves.Reserve<String>> reserves() { return rec("reserves", null, w.reserves()); }
+        /** job-kept-crafts review 3: the other orders' -d holds that fill from what comes in (World.fills), a fact of the node that reads it. */
+        Map<String, Integer> fills() { return rec("fills", null, w.fills()); }
         Rooms rooms() { return rec("rooms", null, w.rooms()); }
         boolean tableNear() { return rec("tableNear", null, w.tableNear()); }
         boolean furnaceNear() { return rec("furnaceNear", null, w.furnaceNear()); }
@@ -1684,6 +1914,7 @@ public final class NeedChain {
             return switch (f.field()) {
                 case "seen" -> w.seenAll().apply((String) k);
                 case "mobs" -> w.mobs().apply((String) k);
+                case "source refused" -> refusedOn(w, (String) k);
                 case "band" -> w.band().apply((String) k);
                 case "station" -> w.stationAt().apply((String) k);
                 case "uses" -> w.usesLeft().apply((String) k);
@@ -1696,6 +1927,8 @@ public final class NeedChain {
                 case "path provider" -> p != null;
                 case "horizon" -> w.horizonBlocks();
                 case "held" -> w.held();
+                case "reserves" -> w.reserves();
+                case "fills" -> w.fills();
                 case "rooms" -> w.rooms();
                 case "tableNear" -> w.tableNear();
                 case "furnaceNear" -> w.furnaceNear();
@@ -1834,16 +2067,16 @@ public final class NeedChain {
                          boolean tableReady, boolean furnaceReady, boolean stuck, String unknown, String pickItem, int pickTier, boolean tableWalked,
                          boolean furnaceWalked, int pickWorn, boolean pickMade, boolean pickOut, boolean atRoom, String down, int downAt,
                          boolean tableDown, boolean furnaceDown, Map<String, Integer> upBag, List<String> path, int pathsWaiting, Map<String, Integer> aside,
-                         boolean hoisting, boolean bandPick, Burn burned, String fail, String loopOn, Set<String> keptFuel) {}
+                         boolean hoisting, boolean bandPick, boolean climbPick, boolean lending, int pickCap, Burn burned, String fail, String loopOn, Set<String> keptFuel) {}
 
     /** A cheap hash of an entry state (its sizes and scalars; equal entries hash equal, a clash is settled by Deep.equal). */
     private static int hashOf(Entry e) {
         int steps = e.steps() instanceof List<?> l ? l.size() : (Integer) e.steps();
-        int h = java.util.Objects.hash(steps, e.pickItem(), e.pickTier(), e.pickWorn(),
+        int h = java.util.Objects.hash(steps, e.pickItem(), e.pickTier(), e.pickWorn(), e.pickCap(),
                 e.down(), e.downAt(), e.path(), e.pathsWaiting(), e.fail(), e.loopOn(), e.unknown(), e.leafAt().size(), e.taken().size());
         int flags = (e.tableReady() ? 1 : 0) | (e.furnaceReady() ? 2 : 0) | (e.stuck() ? 4 : 0) | (e.tableWalked() ? 8 : 0) | (e.furnaceWalked() ? 16 : 0)    // structural: bits
                 | (e.pickMade() ? 32 : 0) | (e.pickOut() ? 64 : 0) | (e.atRoom() ? 128 : 0) | (e.tableDown() ? 256 : 0) | (e.furnaceDown() ? 512 : 0)       // structural: bits
-                | (e.hoisting() ? 1024 : 0) | (e.bandPick() ? 2048 : 0);                                                                                    // structural: bits
+                | (e.hoisting() ? 1024 : 0) | (e.bandPick() ? 2048 : 0) | (e.climbPick() ? 4096 : 0) | (e.lending() ? 8192 : 0);                                                         // structural: bits
         return 31 * h + flags;                                                                                                                              // structural: a hash's multiplier
     }
 
@@ -1857,7 +2090,8 @@ public final class NeedChain {
         private final List<String> path;
         private final int pathsWaiting;
         private final Map<String, Integer> aside;
-        private final boolean hoisting, bandPick;
+        private final boolean hoisting, bandPick, climbPick, lending;
+        private final int pickCap;
         private final Burn burned;
         private final String fail, loopOn;
         private final Set<String> kept;
@@ -1870,6 +2104,9 @@ public final class NeedChain {
             aside = new LinkedHashMap<>(c.aside);
             hoisting = c.hoisting;
             bandPick = c.bandPick;
+            climbPick = c.climbPick;          // stage 4 review 3: a node priced inside a climb's pickaxe-first is not reused outside it
+            lending = c.lending;              // review 4: a node priced inside a lend's collect again (no lend there) is not reused outside it
+            pickCap = c.pickCap;          // job-plan-budget: a node priced inside a pickaxe requirement's ways is not reused outside it
             burned = c.burned;
             fail = c.fail;
             loopOn = c.loopOn;
@@ -1882,7 +2119,7 @@ public final class NeedChain {
             if (e[i] == null) e[i] = new Entry(fullSteps ? s.steps() : (Object) s.steps().size(), s.leafAt(), s.taken(), awayRead ? s.away() : null,
                     s.tableReady(), s.furnaceReady(), s.stuck(), s.unknown(), s.pickItem(), s.pickTier(), s.tableWalked(), s.furnaceWalked(), s.pickWorn(),
                     s.pickMade(), s.pickOut(), s.atRoom(), s.down(), s.downAt(), s.tableDown(), s.furnaceDown(), s.upBag(), path, pathsWaiting, aside,
-                    hoisting, bandPick, burned, fail, loopOn, kept);
+                    hoisting, bandPick, climbPick, lending, pickCap, burned, fail, loopOn, kept);
             return e[i];
         }
 
@@ -1921,7 +2158,7 @@ public final class NeedChain {
      */
     private record Out(Object value, Ctx.Snap after, String fail, String loopOn, int pathsWaiting, Burn burned, Map<String, Integer> aside,
                        boolean hoisting, boolean bandPick, List<Map.Entry<String, Integer>> bagOut, int made, Map<String, Walked> walkOut,
-                       List<Object[]> unreach, List<String> waited, int trialsOff, int[] stepMap, List<Step> newSteps,
+                       List<Object[]> unreach, List<String> waited, int trialsOff, int waysOff, int[] stepMap, List<Step> newSteps,
                        Map<Integer, Map<String, Integer>> entryUses, Map<Integer, Map<String, Integer>> newUses, Map<Integer, Object> newMarks,
                        String altId, Burn altBurned, int rankDelta, double ownS, List<String> droppedAdd, List<String> sparesAdd, boolean awayWritten) {}
 
@@ -1969,7 +2206,7 @@ public final class NeedChain {
         Map<String, Walked> walkOut = new LinkedHashMap<>();
         for (String k : f.walkWrites) walkOut.put(k, c.walks.get(k));
         return new Out(value, after, c.fail, c.loopOn, c.pathsWaiting, c.burned, new LinkedHashMap<>(c.aside), c.hoisting, c.bandPick, bagOut, made, walkOut,
-                List.copyOf(f.unreach), List.copyOf(c.waited.subList(f.waitedAt, c.waited.size())), c.trials - f.entryTrials, map, news, entryUses, newUses, marks,
+                List.copyOf(f.unreach), List.copyOf(c.waited.subList(f.waitedAt, c.waited.size())), c.trials - f.entryTrials, c.ways - f.entryWays, map, news, entryUses, newUses, marks,
                 alt == null ? null : alt.id, alt == null ? null : alt.burned, alt == null || alt.rk == null ? 0 : alt.rk.asked - rankAt,
                 c.seconds - entry.seconds(), List.copyOf(c.dropped.subList(Math.min(entry.dropped().size(), c.dropped.size()), c.dropped.size())),
                 List.copyOf(c.spares.subList(Math.min(entry.spares().size(), c.spares.size()), c.spares.size())), f.awayWritten);
@@ -2063,6 +2300,7 @@ public final class NeedChain {
         PlanNodes.Frame f = c.run.open(n);
         f.old = old;
         f.entryTrials = c.trials;
+        f.entryWays = c.ways;
         f.entryBag = s.bag();
         f.waitedAt = c.waited.size();
         f.droppedAt = c.dropped.size();
@@ -2187,6 +2425,7 @@ public final class NeedChain {
         }
         PlanNodes.reusedInto(n, f, trials, written, made, o.walkOut().keySet());
         for (PlanNodes.Effect e : n.effects) c.run.effect(e);
+        counted(c, o.waysOff());           // job-plan-budget: a reused node's ways count as its resolve's (the same bound either way)
         return o.value();
     }
 
@@ -2223,7 +2462,7 @@ public final class NeedChain {
         Map<String, String> unreach0 = new LinkedHashMap<>(c.unreachable);
         List<String> waited0 = new ArrayList<>(c.waited);
         Ctx.Snap snap0 = c.snap();
-        int trials0 = c.trials, pw0 = c.pathsWaiting;
+        int trials0 = c.trials, pw0 = c.pathsWaiting, ways0 = c.ways;
         String fail0 = c.fail, loop0 = c.loopOn;
         Burn burned0 = c.burned;
         Map<String, Integer> aside0 = new LinkedHashMap<>(c.aside);
@@ -2244,7 +2483,7 @@ public final class NeedChain {
         c.walks.clear(); c.walks.putAll(walks0);
         c.unreachable.clear(); c.unreachable.putAll(unreach0);
         c.waited.clear(); c.waited.addAll(waited0);
-        c.trials = trials0; c.pathsWaiting = pw0; c.fail = fail0; c.loopOn = loop0; c.burned = burned0;
+        c.trials = trials0; c.pathsWaiting = pw0; c.fail = fail0; c.loopOn = loop0; c.burned = burned0; c.ways = ways0;
         c.aside.clear(); c.aside.putAll(aside0);
         c.hoisting = hoist0; c.bandPick = band0;
         if (alt != null) { alt.id = id0; alt.burned = ab0; if (alt.rk != null) alt.rk.asked = rank0; }
@@ -2270,8 +2509,39 @@ public final class NeedChain {
      * {@code w} - the stored result handed out as fresh copies ({@code fresh}) - else resolved by {@code body}, its kept
      * children reused where their facts hold. {@link PlanNodes#old}, a trace (aa debug), or no World: {@code body} as before D6.
      */
+    private static <T> T root(String kind, Object args, World w, Function<Ctx, T> body, java.util.function.UnaryOperator<T> fresh, Function<String, T> tooLarge) {
+        String req = kind + " " + args;
+        try {
+            T out = rootIn(kind, args, w, body, fresh);
+            TOO_LARGE_SAID.remove(req);              // review 1 item 5: resolved within the bound, a later "too large" is said again
+            return out;
+        } catch (TooLarge e) {
+            // job-plan-budget (rule 7): the resolve past planner.maxWays fails with its count and its deepest chain. Review 1
+            // item 5: said once while the request stays too large (the count is nearly always planner.maxWays + 1, so it is the
+            // deepest chain that tells one failure from another: said again when it changes, and again after the request
+            // resolved within the bound once), in the aa log's own form (the testers' per-run lines are the "aa: " ones)
+            String why = e.getMessage();
+            if (!e.deepest.equals(TOO_LARGE_SAID.put(req, e.deepest))) {
+                if (TOO_LARGE_SAID.size() > TOO_LARGE_SAID_MAX) { TOO_LARGE_SAID.clear(); TOO_LARGE_SAID.put(req, e.deepest); }
+                com.mojang.logging.LogUtils.getLogger().warn("[entropybot] aa: planner: " + req + ": " + why);
+            }
+            return tooLarge.apply(why);
+        }
+    }
+
+    /** job-plan-budget: the too-large failures said and not yet resolved within the bound (request -> its deepest chain). */
+    private static final Map<String, String> TOO_LARGE_SAID = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** structural: a memory bound on {@link #TOO_LARGE_SAID} (cleared past it; a failure may then be said once more). */
+    private static final int TOO_LARGE_SAID_MAX = 256;
+
+    /** job-plan-budget: the failed chain of a resolve past planner.maxWays ({@code name}: the asked word), no step in it. */
+    static Chain tooLargeChain(String name, String why) {
+        return new Chain(List.of(), 0, name + ": " + why, false, why, List.of(), Map.of(), List.of(), "", List.of());
+    }
+
     @SuppressWarnings("unchecked")
-    private static <T> T root(String kind, Object args, World w, Function<Ctx, T> body, java.util.function.UnaryOperator<T> fresh) {
+    private static <T> T rootIn(String kind, Object args, World w, Function<Ctx, T> body, java.util.function.UnaryOperator<T> fresh) {
         if (PlanNodes.isOld() || TRACE.get() != null || w == null) return body.apply(new Ctx(w));
         PlanNodes p = PlanNodes.mine();
         p.epoch(epoch(w));
@@ -2303,6 +2573,18 @@ public final class NeedChain {
         T out;
         try {
             out = body.apply(new Ctx(w, run));
+        } catch (TooLarge e) {
+            // job-plan-budget: no node of it is kept (not the root). Review 1 (serious: the record held the root frame's own facts
+            // only - the child frames' facts stay theirs when they close - so on the worker a kept "plan too large" outlived a
+            // source seen or a walk priced deep in the cut tree): the record is every fact the run asked (Run.now: each read
+            // and each kept node's check), so the port checks the failure on all of them and a change asks again. Review 1
+            // item 4: the effects the cut tree met go with it as on the tick, where Run.effect ran each as it was met (the
+            // same path requests either way)
+            PlanNodes.Stats st = new PlanNodes.Stats(f.size, run.computed, run.reusedN, run.dirty);
+            p.last(st);
+            LAST.set(new Read(new LinkedHashMap<>(run.now), new LinkedHashMap<>(f.bagReads), new LinkedHashMap<>(f.scans), f.whole ? bag0 : null,
+                    run.defer ? List.copyOf(run.deferred) : List.of(), st, PlanNodes.FactNodes.NONE));
+            throw e;
         } finally {
             run.top = null;
         }
@@ -2439,7 +2721,7 @@ public final class NeedChain {
      * ("#minecraft:planks", or an id the game has no item for but a tag of: "planks"): any member (TAG_NEEDS).
      */
     public static Chain resolve(String what, int n, World w) {
-        return root("resolve", java.util.Arrays.asList(what, n), w, c -> resolveIn(c, what, n), NeedChain::fresh);    // 0.39.z78 D6: a request node
+        return root("resolve", java.util.Arrays.asList(what, n), w, c -> resolveIn(c, what, n), NeedChain::fresh, why -> tooLargeChain(shw(what), why));    // 0.39.z78 D6: a request node
     }
 
     private static Chain resolveIn(Ctx c, String what, int n) {
@@ -2451,6 +2733,8 @@ public final class NeedChain {
             return finish(c, name, g == null ? name + ": " + c.fail : name + " <- " + g.line());
         }
         String item = id(what);
+        c.asked = item;          // forecast: the order's own target is never a spare block for its way back up
+        c.askedN = n;
         String phrase = obtain(c, item, n);
         return finish(c, sh(item), phrase == null ? sh(item) + " is in the bag" : sh(item) + " <- " + phrase);
     }
@@ -2478,7 +2762,7 @@ public final class NeedChain {
     public static Chain resolveAny(String label, List<String> items, int n, World w, ToDoubleFunction<String> energy) {
         // 0.39.z78 D6: a request node (the energy is the game's data by the caller's function, its class the key)
         return root("any", java.util.Arrays.asList(label, items == null ? null : List.copyOf(items), n, energy == null ? null : energy.getClass().getName()), w,
-                c -> resolveAnyIn(c, label, items, n, energy), NeedChain::fresh);
+                c -> resolveAnyIn(c, label, items, n, energy), NeedChain::fresh, why -> tooLargeChain(label, why));
     }
 
     private static Chain resolveAnyIn(Ctx c, String label, List<String> items, int n, ToDoubleFunction<String> energy) {
@@ -2500,7 +2784,7 @@ public final class NeedChain {
      * member stands without one. When every member ends in an explore the chain is the first one's, ending in that explore.
      */
     public static Chain resolveAll(String group, List<String> items, int n, World w) {
-        return root("all", java.util.Arrays.asList(group, items == null ? null : List.copyOf(items), n), w, c -> resolveAllIn(c, group, items, n), NeedChain::fresh);   // 0.39.z78 D6
+        return root("all", java.util.Arrays.asList(group, items == null ? null : List.copyOf(items), n), w, c -> resolveAllIn(c, group, items, n), NeedChain::fresh, why -> tooLargeChain(group, why));   // 0.39.z78 D6
     }
 
     private static Chain resolveAllIn(Ctx c, String group, List<String> items, int n) {
@@ -2536,12 +2820,211 @@ public final class NeedChain {
 
     /** The cheapest pickaxe of at least {@code tier} (the game's pickaxes tag) as a chain of its own: what a dig of a block that asks for that tier pulls in. */
     public static Chain resolveTool(int tier, World w) {
-        return root("tool", List.of(tier), w, c -> resolveToolIn(c, tier), NeedChain::fresh);        // 0.39.z78 D6: a request node
+        return root("tool", List.of(tier), w, c -> resolveToolIn(c, tier), NeedChain::fresh, why -> tooLargeChain("a pickaxe of tier " + tier, why));        // 0.39.z78 D6: a request node
     }
 
     private static Chain resolveToolIn(Ctx c, int tier) {
         String phrase = tier > c.pickTier ? cheapestPickaxe(c, tier) : null;
         return finish(c, "pickaxe", phrase == null ? "a pickaxe of tier " + tier + " is in the bag" : "pickaxe <- " + phrase);
+    }
+
+    /**
+     * deposit-goal plan, stage 2 (pieces 3, 5, 8 folded in; owner 2026-11-23: the line's deposit is a planned, priced goal
+     * with its own ways out of the ground): the chain that puts {@code owedIds} (full id -> count, LineDeposits.owed) into the
+     * main chest ({@code chest}, MainChest.of). The ways are options for {@link #choose} (rule 1): the walk to the chest and
+     * the put (Step.ToStation + Step.Deposit), and under ground the walk up ({@link #surfaceWalk}) and the climb
+     * ({@link #climbUp}, with its pickaxe-first and lend ways). A way out is one leg: the chain ends after it, the goal stays
+     * unmet and is priced again from the new feet. Under ground (or the surface not known, rule 15) only a PRICED walk to the
+     * chest is offered (rule 22); on the surface an estimate is ranked (rule 18 amended, run JAC). A walk still computing is
+     * the chain's wait (PathPrice.NOT_KNOWN: the bot stands). No way: the failure names every way's reason (rule 7).
+     * The world is the planner's world ({@code Goals.keptOff}, its reserves from {@code Goals.plannerReserves}); for the
+     * deposit goal every kept amount, the owed ones included, is off its bag (stage 4 review 3: the runner holds them all
+     * from the run's crafts, Goals.keptForRun with consume), so no way crafts, places or lends what is owed - only the put
+     * uses it; nothing here reserves them a second time (counted once, the -d amount reaches the chest whole). The world
+     * is used as given.
+     */
+    public static Chain deposit(Map<String, Integer> owedIds, io.github.mojolowjo.entropybot.aa.brain.MainChest.Answer chest, World w) {
+        Map<String, Integer> owed = new TreeMap<>();
+        if (owedIds != null) for (var e : owedIds.entrySet()) if (e.getValue() != null && e.getValue() > 0) owed.merge(id(e.getKey()), e.getValue(), Integer::sum);
+        return root("deposit", java.util.Arrays.asList(owed, chest), w, c -> depositIn(c, owed, chest), NeedChain::fresh, why -> tooLargeChain("deposit", why));
+    }
+
+    /** deposit-goal stage 2: the words of a chest walk not offered from under ground (rule 22). */
+    public static final String CHEST_NOT_PRICED = "the walk to the main chest is not a priced path";
+
+    private static Chain depositIn(Ctx c, Map<String, Integer> owed, io.github.mojolowjo.entropybot.aa.brain.MainChest.Answer chest) {
+        final String name = "deposit";
+        if (owed.isEmpty()) { c.fail = "nothing owed to the main chest"; return finish(c, name, name); }
+        if (chest == null) chest = new io.github.mojolowjo.entropybot.aa.brain.MainChest.None("no main chest reader answered");
+        int x, y, z;
+        switch (chest) {
+            case io.github.mojolowjo.entropybot.aa.brain.MainChest.None n -> {
+                c.fail = NO_MAIN_CHEST + " (" + n.why() + ")";
+                return finish(c, name, name);
+            }
+            case io.github.mojolowjo.entropybot.aa.brain.MainChest.NotLoaded n -> { x = n.x(); y = n.y(); z = n.z(); }
+            case io.github.mojolowjo.entropybot.aa.brain.MainChest.Known k -> { x = k.x(); y = k.y(); z = k.z(); }
+            // review 4 (point 1): full or gone, held while it is true (MainChestHold): no way, the reason said
+            case io.github.mojolowjo.entropybot.aa.brain.MainChest.Held h -> {
+                c.fail = h.why();
+                return finish(c, name, name);
+            }
+        }
+        Surface over = c.w.where().surface().get();
+        boolean under = over != null && over.under();   // the explore's test (rule 22), one reader (Surface.under)
+        String overWhy = over == null ? "the surface over the bot is not known (its column is not loaded; rule 15: not known is never on the surface)" : null;
+        String key = stationKey(x, y, z);
+        String held = heldExact(c, key);
+        List<Alt> ways = new ArrayList<>();
+        List<String> notOffered = new ArrayList<>();
+        if (held != null) {
+            notOffered.add(CHEST_WALK_HELD + x + " " + y + " " + z + " is held (" + held + ")");
+            // job-deposit-park-wake (pilot c606aca8 w005): a walk that ended short is a fact about its last blocks - its finish is priced
+            if (held.contains(io.github.mojolowjo.entropybot.aa.brain.StationHolds.SHORT) && !held.contains(io.github.mojolowjo.entropybot.aa.brain.StationHolds.AGAIN))
+                finishWays(c, ways, notOffered, owed, x, y, z);
+        } else {
+            final String strict = under ? "not offered from under ground (rule 22)" : over == null ? "not offered while the surface is not known (rules 15, 22)" : null;
+            ways.add(new Alt("walk to the main chest", () -> {
+                String walked = stationWalk(c, "container", "main chest", x, y, z, strict);
+                if (walked == null) return null;
+                c.steps.add(new Step.Deposit(null, Map.copyOf(owed), new int[]{x, y, z}));
+                return "put " + counted(owed) + " into the main chest: " + walked;
+            }));
+        }
+        if (overWhy != null) notOffered.add(overWhy);
+        int outFrom = ways.size();
+        if (under) {
+            ways.add(new Alt("walk up", () -> {
+                String up = surfaceWalk(c);
+                if (up == null && c.fail == null) {
+                    String why = heldLine(c, SURFACE_AT);
+                    if (why == null) for (var e : c.unreachableRead().entrySet()) if (e.getKey().startsWith(SURFACE_AT)) { why = e.getKey() + ": " + e.getValue(); break; }
+                    c.fail = "no walk up (" + (why == null ? SURFACE_IS_HERE : why) + ")";
+                }
+                return up;
+            }));
+            ways.add(new Alt("climb", () -> climbUp(c, over)));
+        }
+        // merge review 2026-11-25 finding 10: the ways out are one leg each (the chain ends after them), so a priced one is
+        // not picked over the chest walk while that walk has no answer yet (choose holds it; the bot stands, rule 22)
+        // send-back (a roofed room whose door is nearer than the chest: the walk up won on its leg alone against the whole
+        // walk and put, a trip out and back in): a way out is ranked with the rest of the goal from its end, the straight
+        // walk from the surface cell it ends at to the chest (rule 18 amended: a rank, never its price; Baritone's own path
+        // from there is a priced walk once the leg is done) - the leg's own seconds stay its price
+        double rest = over == null ? 0 : io.github.mojolowjo.entropybot.aa.brain.Unit.seconds(Math.sqrt(
+                (double) (over.x() - x) * (over.x() - x) + (double) (over.y() - y) * (over.y() - y) + (double) (over.z() - z) * (over.z() - z)));
+        for (int i = outFrom; i < ways.size(); i++) {
+            ways.get(i).legOnly = true;
+            ways.get(i).rate = sec -> sec + rest;
+        }
+        int d0 = c.dropped.size();
+        Trial win = choose(c, ways, null);
+        if (win == null) {
+            if (c.fail != null && c.fail.startsWith(PathPrice.NOT_KNOWN)) return finish(c, name, name);     // rule 22: the bot stands
+            List<String> why = new ArrayList<>(notOffered);
+            for (int i = d0; i < c.dropped.size(); i++) why.add(c.dropped.get(i));
+            if (c.fail != null && !why.contains(c.fail)) why.add(c.fail);
+            c.fail = "no way to the main chest at " + x + " " + y + " " + z + " (" + String.join("; ", why) + ")";
+            return finish(c, name, name);
+        }
+        String head = name + " <- " + win.phrase();
+        if (!notOffered.isEmpty()) head += " (not offered: " + String.join("; ", notOffered) + ")";
+        return finish(c, name, head);
+    }
+
+    /** job-deposit-park-wake: the start of the words of a held chest walk. */
+    public static final String CHEST_WALK_HELD = "the walk to the main chest at ";
+
+    /** job-deposit-park-wake: the words of a deposit with no main chest (its park is the owner's word: no look-around, Goals.lookAroundDue). */
+    public static final String NO_MAIN_CHEST = "no main chest set";
+
+    /** job-deposit-park-wake: the words of a finish walk off a priced path (rule 18: the finish is walked on Baritone's complete path). */
+    public static final String FINISH_PRICED_ONLY = "a finish of a walk that ended short is offered on a priced path only (rule 18)";
+
+    /**
+     * job-deposit-park-wake (pilot c606aca8 w005 09:51:28: the walk to the main chest at 30 74 -42, on a log column 9 above
+     * the ground, ended short below it at 30 65 -42; the hold left the deposit goal "no way" and every order parked - 253 s
+     * standing with the line in the bag): the walk that ended short beside or below the chest it cannot reach, priced again
+     * once from here as a finish (StationHolds.SHORT; a second short end here is StationHolds.AGAIN, no finish). Baritone
+     * walks it again on its complete path (rule 18: priced only), placing what the lease lets it - the bag's SPARE blocks
+     * ({@link #spareBlocks}: every reserve off, the owed amounts off the planner's bag already). A pillar to the chest's own
+     * level places at most its height over the feet (rough, rule 14). Spare enough: the walk again. Short by N: per placeable
+     * block (the bag's and the owed ones', each its own way for the scorer, rule 1) N more of it got first ({@link #obtain},
+     * the same recursion as any need: they are spare, the owed amount stays whole), then the walk. A lend of kept blocks is
+     * not offered here: the only kept blocks in the deposit goal's run are the owed ones, and a pillar of them stands under
+     * the feet at the chest - not collected again before the put, so the put would be short (the owner's rule: whole, once).
+     * Baritone picks every cell, stand and placement (rule 2).
+     */
+    private static void finishWays(Ctx c, List<Alt> ways, List<String> notOffered, Map<String, Integer> owed, int x, int y, int z) {
+        int[] feet = c.w.where().feet() == null ? null : c.w.where().feet().get();
+        if (feet == null || feet.length < 3) { notOffered.add("a finish of the walk: the feet are not known (rule 15)"); return; }     // structural: x y z
+        final int levels = Math.max(0, y - feet[1]);       // structural: the chest's height over the feet
+        Map<String, Integer> bag = forecastBag(c);
+        final int spare = spareBlocks(bag, c.w.reserves(), c.asked, c.askedN);
+        final int[] cell = {x, y, z};
+        if (spare >= levels) {
+            ways.add(new Alt("finish the walk to the main chest", () -> {
+                String walked = stationWalk(c, "container", "main chest", x, y, z, FINISH_PRICED_ONLY);
+                if (walked == null) return null;
+                c.steps.add(new Step.Deposit(null, Map.copyOf(owed), cell));
+                return "put " + counted(owed) + " into the main chest: the walk that ended short, again from here (Baritone may place " + levels + " of the " + spare
+                        + " spare blocks): " + walked;
+            }));
+            return;
+        }
+        final int n = levels - spare;
+        Set<String> blocks = new TreeSet<>();
+        for (var e : bag.entrySet()) if (e.getValue() != null && e.getValue() > 0 && AaEscape.pillarBlock(id(e.getKey()))) blocks.add(id(e.getKey()));
+        for (String k : owed.keySet()) if (AaEscape.pillarBlock(id(k))) blocks.add(id(k));
+        if (blocks.isEmpty()) {
+            notOffered.add("a finish of the walk: " + spare + " spare blocks for " + levels + " up and no placeable block in the bag or owed to get more of");
+            return;
+        }
+        for (String b : blocks) ways.add(new Alt(n + " more " + sh(b) + " first, then finish the walk to the main chest", () -> {
+            int before = c.have(b);
+            String got = obtain(c, b, before + n);
+            if (c.fail != null) return null;
+            if (c.stuck) { c.fail = "the " + n + " " + shw(b) + " to place have no known source (an explore)"; return null; }
+            String walked = stationWalk(c, "container", "main chest", x, y, z, FINISH_PRICED_ONLY);
+            if (walked == null) return null;
+            c.steps.add(new Step.Deposit(null, Map.copyOf(owed), cell));
+            return "put " + counted(owed) + " into the main chest: " + n + " more " + shw(b) + " first (" + (got == null ? "in the bag" : got) + "), then the walk that ended short, again from here (Baritone may place "
+                    + levels + " of the " + (spare + n) + " spare blocks): " + walked;
+        }));
+    }
+
+    /**
+     * deposit-goal stage 2: the walk to a station cell as a step - {@link #walk} (the one walk pricer, rule 23) and a
+     * Step.ToStation when it takes more than 0 s (knownWalk's two lines, without its table/furnace marks). {@code strict}
+     * (under ground, or the surface not known: the words why): an estimate or chunks not loaded fail with them (rule 22); a
+     * walk with no path fails with walk()'s own words. Else an estimate is ranked (at least the straight metres,
+     * estimateFloor) and chunks not loaded on Baritone's estimate (floored the same), or with none the straight metres (rule 18
+     * amended, run JAC), said. A walk still computing fails with PathPrice.NOT_KNOWN (the wait). Null with {@code c.fail}.
+     */
+    private static String stationWalk(Ctx c, String kind, String label, int x, int y, int z, String strict) {
+        int[] feet = c.w.where().feet() == null ? null : c.w.where().feet().get();
+        double dist = feet != null && feet.length >= 3 ? dist3(new int[]{x, y, z}, feet) : 0;    // structural: x y z; no feet: no floor
+        Walked wk = walk(c, x, y, z, dist);
+        if (strict != null && (wk.kind() == PathPrice.Kind.ESTIMATED || wk.kind() == PathPrice.Kind.CHUNKS)) {
+            c.fail = CHEST_NOT_PRICED + " (" + wk.kind().name().toLowerCase(java.util.Locale.ROOT) + (wk.fail() == null ? "" : ": " + wk.fail())
+                    + "): " + strict;
+            return null;
+        }
+        if (strict == null && wk.kind() == PathPrice.Kind.CHUNKS && feet != null) {
+            c.fail = null;
+            PathPrice pp = c.w.path();
+            double be = pp == null ? Double.NaN : pp.estimate(x, y, z);        // rule 18 amended (run JAC): Baritone's heuristic first
+            if (!Double.isNaN(be) && be >= 0)
+                wk = estimateFloor(new Walked(be, "walk ~" + s(be) + " (" + RANKED + ", not priced: chunks not loaded, Baritone's estimate)", null, PathPrice.Kind.ESTIMATED), dist);
+            else {
+                double es = io.github.mojolowjo.entropybot.aa.brain.Unit.seconds(dist);   // rule 15: no estimate here - the straight metres, said
+                wk = new Walked(es, "walk ~" + s(es) + " (" + RANKED + ", not priced: chunks not loaded, no Baritone estimate, the straight " + Math.round(dist) + " m)", null, PathPrice.Kind.ESTIMATED);
+            }
+        }
+        if (c.fail != null) return null;
+        if (wk.seconds() > 0) c.steps.add(new Step.ToStation(kind, label, x, y, z));
+        c.addS(wk.seconds());
+        return noted("at the " + label + " " + x + " " + y + " " + z, wk);
     }
 
     // ---- 0.39.z77 J2: the playbook way (D5 J2; SHAPE CHANGE 2026-10-26: every plain-item order's one trip, BatchWay) ----
@@ -2587,7 +3070,8 @@ public final class NeedChain {
     }
 
     public static Legs resolvePlaybookLegs(Playbook pb, World w) {
-        return root("playbook", java.util.Arrays.asList(pb), w, c -> playbookLegsIn(c, pb), NeedChain::fresh);      // 0.39.z78 D6: a request node
+        return root("playbook", java.util.Arrays.asList(pb), w, c -> playbookLegsIn(c, pb), NeedChain::fresh,
+                why -> new Legs(tooLargeChain("playbook", why), Map.of()));      // 0.39.z78 D6: a request node
     }
 
     private static Legs playbookLegsIn(Ctx c, Playbook pb) {
@@ -2662,6 +3146,18 @@ public final class NeedChain {
         // descent that took the chain down (a strip on, a band leg) priced when the bot gets there cuts the run before that
         // descent ({@code downBefore}: the steps before it). Nothing before it: the trip stands until the answer lands (rule 22).
         java.util.Set<Step> downBefore = null;
+        // reserves-once (b, run 3 w064: the torch's furnace priced from 8 of the cobblestone 32 -d already in the bag, and the
+        // runner's craft bag, AaRuntime.keptFromUse, refuses them): what the bag already holds of a -d target of this trip
+        // is set aside from the start, so no get (a furnace, a smelt's fuel, the target's own pickaxe) uses it up; the target's
+        // own get asks only the rest of its amount, and the whole amount stays aside for the gets after it
+        Map<Playbook.Target, Integer> heldKept = new java.util.IdentityHashMap<>();
+        for (Playbook.Leg leg : pb.legs()) for (Playbook.Target t : leg.gets()) {
+            if (!t.keep() || leg.gates().contains(id(t.item()))) continue;
+            int held = Math.min(t.n(), c.have(id(t.item())));
+            if (held <= 0) continue;
+            heldKept.put(t, held);
+            c.aside.merge(id(t.item()), held, Integer::sum);
+        }
         int legNo = 0;
         legs:
         for (Playbook.Leg leg : pb.legs()) {
@@ -2707,8 +3203,12 @@ public final class NeedChain {
                     String item = id(t.item());
                     boolean gate = leg.gates().contains(item);
                     int w0 = c.waited.size();
+                    // reserves-once (b): what the bag holds of its kept amount stays aside; the get asks only the rest, so its
+                    // own ways (a pickaxe from cobblestone) never use the kept part up either (z37 recount, not for a -d amount)
+                    Integer held = heldKept.remove(t);
+                    int ask = t.n() - (held == null ? 0 : held);
                     // a gate: the pickaxe the derivation chose for its tier (its leaves on this leg's side), made unless one digs it
-                    String p = gate ? (leg.tier() > c.pickTier ? obtain(c, item, c.have(item) + 1) : null) : obtain(c, item, t.n());
+                    String p = gate ? (leg.tier() > c.pickTier ? obtain(c, item, c.have(item) + 1) : null) : obtain(c, item, ask);
                     if (c.fail == null && !c.stuck) madePick(c, item);
                     if (c.fail != null && legNo > 1 && waitsHere(c.fail)) {
                         if (!cut.isEmpty()) {
@@ -2731,12 +3231,16 @@ public final class NeedChain {
                         exploreFor = c.unknown;
                         c.unknown = null;                               // a second unknown names itself (price review 2)
                         c.stuck = false;
-                        int lack = (gate ? c.have(item) + 1 : t.n()) - c.have(item);
+                        int lack = (gate ? c.have(item) + 1 : ask) - c.have(item);
                         if (lack > 0) c.bag.merge(item, lack, Integer::sum);
                         madePick(c, item);
+                        if (t.keep()) c.aside.merge(item, ask, Integer::sum);
                         continue;
                     }
-                    got.add(sh(item) + " " + t.n() + (p == null ? " (in the bag)" : " <- " + p));
+                    // deposit-kept (owner 2026-11-13; sim: cobblestone 32 -d, torch 4 -d: the torch's furnace took 8 of the 32,
+                    // 24 deposited; run JBS-T1: 14 of 16 logs): a -d order's amount is set aside for the gets after it
+                    if (t.keep()) c.aside.merge(item, ask, Integer::sum);             // reserves-once (b): the held part is aside already
+                    got.add(sh(item) + " " + t.n() + (p == null ? " (in the bag)" : " <- " + p) + (t.keep() ? " (kept for the deposit)" : ""));
                 }
             } finally {
                 c.hoisting = wasHoisting;
@@ -3104,7 +3608,8 @@ public final class NeedChain {
 
     /** 0.39.z77 J2: {@link #resolve} of an item with the simulated bag it leaves (item id -> count; a way's own tokens left out). */
     public static Priced resolveWithBag(String what, int n, World w) {
-        return root("with bag", java.util.Arrays.asList(what, n), w, c -> withBagIn(c, what, n), pr -> new Priced(fresh(pr.chain()), pr.bagAfter()));   // 0.39.z78 D6
+        return root("with bag", java.util.Arrays.asList(what, n), w, c -> withBagIn(c, what, n), pr -> new Priced(fresh(pr.chain()), pr.bagAfter()),
+                why -> new Priced(tooLargeChain(shw(what), why), Map.of()));   // 0.39.z78 D6
     }
 
     private static Priced withBagIn(Ctx c, String what, int n) {
@@ -3211,6 +3716,12 @@ public final class NeedChain {
         boolean strip;
         /** 0.39.z78 D6: the rank budget the way runs under ({@link Ranks}; null: none) - part of its node's key. */
         Ranks rk;
+        /**
+         * Merge review 2026-11-25 finding 10: a leg only - the chain ends after it and the goal is priced again from its end
+         * (the deposit's walk up and climb), so its seconds are not the whole goal's. Such a priced winner is not picked
+         * while another way has no answer yet ({@link #choose}): standing waits for the whole way's answer.
+         */
+        boolean legOnly;
         Alt(String label, Supplier<String> run) { this.label = label; this.run = run; }
         double value(double seconds) { return rate == null ? seconds : rate.applyAsDouble(seconds); }
     }
@@ -3248,6 +3759,12 @@ public final class NeedChain {
         return any;
     }
 
+    /** Why a priced way was held while another had no answer yet: a leg only (Alt.legOnly), or dearer than the stand's wait. */
+    private static String heldWhy(Trial t) {
+        return t.alt().legOnly ? ", a leg only (the chain ends after it, priced again from its end)"
+                : ", over the stand's wait " + s(Tuning.get("pathCost.firstAnswerWaitS"));
+    }
+
     private static Trial choose(Ctx c, List<Alt> alts, String self) {
         if (alts.isEmpty()) return null;
         distinctLabels(alts);
@@ -3263,6 +3780,7 @@ public final class NeedChain {
         try {
             for (int i = 0; i < alts.size(); i++) {
                 if (c.overBound() && trials.stream().anyMatch(t -> t.fail() == null && !t.stuck())) { skipped = i; break; }
+                counted(c, 1);                                   // job-plan-budget: planner.maxWays, past it the resolve fails (said)
                 Ctx.Snap s0 = c.snap();
                 double base = c.seconds;
                 double w0 = c.partWalk, d0 = c.partDig;          // job-est: the way's parts for debug.wayProbe
@@ -3339,7 +3857,10 @@ public final class NeedChain {
         // costs more than the stand's own wait (pathCost.firstAnswerWaitS) is not picked while another
         // way has no answer yet - standing costs at most that wait, the winner more; past the wait the walks still not known
         // go by Baritone's estimate (rule 18 amended, rule 23 (1)) and compete with it
-        if (!win.stuck() && win.seconds() > Tuning.get("pathCost.firstAnswerWaitS") && !stands(win, stepsAt) && digsDown(c, win, stepsAt)) {
+        // merge review 2026-11-25 finding 10 (a roofed base read as under ground: the deposit's climb, priced by formula, won
+        // at once over the walk to the main chest still computing, and its price was the leg out only): a priced winner that
+        // is a leg only (Alt.legOnly) is held the same way, at any price
+        if (!win.stuck() && !stands(win, stepsAt) && (win.alt().legOnly || win.seconds() > Tuning.get("pathCost.firstAnswerWaitS") && digsDown(c, win, stepsAt))) {
             for (Trial t : trials) if (t != win && noAnswerYet(t, stepsAt)) { pendingOverPriced = true; break; }
         }
         boolean holdPick = pendingOverPriced;
@@ -3354,7 +3875,7 @@ public final class NeedChain {
                 for (Trial t : open) if (t.fail() == null && (stand == null || best.compare(t, stand) < 0)) stand = t;
                 if (stand == null) {
                     for (Trial t : trials) {
-                        String why = t.fail() != null ? t.fail() : !t.stuck() ? PRICED_HELD + s(t.seconds()) + ", over the stand's wait " + s(Tuning.get("pathCost.firstAnswerWaitS")) + heldBack
+                        String why = t.fail() != null ? t.fail() : !t.stuck() ? PRICED_HELD + s(t.seconds()) + heldWhy(t) + heldBack
                                 : EXPLORE_HELD + shw(t.unknown()) + heldBack;
                         drop(c, t.alt().label, why);
                         verdict(nodes, t, "dropped: " + why);
@@ -3376,9 +3897,11 @@ public final class NeedChain {
             String why;
             if (t.fail() != null) why = t.fail();
             else if (heldBack != null && t.stuck() && !stands(t, stepsAt)) why = EXPLORE_HELD + shw(t.unknown()) + heldBack;
-            else if (heldBack != null && pendingOverPriced && !t.stuck() && t.seconds() > Tuning.get("pathCost.firstAnswerWaitS"))
-                why = PRICED_HELD + s(t.seconds()) + ", over the stand's wait " + s(Tuning.get("pathCost.firstAnswerWaitS")) + heldBack;
+            else if (heldBack != null && pendingOverPriced && !t.stuck() && (t.alt().legOnly || t.seconds() > Tuning.get("pathCost.firstAnswerWaitS")))
+                why = PRICED_HELD + s(t.seconds()) + heldWhy(t) + heldBack;
             else if (t.stuck()) why = "no known source for " + shw(t.unknown()) + (win.stuck() ? " (the explore ends when one is known too)" : "");
+            else if (t.alt().legOnly && t.alt().rate != null) why = s(t.seconds()) + " a leg only, ranked " + s(t.alt().value(t.seconds()))
+                    + " with the straight walk on from its end (dearer than " + win.alt().label + " " + s(win.alt().value(win.seconds())) + ")";
             else if (t.alt().rate != null) why = s(t.seconds()) + String.format(Locale.ROOT, ", %.2f s a point with the eating (dearer a point than %s, %.2f)", t.alt().value(t.seconds()), win.alt().label, win.alt().value(win.seconds()));
             else why = s(t.seconds()) + " (dearer than " + win.alt().label + (t.seconds() > horizonS ? ", past the horizon" : "") + ")";
             drop(c, t.alt().label, why);
@@ -3876,7 +4399,7 @@ public final class NeedChain {
             c.steps.add(k);
             c.addS(Price.craftS() * batches);
         } else {
-            k = new Step.Smelt(out != null ? sh(out) : shw(w.word), made, true);
+            k = new Step.Smelt(out != null ? sh(out) : shw(w.word), made, true, fuel == null ? null : fuel.word());
             c.steps.add(k);
             c.addS(batches * smeltTicks() / GameTimes.TPS);
         }
@@ -3963,15 +4486,41 @@ public final class NeedChain {
         return a;
     }
 
+    /**
+     * Brain plan 6 step 1 (m0j 2026-11-28: no loop or freeze on a big modpack): the item's crafting recipes (no packing)
+     * then its furnace recipes, trimmed by the bottom-up recipe map when {@code recipeMap.on} is 1 and the map is in
+     * ({@link io.github.mojolowjo.entropybot.craft.map.RecipeMaps#trim}): ordered by the map's price, the cheapest
+     * {@code recipeMap.ways} kept (ties too), the ones it cannot price after them. Off, or no
+     * map yet: every recipe, in the old order (the old search).
+     */
+    private static List<ItemWorth.Recipe> mapTrimmed(Ctx c, String item) {
+        List<ItemWorth.Recipe> all = new ArrayList<>();
+        for (ItemWorth.Recipe r : ItemWorth.recipes(item, ItemWorth.CRAFT)) if (!packing(item, r)) all.add(r);
+        all.addAll(ItemWorth.recipes(item, ItemWorth.SMELT));
+        if (Tuning.i("recipeMap.on") != 1) return all;
+        // review 1: only the recipes' own ingredients are read from the bag (a tracked read each), never the whole bag,
+        // so the plan node stays reusable when something else in the bag changes
+        Map<String, Integer> held = new java.util.HashMap<>();
+        for (ItemWorth.Recipe r : all) for (List<String> slot : r.options()) for (String a : slot) {
+            int n = c.bag.getOrDefault(a, 0);
+            if (n > 0) held.put(a, n);
+        }
+        var t = io.github.mojolowjo.entropybot.craft.map.RecipeMaps.trim(item, all, held, Tuning.i("recipeMap.ways"));
+        if (t == null) return all;
+        List<ItemWorth.Recipe> out = new ArrayList<>(t.keep().size());
+        for (int i : t.keep()) out.add(all.get(i));
+        if (!t.dropped().isEmpty()) c.note(() -> "recipe map: " + sh(item) + ": " + out.size() + " of " + all.size() + " recipes tried; left out " + String.join("; ", t.dropped()));
+        return out;
+    }
+
     /** The ways of an item need (the recipes, the furnace, the known blocks, the animals, the strip, the cave, the base block). */
     private static List<Alt> itemAlts(Ctx c, String item, int lack) {
         List<Alt> alts = new ArrayList<>();
         Want self = new Want(item);
-        for (ItemWorth.Recipe r : ItemWorth.recipes(item, ItemWorth.CRAFT)) {
-            if (packing(item, r)) continue;
-            alts.add(new Alt(sh(item) + " from " + ingredients(r), aside(c, self, () -> craft(c, item, lack, r))));
+        for (ItemWorth.Recipe r : mapTrimmed(c, item)) {
+            if (ItemWorth.SMELT.equals(r.kind())) alts.add(new Alt("smelting " + sh(item) + " from " + ingredients(r), aside(c, self, () -> smelt(c, item, lack, r))));
+            else alts.add(new Alt(sh(item) + " from " + ingredients(r), aside(c, self, () -> craft(c, item, lack, r))));
         }
-        for (ItemWorth.Recipe r : ItemWorth.recipes(item, ItemWorth.SMELT)) alts.add(new Alt("smelting " + sh(item) + " from " + ingredients(r), aside(c, self, () -> smelt(c, item, lack, r))));
         alts.addAll(sourceAlts(c, item, item, lack, c.w.seenAll().apply(item)));
         alts.addAll(huntAlts(c, item, lack));
         if (c.w.seenAll().apply(item).isEmpty()) alts.addAll(stripAlts(c, item, item, lack));   // 0.39.z43: mine at the ore's level
@@ -4374,7 +4923,7 @@ public final class NeedChain {
         if (c.stuck) return "smelt " + String.join(" + ", parts);
         Burn fuel = c.burned;
         walkBack(c);
-        c.steps.add(new Step.Smelt(sh(item), k * rec.outCount(), true));
+        c.steps.add(new Step.Smelt(sh(item), k * rec.outCount(), true, fuel == null ? null : fuel.word()));   // reserves-once (b): the priced fuel rides on the step
         used(c, smeltUses(input, k, fuel));                        // 0.39.z61: the input by its word; z75 item 2: the planned fuel, counted
         c.addS(k * smeltTicks() / GameTimes.TPS);
         c.note(() -> "smelt " + sh(item) + " x" + k * rec.outCount() + ": " + s(k * smeltTicks() / GameTimes.TPS));
@@ -5161,6 +5710,9 @@ public final class NeedChain {
         if (s instanceof Step.Collect k) return "collect " + k.item();
         if (s instanceof Step.TakeStation t) return "take at " + t.x() + " " + t.y() + " " + t.z();   // 0.39.z48
         if (s instanceof Step.ToStation t) return stationKey(t.x(), t.y(), t.z());                  // 0.39.z65 review 1
+        // deposit-goal stage 2 (piece 5): the put's own faults (no chest block, nothing opened) hold the chest's cell, the
+        // key the chest walk reads (StationHolds, lifted by distance); a put with no chest cell has no key as before
+        if (s instanceof Step.Deposit d && d.chest() != null && d.chest().length >= 3) return stationKey(d.chest()[0], d.chest()[1], d.chest()[2]);   // structural: x y z
         if (s instanceof Step.ToBand b) return io.github.mojolowjo.entropybot.aa.moves.FactChange.bandKey(b.minY(), b.maxY());   // 0.39.z42
         // 0.39.z43 / z46: a strip that ended (lava, no path, no pickaxe) or the walk down to it; 0.39.z78 strip: held by its
         // heading at its Y, the one strip key every reader asks (stripHold)
@@ -5176,7 +5728,8 @@ public final class NeedChain {
         if (s instanceof Step.ToCave t) return CaveWay.keyOf(new int[]{t.x(), t.y(), t.z()});
         // GA fix (run GD 03:26:04: "stopped at step 2 (cave iron 4 at -34 62 80 for 10 min): timed out after 600 s" - the step
         // watch's timeout had no source key for a caving step, so the run ended): the caving step holds its cave by the same key
-        if (s instanceof Step.Cave k) return CaveWay.keyOf(new int[]{k.x(), k.y(), k.z()});
+        // job-planner-stick (w060): by the caving's own key (CAVED_KEY) - the cave SPACE is out, never one opening of it
+        if (s instanceof Step.Cave k) return CaveWay.cavedKey(k.family(), new int[]{k.x(), k.y(), k.z()});
         if (s instanceof Step.Tunnel t) return "tunnel at " + t.x() + " " + t.y() + " " + t.z();   // job-tunnel: a watch timeout holds this tunnel, not the run
         return null;
     }
@@ -5307,8 +5860,94 @@ public final class NeedChain {
     }
 
     /** 0.39.z69 fix 1: a spot is held by {@code held} under its item key (a failed Collect step) or its own spot key. */
-    public static boolean spotHeld(String item, Spot sp, java.util.function.Predicate<String> held) {
-        return held.test(sourceKey(item, sp)) || held.test(spotKey(item, sp));
+    public static boolean spotHeld(String item, Spot sp, java.util.function.Predicate<String> held, java.util.function.BiPredicate<String, Spot> trunks) {
+        return held.test(sourceKey(item, sp)) || held.test(spotKey(item, sp)) || (trunks != null && trunks.test(item, sp));
+    }
+
+    /**
+     * job-review-leftovers (item 2): the cells of the held cut keys ("cut at x y z"), read once per world (not one lookup
+     * per log spot and height); {@link #trunksHeld} floods the trees from them.
+     */
+    public static List<int[]> heldCuts(java.util.Collection<String> keys) {
+        List<int[]> out = new ArrayList<>();
+        if (keys == null) return out;
+        for (String k : keys) {
+            if (k == null || !k.startsWith(CUT_AT)) continue;
+            String[] p = k.substring(CUT_AT.length()).trim().split(" ");
+            // structural: x y z; not a cell key is no cut of a tree (its own key still holds its spot)
+            if (p.length != 3 || !p[0].matches("-?\\d+") || !p[1].matches("-?\\d+") || !p[2].matches("-?\\d+")) continue;
+            out.add(new int[]{Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2])});
+        }
+        return out;
+    }
+
+    private static final String CUT_AT = "cut at ";
+
+    /**
+     * job-silent-end-fact (run 3 w025: the chop stalled six times, each hold was the one log the plan named, "cut at 276 64
+     * 262", and the next plan took the next log up the same trunk, 276 65 262 and on, a new key each time): a cut that
+     * stalled is a fact of its tree, not of one log. A log spot is held when a held cut key names a log of the same trunk
+     * (its connected known logs, {@link #trunksHeld}), so the next plan prices another tree or another way. The hold's own
+     * key and reason stay the one the run wrote (one store, rule 23); it lifts as that key does. Pure.
+     * job-review-leftovers (item 2): the trunk is the tree's, not one column: a 2x2 trunk (dark oak, mega spruce, jungle)
+     * stands on four columns, so the tree is the logs that touch, not one column.
+     */
+    /**
+     * review sent back again (item 3): the tree is keyed by the logs, not by a distance. The held trees of {@code cuts} on
+     * the log spots the planner knows ({@code known}, by item word; no world read): from each held cut cell a flood over the
+     * known log spot cells that touch (26 neighbours, diagonals included: a 2x2 trunk and a branch are one tree), so two
+     * trees one column apart are two trees unless their logs touch. A spot is held when its cell is reached. Per item word,
+     * the flood is made once (cached). Null: no cuts. Pure but for the cache.
+     */
+    public static java.util.function.BiPredicate<String, Spot> trunksHeld(List<int[]> cuts, Function<String, List<Spot>> known) {
+        if (cuts == null || cuts.isEmpty()) return null;
+        Map<String, Set<Long>> trees = new java.util.concurrent.ConcurrentHashMap<>();
+        return (item, sp) -> {
+            if (sp == null || item == null || !tree(item, sp)) return false;
+            return trees.computeIfAbsent(item, it -> treeCells(cuts, known, it)).contains(cell(sp.x(), sp.y(), sp.z()));
+        };
+    }
+
+    /**
+     * The cells reached from {@code cuts} over the known log spots that touch (26 neighbours). Review sent back (3, w025): the
+     * live lookup answers only the NEAREST spot ({@link Lookup}: AaRuntime.needWorld), so one answer never lists the tree.
+     * A {@link Lookup} is asked again and again with a skip of every spot that is already reached or does not touch the
+     * reached cells: its nearest answer is then the next log of the same tree, until it has none. A plain function (a list
+     * of every known spot) is asked the same way and its list flooded. A lookup that ignores the skip (the worker's frozen
+     * copy) adds nothing new and the flood ends. Pure but for the lookup's own reads.
+     */
+    static Set<Long> treeCells(List<int[]> cuts, Function<String, List<Spot>> known, String item) {
+        Set<Long> seen = new java.util.HashSet<>();
+        for (int[] c : cuts) seen.add(cell(c[0], c[1], c[2]));
+        if (known == null) return seen;
+        java.util.function.BiPredicate<String, Spot> skip = (w, s) -> s == null || seen.contains(cell(s.x(), s.y(), s.z())) || !touches(seen, s);
+        while (true) {
+            List<Spot> got = known instanceof Lookup lk ? lk.apply(item, skip) : known.apply(item);
+            if (got == null || got.isEmpty()) return seen;
+            boolean grew = false;
+            for (boolean more = true; more; ) {
+                more = false;
+                for (Spot s : got)
+                    if (s != null && tree(item, s) && !seen.contains(cell(s.x(), s.y(), s.z())) && touches(seen, s)) {
+                        seen.add(cell(s.x(), s.y(), s.z()));
+                        more = grew = true;
+                    }
+            }
+            if (!grew) return seen;
+        }
+    }
+
+    /** The spot's cell touches a reached cell (26 neighbours). */
+    private static boolean touches(Set<Long> seen, Spot s) {
+        for (int dx = -1; dx <= 1; dx++)                                   // structural: the 26 neighbours of a cell
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dz = -1; dz <= 1; dz++)
+                    if ((dx | dy | dz) != 0 && seen.contains(cell(s.x() + dx, s.y() + dy, s.z() + dz))) return true;
+        return false;
+    }
+
+    private static long cell(int x, int y, int z) {
+        return (((long) x & 0x3FFFFFF) << 38) | (((long) z & 0x3FFFFFF) << 12) | ((long) y & 0xFFF);   // structural: BlockPos-style packing
     }
 
     /** A block the game tags as logs is a tree (Baritone's tree mining); a spot with no block known for a tag need: a tree when the need is logs only. */
@@ -5432,15 +6071,25 @@ public final class NeedChain {
             if (c.fail != null) return null;
             if (c.stuck) return "dig " + shw(gives) + " seen " + Math.round(first.dist()) + " m (after " + pre + ")";      // the pickaxe's own source is still to find: the chain ends at that explore
         }
-        if (pre == null && tier >= 1) {
-            pre = wornPickaxe(c, word, gives, lack, order, log, tier);
+        // job-own-aside-worker (worlds run 4, w006): the pickaxe just made for this tier is checked too - its uses are known
+        // (a new one's), so a take, cover and climb past them get the replacement priced here, before going down
+        if (tier >= 1) {
+            String worn = wornPickaxe(c, word, gives, lack, order, log, tier);
             if (c.fail != null) return null;
+            if (worn != null) pre = pre == null ? worn : pre + ", then " + worn;
             if (c.stuck) return "dig " + shw(gives) + " seen " + Math.round(first.dist()) + " m (after " + pre + ")";
         }
         // 0.39.z37 (S39): a tool made first out of the asked item's own stock (the pickaxe takes 3 of the bag's cobblestone)
         // consumes before the collect counts: what it took is lacking again
         int remaining = lack + Math.max(0, haveBefore - have(c, asked));
+        // job-kept-crafts review 3 (worlds run 4 w044: a cut for one log, the chop's 6 all went into the parked oak_log -d
+        // order's hold, "needs 1 of logs_that_burn; the bag will hold 0"): what comes in fills the other orders' holds that
+        // are not whole first (World.fills, the runner's same hold), so the get asks those on top of its need
+        int fill = fillLeft(c, gives);
+        remaining += fill;
+        if (fill > 0) c.note(() -> fill + " " + shw(gives) + " more asked: the other orders' -d holds of it fill first");
         Walked firstWalk = null;
+        String backUp = null;           // forecast: the way back up from a covered spot's dig down, in the way's words
         // 0.39.z74 item 1 (rule 15): a spot whose block's yield of the item is not known is left out (said); none left: no way
         List<Spot> known = new ArrayList<>();
         for (Spot sp : order) {
@@ -5448,11 +6097,20 @@ public final class NeedChain {
             else known.add(sp);
         }
         if (known.isEmpty()) { c.fail = "the yield of " + shw(gives) + " from " + shw(blockOf(gives, first)) + " is not known (no loot entry; rule 15)"; return null; }
+        String spotFail = null;         // review 3 item 2: the last spot left out because its dig down had no way (said)
+        int remainingAtStart = remaining;
+        int[][] upFrom = {null};        // job-hold-sight: the surface cell the way up before a cut leaves the bot at (once a way)
         for (Spot sp : known) {
             if (remaining <= 0) break;
             int[] tg = takeOf(c, gives, sp, remaining, log);
             int take = tg[0], got = tg[1];
             if (take <= 0) continue;
+            // review 3 item 2 (before this branch a way up always stood): a spot whose take under ground or way back up has no
+            // way is left out with its reason and the next spot is tried (its state put back first)
+            Ctx.Snap spotSnap = c.snap();
+            Walked fw0 = firstWalk;
+            String bu0 = backUp;
+            int rem0 = remaining;
             boolean ore = !log && sp.block() != null && ItemWorth.hasTag(sp.block(), "c:ores");
             boolean whole = (log || ore) && sp.count() > 0;
             // the step's number: an ore cluster's yield (the job's count is the cluster's drops: a short pickup fails the
@@ -5461,11 +6119,31 @@ public final class NeedChain {
             Integer at = c.leafAt.get(sp.key());
             if (at != null) {
                 Step prev = c.steps.get(at);
-                c.steps.set(at, prev instanceof Step.ChopTree t ? new Step.ChopTree(t.at(), t.logs() + wanted, t.log())
+                c.steps.set(at, prev instanceof Step.ChopTree t ? new Step.ChopTree(t.at(), t.logs() + wanted, cutWord(t.item(), shw(word)))
                         : new Step.Collect(((Step.Collect) prev).item(), ((Step.Collect) prev).n() + wanted, ((Step.Collect) prev).at()));
             } else {
                 c.note(() -> "source: known " + shw(blockOf(gives, sp)) + " at " + sp.x() + " " + sp.y() + " " + sp.z() + ", " + Math.round(sp.dist()) + " m" + (sp.count() > 0 ? ", " + sp.count() + " blocks" : ""));
-                Walked wk = walk(c, sp.x(), sp.y(), sp.z(), sp.dist());
+                // jbf-1 (run JBF-T2 10:36-10:50: "goto -77 48 -112 near 10" to a stone cell 13 levels under ground, Baritone
+                // "couldn't get there" 82 times): a covered spot's walk goes to the TOP of its column (the first open cell
+                // over the cover, columnTop), never into the rock; the dig column then goes down from there (digTo)
+                boolean covered = !log && sp.isCovered();
+                int walkY = covered ? columnTop(sp) : sp.y();
+                // stop-wake item 4 (cloud tester run 10: 87 cut steps from one hole): a boxed-in fact near the feet (a
+                // no-break explore's, or a walk-first step whose feet never left the cell: Steps.cellFact) prices a SOURCE's
+                // walk beyond the mine's sight out - the ways compete without it and the explore leaf takes the way out
+                // (the walk up, the climb, the leased explore); lifted once the bot stands failures.moved from the cell
+                String boxedNow = sp.dist() <= Step.Collect.MINE_SIGHT ? null : boxedHere(c);
+                // job-hold-sight (worlds run 4 w037, w039): a cut that got nothing from under ground here is a fact of this
+                // place - the cut is priced with the way up first (the walk up, else the climb) and the walk from there
+                String cutFrom = log && boxedNow == null ? cutFromHere(c) : null;
+                Walked wk;
+                if (boxedNow != null) {
+                    wk = new Walked(Double.NaN, "", "boxed in here (" + boxedNow + "): no walk to a source from this cell until the way out", PathPrice.Kind.NONE);
+                    walkNote(c, sp.x(), walkY, sp.z(), sp.dist(), wk.fail(), wk);
+                    c.fail = wk.fail();
+                } else if (cutFrom != null && (wk = upThenCut(c, sp, cutFrom, upFrom)) != null) {
+                    walkNote(c, sp.x(), walkY, sp.z(), sp.dist(), wk.fail() == null ? "from the surface after the way up" : wk.fail(), wk);
+                } else wk = walk(c, sp.x(), walkY, sp.z(), sp.dist());     // send-back item 1: on the surface the fact says nothing: the plain walk
                 if (c.fail != null) {                       // 0.39.z41: no price for this walk
                     if (wk.kind() == PathPrice.Kind.UNREACHABLE) c.unreach(spotKey(word, sp), wk.fail());   // the z33 source fact; z69 fix 1: that spot only
                     if (sp == first) return null;           // the way's own spot: the way cannot be picked
@@ -5483,7 +6161,7 @@ public final class NeedChain {
                 // estimated walk is charged the same: the levels below the free drop, less the known cover, at the stone's break
                 if (wk.kind() == PathPrice.Kind.ESTIMATED) {
                     int[] feet = c.w.where() == null || c.w.where().feet() == null ? null : c.w.where().feet().get();
-                    int lv = feet == null ? 0 : digLevels(feet[1], sp.y(), sp.cover());
+                    int lv = feet == null ? 0 : (covered ? digLevels(feet[1], walkY, 0) : digLevels(feet[1], sp.y(), sp.cover()));   // jbf-1: the walk ends at the column top; coverS charges the cover
                     if (lv > 0) {
                         double down = blockBreakS(c, DIG_DOWN_BLOCK) * lv;
                         c.addS(down);
@@ -5498,7 +6176,12 @@ public final class NeedChain {
                 // the mine's sight of the spot (Step.Collect.MINE_SIGHT, the fork's own reach). A cut keeps no walk (the chop
                 // process finds its tree), a spot in sight neither (chop B2, 2026-10-22, stands for those). Appended, never
                 // inserted (D6's kept nodes replay their steps in the order they came in).
-                if (!log && sp.dist() > Step.Collect.MINE_SIGHT) {
+                if (covered && sp.dist() > Step.Collect.MINE_SIGHT) {
+                    // jbf-1: the covered spot's walk ends on top of its column, within sight.coverNear of it (the dig hand digs down from there)
+                    c.steps.add(new Step.Walk(sp.x(), walkY, sp.z(), coverNear()));
+                    c.note(() -> "walk to the top of the column first (" + sp.x() + " " + walkY + " " + sp.z() + ", the first open cell over the cover): "
+                            + Math.round(sp.dist()) + " m is beyond the mine's sight (" + Step.Collect.MINE_SIGHT + ")");
+                } else if (!log && sp.dist() > Step.Collect.MINE_SIGHT) {
                     c.steps.add(new Step.Walk(sp.x(), sp.y(), sp.z(), Step.Collect.MINE_SIGHT));
                     c.note(() -> "walk to the spot first: " + Math.round(sp.dist()) + " m is beyond the mine's sight (" + Step.Collect.MINE_SIGHT + ")");
                 }
@@ -5510,12 +6193,16 @@ public final class NeedChain {
                     c.addS(cov);
                     c.partDig += cov;
                     c.steps.add(digTo(sp));
+                    if (c.pickItem != null) c.pickWorn += coverWearOf(c, sp);      // review 2: the cover dig wears the pickaxe (checked with the take below)
                     c.note(() -> coverText(gives, sp) + ": " + s(cov));
                 } else if (!log && sp.cover() == 0) {
                     c.note(() -> "dig " + shw(gives) + " seen " + Math.round(sp.dist()) + " m exposed at " + sp.x() + " " + sp.y() + " " + sp.z());
                 }
                 // chop: no walk step before a cut (the chop paths itself; the spot names the blocks and the price)
-                c.steps.add(log ? new Step.ChopTree(new int[]{sp.x(), sp.y(), sp.z()}, wanted, null)
+                // w058-2 (cloud tester 2, probe round 3, 2026-11-23: "acacia_log 16" cut 51 acacia_wood, the cut named no
+                // item): the cut carries the need word its spot is priced for - the hand cuts the log blocks that DROP it
+                // (the loot data, the lookup's own source set) and counts only it; a tag need stays the whole tag
+                c.steps.add(log ? new Step.ChopTree(new int[]{sp.x(), sp.y(), sp.z()}, wanted, shw(word))
                         : new Step.Collect(shw(gives), wanted, new int[]{sp.x(), sp.y(), sp.z()}));   // z76 send-back 2: the priced spot named (run AP)
                 c.leafAt.put(sp.key(), c.steps.size() - 1);
             }
@@ -5536,19 +6223,76 @@ public final class NeedChain {
                 c.partWalk += again;
                 c.note(() -> shw(blockOf(gives, sp)) + " gives " + shw(gives) + " by chance (" + String.format(java.util.Locale.ROOT, "%.3f", per) + " a block, the loot data): " + (took - 1) + " more trips of " + s(spotWalk.seconds()) + " = " + s(again));
             }
-            if (c.pickItem != null && tierOf(gives, sp) >= 1) c.pickWorn += take;     // 0.39.z33: one use a block (game fact: a pickaxe loses 1 durability per block mined)
+            if (c.pickItem != null && tierOf(gives, sp) >= 1) {
+                // review 2 (a): under ground the take's breaks are counted against the uses left (the cover's are in pickWorn
+                // already); past them the way is not possible, said - the replacement was the collect's pickaxe check's to price
+                // before the walk down. On the surface the worn one digs on (re-planned when it breaks), as before.
+                if (!log && sp.isCovered()) {
+                    final int tk = take;
+                    if (pickWear(c, take, tierOf(gives, sp), "the collect of " + tk + " " + shw(blockOf(gives, sp)) + " under ground", false) == null) {
+                        spotFail = leaveSpot(c, sp, spotSnap);
+                        firstWalk = fw0; backUp = bu0; remaining = rem0;
+                        continue;
+                    }
+                } else c.pickWorn += take;     // 0.39.z33: one use a block (game fact: a pickaxe loses 1 durability per block mined)
+            }
             c.taken.merge(sp.key(), take, Integer::sum);
-            c.bag.merge(gives, got, Integer::sum);
+            int toHold = Math.min(got, fillLeft(c, gives));             // job-kept-crafts review 3: the holds' part first
+            if (toHold > 0) c.taken.merge(fillKey(gives), toHold, Integer::sum);
+            c.bag.merge(gives, got - toHold, Integer::sum);
             remaining -= got;
+            // forecast (owner 2026-11-08): a covered spot's collect digs down for its blocks - the way back up is priced
+            // against the forecast bag after it (the orders' and the chain's reserves are no spare), a Climb step follows
+            if (!log && sp.isCovered() && at == null) {
+                String up = wayBackUp(c, gives, sp, take, each, c.leafAt.get(sp.key()));
+                if (c.fail != null) {                   // pickaxe price: no way up stands (said); review 3 item 2: the next spot
+                    spotFail = leaveSpot(c, sp, spotSnap);
+                    firstWalk = fw0; backUp = bu0; remaining = rem0;
+                    continue;
+                }
+                if (up != null) backUp = backUp == null ? up : backUp + "; " + up;
+            }
         }
+        // review 3 item 2 (rule 7): no spot gave anything and one was left out for its dig down: that reason is the failure
+        if (spotFail != null && remaining >= remainingAtStart) { c.fail = spotFail; return null; }
         String how = (!log && first.isCovered() ? coverText(gives, first) : (log ? "cut tree" : "dig " + shw(gives)) + " seen " + Math.round(first.dist()) + " m")
-                + (pre == null ? "" : " with " + pre);
+                + (pre == null ? "" : " with " + pre)
+                + (fill > 0 ? " (" + fill + " more for the other orders' -d holds of " + shw(gives) + ", which fill first)" : "");
         if (firstWalk != null) how = noted(how, firstWalk);
+        if (backUp != null) how += " + " + backUp;
         if (remaining > 0) {
             String leaf = exploreLeaf(c, word, "not enough " + shw(word) + " known");
             return leaf == null ? null : how + " + " + leaf;
         }
         return how;
+    }
+
+    /**
+     * job-kept-crafts review 3: the chain's count of what its gets put into the other orders' -d holds of {@code gives}, kept
+     * in {@link Ctx#taken} under this key (a snapshot and a planner node carry it, as the blocks taken from a spot).
+     */
+    static String fillKey(String gives) { return "fill " + io.github.mojolowjo.entropybot.aa.brain.Thing.path(gives); }
+
+    /**
+     * job-kept-crafts review 3: how many of {@code gives} that this chain brings in still go into the other orders' -d holds
+     * before any is free ({@link World#fills} less what the chain's gets already put there); 0: none.
+     */
+    static int fillLeft(Ctx c, String gives) {
+        if (gives == null) return 0;
+        int f = c.w.fills().getOrDefault(io.github.mojolowjo.entropybot.aa.brain.Thing.path(gives), 0);
+        return f <= 0 ? 0 : Math.max(0, f - c.taken.getOrDefault(fillKey(gives), 0));
+    }
+
+    /**
+     * pickaxe price review 3 item 2: a spot whose take under ground or way back up failed is left out - the chain put back to
+     * {@code before} (the spot's walk, steps and take undone), the reason noted; returns that reason (the failure when no spot gives).
+     */
+    private static String leaveSpot(Ctx c, Spot sp, Ctx.Snap before) {
+        String why = c.fail;
+        c.restore(before);
+        c.fail = null;
+        c.note(() -> "spot " + sp.x() + " " + sp.y() + " " + sp.z() + " left out: " + why);
+        return why;
     }
 
     /**
@@ -5558,6 +6302,18 @@ public final class NeedChain {
      * counted is the same unit (the fork's component rule mines it whole); an uncounted spot (count 0) stays "as many blocks
      * as needed".
      */
+    /**
+     * w058-2 (cloud tester 2, probe round 3, 2026-11-23): the word of a cut whose tree serves two needs (the second need's
+     * logs joined to the first need's step): the narrower one. A plain item the first word takes (an order of one log item
+     * on a tree first cut for a logs tag) names the step, so the hand cuts and counts that item, which is a member of the
+     * tag need too; else the first word stays. {@code prev} null: none named (the game's logs tag). Pure.
+     */
+    static String cutWord(String prev, String next) {
+        if (next == null || !plain(next)) return prev;
+        String first = prev == null ? "#" + LOGS_TAG : prev;
+        return !plain(first) && gives(first, word(next)) ? next : prev;
+    }
+
     /** job-sight: the way's words for a covered spot: "dig to cobblestone at x y z, 2 blocks of dirt over it". */
     static String coverText(String gives, Spot sp) {
         return "dig to " + shw(gives) + " at " + sp.x() + " " + sp.y() + " " + sp.z() + ", " + sp.cover() + " block" + (sp.cover() == 1 ? "" : "s")
@@ -5577,6 +6333,353 @@ public final class NeedChain {
         if (!sp.isCovered()) return 0;
         if (deepCover(sp)) return blockBreakS(c, DIG_DOWN_BLOCK) * sp.cover();
         return blockBreakS(c, sp.coverBlock() == null ? sp.block() : sp.coverBlock()) * sp.cover();
+    }
+
+    // ---- forecast (owner 2026-11-08): the way back up from a dig down, priced against the forecast bag ----
+
+    /**
+     * forecast (owner 2026-11-08; run JBJ-T2 13:21: "collect cobblestone 14" under 2 blocks of dirt dug a 1x1 shaft 13 levels
+     * down; the bag's 32 cobblestone were the order's own, so Baritone's lease had no block to spare and every way up said
+     * "no path"): the blocks the FORECAST bag may place - its placeable blocks ({@link AaEscape#pillarBlock}, as the live
+     * lease holds them) less every reserve of the table (the fork's {@link baritone.api.process.Reserves}, the one place of
+     * that math) and the chain's own asked item ({@code asked} x {@code askedN}: an ORDER reserve unless the table names it
+     * already). Pure (JUnit: ForecastBagTest).
+     */
+    static int spareBlocks(Map<String, Integer> bag, List<baritone.api.process.Reserves.Reserve<String>> reserves, String asked, int askedN) {
+        // reserves-once (plan step 1, the id forms): the bag counts by the item's path, a reserve names the full id (a modded
+        // item's "mod:x" against the bag's "x" read as "minecraft:x" never matched); every side is matched by the bag's one key
+        // here (Thing.path; merge review 2026-11-25 finding 13: a modded item keeps its namespace, another mod's item is another item)
+        List<baritone.api.process.Reserves.Reserve<String>> rs = new ArrayList<>();
+        if (reserves != null) for (var r : reserves) {
+            List<String> ms = new ArrayList<>();
+            for (String m : r.members) ms.add(io.github.mojolowjo.entropybot.aa.brain.Thing.path(m));
+            Map<String, Integer> wt = null;
+            if (r.weight != null && !r.weight.isEmpty()) { wt = new LinkedHashMap<>(); for (var e : r.weight.entrySet()) wt.merge(io.github.mojolowjo.entropybot.aa.brain.Thing.path(e.getKey()), e.getValue(), Math::max); }
+            rs.add(new baritone.api.process.Reserves.Reserve<>(r.word, ms, wt, r.units, r.kind, r.step, r.owner));
+        }
+        if (asked != null && askedN > 0 && !asked.startsWith("#")) {
+            String p = io.github.mojolowjo.entropybot.aa.brain.Thing.path(asked);
+            boolean named = false;
+            for (var r : rs) if (r.kind == baritone.api.process.Reserves.Kind.ORDER && r.members.contains(p)) named = true;
+            if (!named) rs.add(baritone.api.process.Reserves.Reserve.of(p, List.of(p), askedN, baritone.api.process.Reserves.Kind.ORDER, -1, "order " + sh(id(asked))));
+        }
+        Map<String, Integer> b = new LinkedHashMap<>();
+        List<String> blocks = new ArrayList<>();
+        if (bag != null) for (var e : bag.entrySet()) {
+            if (e.getValue() == null || e.getValue() <= 0) continue;
+            String p = io.github.mojolowjo.entropybot.aa.brain.Thing.path(e.getKey());
+            b.merge(p, e.getValue(), Integer::sum);
+            if (AaEscape.pillarBlock(id(e.getKey())) && !blocks.contains(p)) blocks.add(p);
+        }
+        return blocks.isEmpty() ? 0 : baritone.api.process.Reserves.spareThrowaway(rs, b, blocks);
+    }
+
+    /** forecast: the bag's placeable blocks in all (reserved or not), the words' "of M in the bag". Pure. */
+    static int placeableBlocks(Map<String, Integer> bag) {
+        int n = 0;
+        if (bag != null) for (var e : bag.entrySet()) if (e.getValue() != null && e.getValue() > 0 && AaEscape.pillarBlock(id(e.getKey()))) n += e.getValue();
+        return n;
+    }
+
+    /** forecast: the forecast bag of the chain here (every word read: the open node's fact; the counts as the simulated bag has them). */
+    private static Map<String, Integer> forecastBag(Ctx c) {
+        Map<String, Integer> m = new LinkedHashMap<>();
+        for (String k : c.bag.scan(k -> true, "forecast bag")) m.put(k, c.have(k));
+        return m;
+    }
+
+    /** forecast: blocks a 1x1 dig down takes per level (Tuning forecast.digBlocksPerLevel). */
+    static double digBlocksPerLevel() { return Math.max(1e-9, Tuning.get("forecast.digBlocksPerLevel")); }      // structural: never divide by 0
+
+    /** forecast: a dig down of fewer levels than this needs no climb step (Tuning forecast.climbFromLevels). */
+    static int climbFromLevels() { return Tuning.i("forecast.climbFromLevels"); }
+
+    /** forecast: the levels a covered spot's collect of {@code take} blocks digs down PAST the spot itself (the first block is the spot). Pure. */
+    static int digDownLevels(int take) {
+        if (take <= 0) return 0;
+        return Math.max(0, (int) Math.ceil(take / digBlocksPerLevel() - 1e-9) - 1);       // structural: epsilon
+    }
+
+    /** forecast: the words of a way back up ({@link #wayBackUp}), the Climb step's note and the tests' hook. */
+    static final String WAY_BACK_UP = "way back up from the dig down: ";
+
+    /**
+     * forecast (owner 2026-11-08: "get the stone I need, then extra stone to pillar my way out"): the way back up after a
+     * covered spot's collect that digs {@code lv} levels down, priced against the forecast bag AFTER the collect - a pillar
+     * of spare blocks (rungOptions.pillarBlock a level + pillarFix), a staircase with the pickaxe (rungOptions.climbBlock a
+     * level + climbFix, the climb verb's own row), or the blocks short dug first (each at the spot's break; the collect's
+     * count raised by them) and then the pillar. The cheapest is priced and a Climb step follows the collect; Baritone picks
+     * the cells, digs and places (rule: the car). Fewer levels than forecast.climbFromLevels: nothing (a jump out).
+     */
+    private static String wayBackUp(Ctx c, String gives, Spot sp, int take, double each, Integer collectAt) {
+        int lv = digDownLevels(take);
+        if (lv < climbFromLevels()) return null;
+        Map<String, Integer> bag = forecastBag(c);
+        int spare = spareBlocks(bag, c.w.reserves(), c.asked, c.askedN);
+        int placeable = placeableBlocks(bag);
+        double pillar = Unit.seconds(lv * RungOptions.pillarBlock() + RungOptions.pillarFix());
+        double stairs = Unit.seconds(lv * RungOptions.climbBlock() + RungOptions.climbFix());
+        int shortBy = Math.max(0, lv - spare);
+        final String sx = spare + " spare block" + (spare == 1 ? "" : "s") + " for " + lv + " levels";
+        // pickaxe price (plan step 6, run 3 w070): every way up is a priced option for the chooser; the ways that dig with the
+        // pickaxe count their breaks against its uses left (pickWear: a replacement priced in, or no way, said)
+        List<Alt> ways = new ArrayList<>();
+        List<String> whyNot = new ArrayList<>();       // review (rule 7): each dropped way's reason, for the failure below
+        if (shortBy == 0) ways.add(new Alt("a pillar", () -> {
+            c.steps.add(new Step.Climb());
+            c.addS(pillar);
+            return "a pillar of " + lv + " of the " + spare + " spare blocks: " + s(pillar);
+        }));
+        if (c.pickTier >= 1) ways.add(new Alt("a staircase", () -> {     // structural: tier 1 = the least pickaxe
+            String tool = c.pickItem;
+            String r = pickWear(c, stairWear(lv, spare), 1, "the staircase up " + lv + " levels", false);     // structural: tier 1 = any pickaxe
+            if (r == null) return null;
+            c.steps.add(new Step.Climb());
+            c.addS(stairs);
+            return "a staircase with the " + sh(tool) + ": " + s(stairs) + r + " (" + sx + ")";
+        }));
+        // the extra blocks dug first: the spot's, or past its count the shaft's own walls of the same block (review 4: always
+        // offered, as before this branch - with no pickaxe it is the only way up from a dirt, sand or gravel shaft)
+        if (shortBy > 0) ways.add(new Alt(shortBy + " extra block" + (shortBy == 1 ? "" : "s") + " and a pillar", () -> {
+            int t = tierOf(gives, sp);
+            String r = c.pickItem != null && t >= 1 ? pickWear(c, shortBy, t, shortBy + " extra blocks dug first", false) : "";
+            if (r == null) return null;
+            if (collectAt != null && c.steps.get(collectAt) instanceof Step.Collect k) c.steps.set(collectAt, new Step.Collect(k.item(), k.n() + shortBy, k.at()));
+            c.steps.add(new Step.Climb());
+            c.addS(shortBy * each + pillar);
+            return shortBy + " extra block" + (shortBy == 1 ? "" : "s") + " dug first (" + s(shortBy * each) + "), a pillar of " + lv + " after: " + s(shortBy * each + pillar) + r + " (" + sx + ")";
+        }));
+        // pickaxe price (c): blocks kept for a deposit or an order lent to the pillar - the Climb step lends them on Baritone's
+        // lease for its own run only (Reservations.build), and the same amount is collected again right after it, so the kept
+        // amount is whole again before any later step (the owner's rule: a -d amount reaches the chest whole). Its price: the
+        // pillar plus that collect (obtain, the same recursion as any need). Review 3: one way per item the reserves really
+        // lend (lendItems: Reservations.lendable, the climb's own test), the scorer picks; review 3 item 6: no lend inside a
+        // lend's collect again (c.lending: the recursion bounded by structure)
+        List<String> lends = shortBy > 0 && placeable >= lv ? addLendWays(c, ways, bag, shortBy, pillar, "a pillar with ",
+                (lend, back) -> "a pillar of " + lv + " with " + shortBy + " kept " + shw(lend) + " lent: " + s(pillar) + ", collected again after: " + back + " (" + sx + ")") : List.of();
+        if (shortBy > 0 && lends.isEmpty()) whyNot.add("a lend of kept blocks: " + (c.lending ? "not inside another lend's collect again"
+                : placeable < lv ? placeable + " placeable blocks for " + lv + " levels" : "no placeable block with " + shortBy + " the reserves lend (whole and weighted reserves never lend)"));
+        if (c.pickTier < 1) whyNot.add("a staircase: no pickaxe");
+        int d0 = c.dropped.size();
+        Trial win = choose(c, ways, null);
+        if (win == null || win.stuck()) {
+            // review 2 (rule 7): the ways' reasons in the failure itself, read from the dropped lines choose wrote (a reused
+            // node's way runs no lambda; its failure is still its trial's) - the dropped list goes with this way's snapshot
+            for (int i = d0; i < c.dropped.size(); i++) whyNot.add(c.dropped.get(i));
+            String reasons = whyNot.isEmpty() ? "no way offered" : String.join("; ", whyNot);
+            if (c.fail == null) c.fail = WAY_BACK_UP + lv + " levels: no way up stands (" + sx + ", " + placeable + " in the bag" + (c.pickTier >= 1 ? "" : ", no pickaxe")
+                    + "; " + reasons + ")";
+            return null;
+        }
+        final double sec = win.seconds();
+        final String way = win.alt().label, how = win.phrase();
+        c.partDig += sec;
+        final int reserved = Math.max(0, placeable - spare);
+        c.note(() -> WAY_BACK_UP + lv + " levels (" + take + " blocks of " + shw(gives) + " at " + sp.x() + " " + sp.y() + " " + sp.z() + ", " + digBlocksPerLevel()
+                + " a level); the forecast bag places " + spare + " of its " + placeable + " blocks (" + reserved + " reserved by the orders and the chain): " + how);
+        return WAY_BACK_UP + lv + " levels, " + spare + " of " + placeable + " blocks spare: " + way + " " + s(sec);
+    }
+
+    /**
+     * pickaxe price (c), review 3 items 3 and 4: every placeable block of the forecast bag a climb may borrow {@code n} of -
+     * the bag's kept stack of it ({@link Reservations#held}) and what the reserves lend of it ({@link Reservations#lendable},
+     * the climb's own test: never a whole or weighted reserve) both at least {@code n}; never {@code except} (the chain's own
+     * asked item: collecting it again is the need itself, a loop). Each is its own way for the scorer, in id order. Pure.
+     */
+    static List<String> lendItems(Map<String, Integer> bag, List<baritone.api.process.Reserves.Reserve<String>> reserves, int n, String except) {
+        List<String> out = new ArrayList<>();
+        if (bag == null || n <= 0 || reserves == null || reserves.isEmpty()) return out;
+        Map<String, Integer> held = io.github.mojolowjo.entropybot.aa.moves.Reservations.held(reserves, bag);
+        for (String k : new TreeSet<>(bag.keySet())) {
+            if (!AaEscape.pillarBlock(id(k))) continue;
+            if (except != null && io.github.mojolowjo.entropybot.aa.brain.Thing.path(k).equals(io.github.mojolowjo.entropybot.aa.brain.Thing.path(except))) continue;
+            if (held.getOrDefault(k, 0) >= n && io.github.mojolowjo.entropybot.aa.moves.Reservations.lendable(reserves, id(k)) >= n) out.add(k);
+        }
+        return out;
+    }
+
+    /**
+     * pickaxe price (c), review 3 items 4 and 6: one priced way per item {@link #lendItems} gives - the Climb lends {@code n}
+     * of it, then the same amount is collected again ({@code obtain}); no lend inside a lend's collect again ({@code c.lending},
+     * the recursion bounded by structure). {@code say}: the way's words from the item and the collect's phrase. Returns the items offered.
+     */
+    private static List<String> addLendWays(Ctx c, List<Alt> ways, Map<String, Integer> bag, int n, double sec, String label,
+                                            java.util.function.BiFunction<String, String, String> say) {
+        if (c.lending) return List.of();
+        List<String> items = lendItems(bag, c.w.reserves(), n, c.asked);
+        for (String lend : items) ways.add(new Alt(label + n + " kept " + shw(lend) + " lent", () -> {
+            int before = c.have(lend);
+            c.steps.add(new Step.Climb(id(lend), n));
+            c.addS(sec);
+            c.bag.merge(lend, -n, Integer::sum);
+            boolean was = c.lending;
+            int floor0 = c.pickCap;
+            c.lending = true;
+            // job-plan-budget review 1 (serious): the collect again is a debt this way pays before it can finish - inside a
+            // pickaxe's price (the bot under ground with no pickaxe, the wooden pickaxe's logs on the surface) its pickaxe
+            // need is priced, the pickaxe's own tier among its ways (the recursion is bounded by c.lending, no lend inside it).
+            // Review 2: a better tier than the one being priced is still cut there - made to pay this one's debt, it meets the
+            // outer need alone, its own way without this one on top (pickInside); cutting it took the lend case from 10873
+            // ways a resolve to the figure in PlanBudgetTest
+            if (floor0 > 0) c.pickCap = floor0 + 1;          // structural: "this tier or below" as a cap below the next tier
+            String back;
+            try {
+                back = obtain(c, lend, before);
+            } finally {
+                c.lending = was;
+                c.pickCap = floor0;
+            }
+            if (c.fail != null) return null;
+            if (c.stuck) { c.fail = "the " + n + " lent " + shw(lend) + " have no known source to collect again (an explore)"; return null; }
+            return say.apply(lend, back == null ? "in the bag" : back);
+        }));
+        return items;
+    }
+
+
+    /** pickaxe price: the pickaxe uses a staircase takes a level (Tuning forecast.stairBreaksPerLevel). */
+    static int stairBreaksPerLevel() { return Math.max(0, Tuning.i("forecast.stairBreaksPerLevel")); }
+
+    /** pickaxe price (review): the staircase's pickaxe uses up {@code lv} levels with {@code spare} blocks to pillar part of it (pure; the one count for every climb way). */
+    static int stairWear(int lv, int spare) { return Math.max(0, lv - Math.max(0, spare)) * stairBreaksPerLevel(); }
+
+    /**
+     * pickaxe uses (rule 23, one place): the uses the chain's pickaxe has before this chain's wear ({@link World#usesLeft}; a
+     * pickaxe made in the chain: its MAX_DAMAGE). ToolUses' scale: UNKNOWN, UNLIMITED.
+     */
+    private static int heldUses(Ctx c, String tool) {
+        int fresh = (int) Math.floor(ItemWorth.facts(tool).durability());
+        if (c.pickMade) return fresh > 0 ? fresh : io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNKNOWN;
+        Integer u = c.w.usesLeft().apply(tool);
+        return u == null ? io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNKNOWN : u;
+    }
+
+    /**
+     * pickaxe uses (rule 23, one place): the bag's other pickaxes of {@code tier} or better (the one in hand left out while it
+     * is in the simulated bag): {uses, count}; unknown uses are not counted (rule 15); null: one never wears out.
+     */
+    private static int[] bagPickUses(Ctx c, String tool, int tier) {
+        int others = 0, count = 0;
+        // 0.39.z78 D6: scanned by the same tier test (a word below the tier was skipped)
+        for (String key : c.bag.scan(t -> MiningTiers.toolTier(t, "pickaxe") >= tier, "pickaxe tier >= " + tier)) {
+            // z77 legs review: less what is set aside; 0.39.z77 spares 2 (review 2): the one in hand is one of the bag's only
+            // when it is in the simulated bag - spares made and worn in an earlier way are out of it (c.pickOut)
+            int k = c.have(key) - (key.equals(tool) && !c.pickOut ? 1 : 0);
+            if (k <= 0) continue;
+            Integer u = c.w.usesLeft().apply(key);
+            int each = u == null ? io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNKNOWN : u;
+            if (each == io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNLIMITED) return null;
+            if (each == io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNKNOWN) continue;
+            others += k * each;
+            count += k;
+        }
+        return new int[] {others, count};
+    }
+
+    /**
+     * pickaxe price (plan step 6, run 3 w070: a staircase then a collect, the wooden pickaxe broke under ground): what the chain's
+     * pickaxe and the bag's other pickaxes have left in uses ({@link #heldUses}, {@link #bagPickUses}), less what this chain
+     * wore. ToolUses' scale: UNKNOWN, UNLIMITED. No pickaxe: 0.
+     * Review 4 (serious, the iron-kit order): only pickaxes that dig {@code tier} count - a take is checked at its block's
+     * tier (a wooden spare never covers an iron take), the cover and the climb at tier 1. The chain's wear (pickWorn) is
+     * charged against every tier's pool (on the safe side: it may have been the lower pickaxe's, rule 14).
+     */
+    private static int pickUsesLeft(Ctx c, int tier) {
+        int total = pickUsesBefore(c, tier);
+        if (total == io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNKNOWN || total == io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNLIMITED) return total;
+        return Math.max(0, total - c.pickWorn);
+    }
+
+    /** The pool {@link #pickUsesLeft} subtracts the chain's wear from (no clamp): the held one's uses when it digs {@code tier}, plus the bag's. */
+    private static int pickUsesBefore(Ctx c, int tier) {
+        if (c.pickItem == null) return 0;
+        int uses = heldUses(c, c.pickItem);
+        if (uses == io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNKNOWN || uses == io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNLIMITED) return uses;
+        if (MiningTiers.toolTier(c.pickItem, "pickaxe") < tier) uses = 0;    // the held one cannot drop this tier
+        int[] bag = bagPickUses(c, c.pickItem, tier);
+        if (bag == null) return io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNLIMITED;
+        return uses + bag[0];
+    }
+
+    /** pickaxe price: the start of the reason a way's breaks pass the pickaxe's uses with no replacement (the tests' hook). */
+    static final String PICK_SHORT = " pickaxe uses needed, ";
+
+    /** pickaxe price (review 2): where the replacement for a dig down is priced (the tests' hook). */
+    static final String PICK_BEFORE = "the collect's pickaxe check";
+
+    /**
+     * pickaxe price (review 2): the pickaxe uses of a covered spot's cover dig - its depth when the cover block (a deep cover:
+     * {@link #DIG_DOWN_BLOCK}) asks for a pickaxe (the mining data's tier), else 0; no mining data: ToolUses.UNKNOWN (rule 15:
+     * not loaded is no value; {@link #coverWearOf} says it).
+     */
+    static int coverWear(Spot sp) {
+        if (!sp.isCovered()) return 0;
+        MiningTiers.Source src = MiningTiers.source();
+        if (src == null) return io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNKNOWN;
+        String b = deepCover(sp) ? DIG_DOWN_BLOCK : sp.coverBlock() == null ? sp.block() : sp.coverBlock();
+        return b != null && src.blockTier(id(b)) >= 1 ? sp.cover() : 0;     // structural: tier 1 = the least pickaxe
+    }
+
+    /** {@link #coverWear} in a chain: not known (no mining data) is said in the chain's notes and not priced (rule 15, rule 7). */
+    static int coverWearOf(Ctx c, Spot sp) {
+        int w = coverWear(sp);
+        if (w != io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNKNOWN) return w;
+        c.note(() -> "the cover over " + sp.key() + ": pickaxe wear not known (no mining data loaded), not priced");
+        return 0;
+    }
+
+    /**
+     * pickaxe price (review 2): the least pickaxe wear of the way back up after a covered spot's collect of {@code take}
+     * blocks that adds {@code got} of {@code gives} to {@code bag} (the forecast bag before it): no climb or a pillar of
+     * spare blocks 0, else the least of the extra blocks dug first (their count when {@code extraNeedsPick}, else 0) and the
+     * staircase ({@link #stairWear}). Review 4: a lend of kept blocks is not counted - its collect again may fail in
+     * wayBackUp (no known source), and the ways left then need the uses bought here; its own wear is priced by its collect
+     * again when it is chosen. Pure but for Tuning and the reserve math.
+     */
+    static int climbWear(Map<String, Integer> bag, List<baritone.api.process.Reserves.Reserve<String>> reserves, String asked, int askedN,
+                         String gives, int take, int got, boolean extraNeedsPick) {
+        int lv = digDownLevels(take);
+        if (lv < climbFromLevels()) return 0;
+        Map<String, Integer> after = new LinkedHashMap<>(bag == null ? Map.of() : bag);
+        after.merge(gives, got, Integer::sum);
+        int spare = spareBlocks(after, reserves, asked, askedN);
+        int shortBy = Math.max(0, lv - spare);
+        if (shortBy == 0) return 0;
+        return Math.min(extraNeedsPick ? shortBy : 0, stairWear(lv, spare));
+    }
+
+    /**
+     * pickaxe price (plan step 6): {@code wear} breaks of a way ({@code what}) with the chain's pickaxe, counted against its uses
+     * left ({@link #pickUsesLeft}, logged). Within them: worn on (pickWorn), "". Past them: the replacement is priced in by
+     * {@link #spareTools} (the cheapest pickaxe of the kind the bag and the recipes pay), " with" its phrase; none to be had:
+     * null with {@code c.fail} (the way is not possible, the reason said). Unknown uses (rule 15): not a price, said, worn on.
+     */
+    private static String pickWear(Ctx c, int wear, int tier, String what, boolean craft) {
+        if (wear <= 0 || c.pickItem == null) return "";
+        String tool = c.pickItem;
+        int left = pickUsesLeft(c, Math.max(1, tier));      // structural: tier 1 = the least pickaxe
+        if (left == io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNLIMITED) return "";
+        if (left == io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNKNOWN) {
+            c.note(() -> what + ": " + wear + " pickaxe uses; " + sh(tool) + " durability unknown, not priced");
+            c.pickWorn += wear;
+            return "";
+        }
+        c.note(() -> what + ": " + wear + " pickaxe uses, " + left + " left (" + sh(tool) + " and the bag's other pickaxes)");
+        if (wear <= left) { c.pickWorn += wear; return ""; }
+        // review 2 (the order of steps): under ground no replacement is made in the middle of the dig; the collect's pickaxe
+        // check (wornPickaxe) prices it BEFORE the walk down, with the cover, the take and the climb's wear counted
+        if (!craft) {
+            c.fail = what + ": " + wear + PICK_SHORT + left + " left, no replacement under ground (one is priced before going down: " + PICK_BEFORE + ")";
+            return null;
+        }
+        int said = c.spares.size();
+        String made = spareTools(c, wear, Math.max(1, tier));       // structural: tier 1 = the least pickaxe digs stone
+        if (made == null) {
+            String why = c.spares.size() > said ? c.spares.get(c.spares.size() - 1) : "no spare made";
+            c.fail = what + ": " + wear + PICK_SHORT + left + " left, no replacement to be had (" + why + ")";
+            return null;
+        }
+        return " with " + made;
     }
 
     /** job-est: the block a way down through unknown ground is priced by (the overworld's ground; Baritone's break cost of it). */
@@ -5608,6 +6711,14 @@ public final class NeedChain {
     /** job-est: the way probe is on (Tuning debug.wayProbe). */
     static boolean wayProbe() { return Tuning.get("debug.wayProbe") > 0; }
 
+    /** jbf-1: the Y of the first open cell over a covered spot's cover (the walk's target; pure). */
+    static int columnTop(Spot sp) { return sp.y() + Math.max(0, sp.cover()) + 1; }
+
+    /** jbf-1: how near the column top the walk to a covered spot ends (Tuning sight.coverNear). */
+    static int coverNear() { return Tuning.i("sight.coverNear"); }
+    /** Blocks within which the walk to a seen spot whose fact is not loaded ends (go and look, {@link #exploreLeaf}). */
+    static int lookNear() { return Tuning.i("sight.lookNearM"); }
+
     /** job-sight: the step that digs the cover column over a covered spot (Baritone's builder, the dig hand). */
     static Step.Dig digTo(Spot sp) {
         return new Step.Dig(new int[]{sp.x(), sp.y() + 1, sp.z()}, new int[]{sp.x(), sp.y() + sp.cover(), sp.z()}, false, false);
@@ -5635,43 +6746,94 @@ public final class NeedChain {
      * new pickaxe's phrase, null: none inserted.
      */
     private static String wornPickaxe(Ctx c, String word, String gives, int lack, List<Spot> order, boolean log, int tier) {
-        if (log || c.pickItem == null || c.pickMade) return null;
+        // job-own-aside-worker (worlds run 4, w006: "69 pickaxe uses needed, 11 left, no replacement under ground" on every
+        // covered spot, the first plan 64 s): a pickaxe made in this chain is counted too - its uses are known (heldUses: its
+        // MAX_DAMAGE, less this chain's wear), so the replacement is priced before going down as for the held one
+        if (log || c.pickItem == null) return null;
         String tool = c.pickItem;
-        Integer u = c.w.usesLeft().apply(tool);
-        int uses = u == null ? io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNKNOWN : u;
+        // review 3 item 5: the one reader - the held one's uses and the bag's other pickaxes', less this chain's wear
+        // review 4 (serious): the uses of the pickaxes that dig the take's tier (a wooden spare never covers an iron take)
+        final int tierT = Math.max(1, tier);               // structural: tier 1 = the least pickaxe
+        int uses = pickUsesLeft(c, tierT);
         if (uses == io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNKNOWN) { c.note(() -> sh(tool) + ": durability unknown"); return null; }
         if (uses == io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNLIMITED) return null;
-        int blocks = c.pickWorn, remaining = lack;
+        int blocks = 0, remaining = lack;
+        // pickaxe price (review 2, run 3 w070): a covered spot's dig down wears the pickaxe on its cover and on the least wear of
+        // its way back up too - counted here, so the replacement is made BEFORE the walk down (never in the middle of the dig)
+        Map<String, Integer> fb = forecastBag(c);
         for (Spot sp : order) {
             if (remaining <= 0) break;
             int[] tg = takeOf(c, gives, sp, remaining, log);
             if (tg[0] <= 0) continue;
-            if (tierOf(gives, sp) >= 1) blocks += tg[0];
+            boolean pick = tierOf(gives, sp) >= 1;
+            if (pick) blocks += tg[0];
+            if (sp.isCovered() && c.leafAt.get(sp.key()) == null) {
+                blocks += coverWearOf(c, sp) + climbWear(fb, c.w.reserves(), c.asked, c.askedN, gives, tg[0], tg[1], pick);
+            }
+            fb.merge(gives, tg[1], Integer::sum);
             remaining -= tg[1];
         }
+        // all of it against the take's tier: the best pickaxe digs first (Baritone takes it), so the cover and the climb wear
+        // the one the take needs - the same count pickWear makes under ground (pickWorn charged to every tier's pool)
         if (blocks <= uses) return null;
         final int total = blocks;
+        // review 3 item 1 (serious; the w070 shape: wear past one new pickaxe): the replacements are priced ways and the scorer
+        // picks by cost - (a) the held one's uses kept and spares added (spareTools prices how many), (b) a new pickaxe of each
+        // kind the recipes make that digs the tier, standing only when its new uses cover the wear
+        List<Alt> ways = new ArrayList<>();
+        ways.add(new Alt("the " + sh(tool) + " and spares", () -> {
+            int[] made = new int[2];
+            int said = c.spares.size();
+            String r = spareTools(c, total, tierT, made);
+            if (r == null) {
+                if (c.fail == null) c.fail = "spares: " + (c.spares.size() > said ? c.spares.get(c.spares.size() - 1) : "none made");
+                return null;
+            }
+            int avail = uses + made[0] * made[1];
+            if (avail < total) { c.fail = "spares: " + made[0] + " made (tools.maxSpares), " + avail + " uses for " + total; return null; }
+            // the collect counts its own wear from here on: the uses left are the held one's, the bag's and the spares'
+            // review 4: set exactly (no clamp) - the pool before wear less what is available, so pickUsesLeft(c, tier) reads
+            // avail whatever the bag's spares of the held kind are counted at (World.usesLeft gives the worn one's uses)
+            int pool = pickUsesBefore(c, tierT);
+            if (pool != io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNKNOWN && pool != io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNLIMITED) c.pickWorn = pool - avail;
+            return r + " beside the " + sh(tool) + "'s " + uses + " uses";
+        }));
+        for (String pid : new TreeSet<>(ItemWorth.itemsIn("pickaxes"))) {
+            int t = MiningTiers.toolTier(pid, "pickaxe");
+            if (t < tier || ItemWorth.recipes(pid, ItemWorth.CRAFT).isEmpty()) continue;
+            int fresh = (int) Math.floor(ItemWorth.facts(pid).durability());
+            Alt a = new Alt("a new " + sh(pid), () -> {
+                if (fresh <= 0) { c.fail = sh(pid) + ": durability not known (rule 15)"; return null; }
+                if (fresh < total) { c.fail = sh(pid) + ": " + fresh + " uses new, " + total + " blocks to break"; return null; }
+                c.bag.merge(tool, -1, Integer::sum);                   // the worn one breaks before the job ends: out of the simulated bag
+                String p = obtain(c, pid, c.have(pid) + 1);
+                if (c.fail != null || c.stuck) return p;
+                c.pickItem = pid;
+                c.pickTier = t;
+                c.pickMade = true;                                     // a new pickaxe: its uses are fresh
+                c.pickOut = false;
+                c.pickWorn = 0;
+                return sh(pid) + (p == null ? "" : " (<- " + p + ")");
+            });
+            a.id = pid; a.tier = t; a.work = rawWork(pid, new ArrayList<>());
+            ways.add(a);
+        }
         Ctx.Snap before = c.snap();
         double s0 = c.seconds;
-        c.bag.merge(tool, -1, Integer::sum);                       // it breaks before the job ends: out of the simulated bag
-        c.pickItem = null;
-        c.pickTier = 0;
-        c.pickWorn = 0;
-        for (String k : c.bag.scan(PICKAXES, PICKAXES_SCAN)) {      // 0.39.z78 D6: scanned (no other word raised the tier from 0)
-            if (c.have(k) <= 0) continue;                    // z77 legs review: less what is set aside (a later leg's holdings up there)
-            int t = MiningTiers.toolTier(k, "pickaxe");
-            if (t > c.pickTier) { c.pickTier = t; c.pickItem = k; c.pickOut = false; }
-        }
-        String p = c.pickTier >= tier && c.pickItem != null && !c.pickItem.equals(tool) ? sh(c.pickItem) + " (in the bag)" : cheapestPickaxe(c, tier);
-        if (c.fail != null) {
-            String why = c.fail;
+        Trial win = choose(c, ways, null);
+        // review 4: a replacement whose materials need an explore first is none now (as wayBackUp and climbUp read it): the
+        // worn one is used, said, and each way's own wear check below prices what it can
+        if (win == null || win.stuck()) {
+            String why = win != null ? "its materials are not known yet (an explore)" : c.fail;
+            List<String> reasons = new ArrayList<>(c.dropped.subList(Math.min(before.dropped().size(), c.dropped.size()), c.dropped.size()));
             c.restore(before);
-            c.note(() -> sh(tool) + ": " + uses + " uses left, " + total + " blocks to break; no new pickaxe to be had (" + why + "): the worn one is used");
+            c.fail = null;
+            c.note(() -> sh(tool) + ": " + uses + " uses left, " + total + " blocks to break; no replacement to be had (" + (why != null ? why : String.join("; ", reasons)) + "): the worn one is used");
             return null;
         }
         double add = c.seconds - s0;
-        c.note(() -> sh(tool) + ": " + uses + " uses left, " + total + " blocks to break -> a new pickaxe first (+" + s(add) + ")");
-        return p;
+        c.note(() -> sh(tool) + ": " + uses + " uses left, " + total + " blocks to break -> " + win.alt().label + " first (+" + s(add) + ")");
+        return win.phrase();
     }
 
     /** The block a spot's break is priced on: its own id, else the item's own block. */
@@ -5838,6 +7000,15 @@ public final class NeedChain {
             // 0.39.z78 dz (run DP 12:55:37: "to y 53..53" from the low spot 18 57 -20 failed, was dropped for the order and the
             // same dig down was priced again - the same way twice, parked; five orders): a band entry that failed here is a
             // fact (the order's hold and the world fact, held by distance) - this way is out from here, the next option is priced
+            // tester runs 10, 11 (the owner's yes 2026-11-21: "no dig-down from a wet start; after water, another column
+            // further off"): the feet's column under water is no start for a dig (the water follows the dig down), and a dig
+            // down that met water near here is held by the place - both said, the next way is priced (a seen spot, the explore)
+            if (read && topBlock < s.y() - 1) {
+                c.fail = "dig down to " + shw(base.block()) + ": the feet's column is under water (its floor at y " + topBlock + "): no dig down from a wet start";
+                return null;
+            }
+            String downHeld = heldWhy(c, DIG_DOWN_KEY);
+            if (downHeld != null) { c.fail = "dig down " + depth + " to " + shw(base.block()) + ": held near here (" + downHeld + ")"; return null; }
             String bandHeld = heldWhy(c, io.github.mojolowjo.entropybot.aa.moves.FactChange.bandKey(top, top));
             if (bandHeld == null && read) bandHeld = heldWhy(c, io.github.mojolowjo.entropybot.aa.moves.FactChange.bandKey(capY, top));   // run EP: the dig's own named fact
             if (bandHeld != null) { c.fail = "dig down " + depth + " to " + shw(base.block()) + ": the walk into y " + top + " is held here (" + bandHeld + ")"; return null; }
@@ -5964,11 +7135,7 @@ public final class NeedChain {
     }
 
     /** A source key held for the order (World.held's "key: why" lines). */
-    private static boolean heldKey(Ctx c, String key) {
-        if (c.w.held() == null) return false;
-        for (String h : c.w.held()) if (h.startsWith(key + ": ")) return true;
-        return false;
-    }
+    private static boolean heldKey(Ctx c, String key) { return heldExact(c, key) != null; }
 
     /**
      * The strip way's price (rule 14, rough; STRIP_MINING "third version"): the pickaxe the ores ask for first (StepNeeds'
@@ -6114,16 +7281,14 @@ public final class NeedChain {
      * (rule 15) is said and nothing is added; no spare to be had (or only after an explore): the worn one is used, said.
      * Returns the spares' phrase, null: none added.
      */
-    private static String spareTools(Ctx c, int wear, int tier) {
+    private static String spareTools(Ctx c, int wear, int tier) { return spareTools(c, wear, tier, null); }
+
+    /** As {@link #spareTools(Ctx, int, int)}; {@code made} (when given) gets {spares made, a new one's uses}. */
+    private static String spareTools(Ctx c, int wear, int tier, int[] made) {
         if (c.pickItem == null || wear <= 0) return null;
         String tool = c.pickItem;
         int fresh = (int) Math.floor(ItemWorth.facts(tool).durability());
-        int uses;
-        if (c.pickMade) uses = fresh > 0 ? fresh : io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNKNOWN;
-        else {
-            Integer u = c.w.usesLeft().apply(tool);
-            uses = u == null ? io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNKNOWN : u;
-        }
+        int uses = heldUses(c, tool);
         if (uses == io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNLIMITED) return null;
         if (uses == io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNKNOWN || fresh <= 0) {
             c.spare(sh(tool) + ": durability unknown (no MAX_DAMAGE in its data): " + wear + " blocks to break, no spare planned");
@@ -6135,20 +7300,9 @@ public final class NeedChain {
             return null;
         }
         // z62 review 1: the bag's other pickaxes that dig this tier count first (their uses left; the one in hand excluded)
-        int others = 0, otherCount = 0;
-        // 0.39.z78 D6: scanned by the same tier test (a word below the tier was skipped)
-        for (String key : c.bag.scan(t -> MiningTiers.toolTier(t, "pickaxe") >= tier, "pickaxe tier >= " + tier)) {
-            // z77 legs review: less what is set aside; 0.39.z77 spares 2 (review 2): the one in hand is one of the bag's only
-            // when it is in the simulated bag - spares made and worn in an earlier way are out of it (c.pickOut)
-            int k = c.have(key) - (key.equals(tool) && !c.pickOut ? 1 : 0);
-            if (k <= 0) continue;
-            Integer u = c.w.usesLeft().apply(key);
-            int each = u == null ? io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNKNOWN : u;
-            if (each == io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNLIMITED) return null;     // one never wears out
-            if (each == io.github.mojolowjo.entropybot.aa.brain.ToolUses.UNKNOWN) continue;          // not counted (rule 15): said below
-            others += k * each;
-            otherCount += k;
-        }
+        int[] bagP = bagPickUses(c, tool, tier);
+        if (bagP == null) return null;                     // one never wears out
+        int others = bagP[0], otherCount = bagP[1];
         final int bagUses = others, bagCount = otherCount;
         if (wear <= left + others) {
             c.spare(sh(tool) + ": " + left + " uses left, " + wear + " blocks to break; the bag's " + bagCount + " other pickaxe(s) (" + bagUses + " uses) cover it: no spare made");
@@ -6196,6 +7350,7 @@ public final class NeedChain {
         c.pickWorn = Math.max(0, Math.min(freshK, (wear - left - others) - (extra - 1) * freshK));   // the last spare's wear (rough)
         double add = c.seconds - s0;
         final int n = extra, fk = freshK;
+        if (made != null) { made[0] = extra; made[1] = freshK; }
         c.spare(sh(tool) + ": " + left + " uses left, " + wear + " blocks to break, the bag's other pickaxes " + bagUses + " uses (" + fk + " a new " + sh(sk) + ") -> " + n + " spare " + sh(sk) + " made first (+" + s(add) + ")");
         return n + " spare " + sh(kind) + (p == null ? "" : " (<- " + p + ")");
     }
@@ -6395,6 +7550,19 @@ public final class NeedChain {
         // counted again here; the ones this way counts are taken for the rest of the chain
         List<String> free = freeLeft(cw.leftKeys(), c.taken);
         int toFind = Math.max(0, oreBlocks - free.size());
+        // count-not-read (run JBP-T1 23:10:48-23:19: "known cave 12 m: ... 1 ore along the 3 nearest of 110 open passage(s):
+        // 7 s (density not known ... the fallback cave.orePerCellNotKnown 0.01) ... -> 8.5 s (world-gen not known yet (not
+        // known yet: the cave's cells and air-exposed blocks are still being read ...))" beat charcoal at 14.6 s; the torch
+        // order caved 7 min for 0 ore, its own status "583.3 s per ore expected"): ore to FIND in a cave whose estimate is
+        // still to come (its count, or the world-gen read) and of which no ore was seen has no price yet - the fallback
+        // density is for an ore no placement places, never for an answer not landed (rule 15; CaveYield: "the way waits,
+        // said"). The way is out for this pricing with the reason; the next pricing asks again
+        if (toFind > 0 && Double.isNaN(cw.expected()) && cw.basis() != null && cw.basis().startsWith(io.github.mojolowjo.entropybot.aa.brain.CaveYield.NOT_YET)
+                && (cw.density() == null || cw.density().fallback())) {
+            c.fail = head + ": " + toFind + " ore to find, not priced yet - " + cw.basis().substring(io.github.mojolowjo.entropybot.aa.brain.CaveYield.NOT_YET.length())
+                    + " and none of it was seen there (no guess stands in for a count still to come, rule 15)";
+            return null;
+        }
         Inner in = passageWalk(cw, toFind);                     // D15 pass two: the walk inside is the passages' price
         double cap = Tuning.get("cave.exploreMinutes"), holds = cw.holdsMinutes();
         String info = cw.infoLine() + (!free.isEmpty() ? ", " + free.size() + " seen there and left" : "");
@@ -6417,7 +7585,10 @@ public final class NeedChain {
         if (lipAt != null) c.steps.add(new Step.ToCave(lipAt[0], lipAt[1], lipAt[2]));   // J6b run EF (1): to the lip, the entry in reach - never into the opening
         // run EP: the caving step's LEG - cave.exploreMinutes at most (or what the cave holds); the need unmet at its end, the
         // order prices the cave again and enters it again until the need is met or the record is done (then it is out)
-        c.steps.add(new Step.Cave(cw.x(), cw.y(), cw.z(), cw.family(), caveBlocks, (int) Math.max(1, Math.ceil(Math.min(cap, holds)))));   // at least a minute (the left ore's walk)
+        // cave-guard: the step carries the seconds priced for the walk inside and the breaks (ore to find, its walk priced):
+        // far over them with the need unmet, it ends DEARER and the order is planned again (CaveWalk.dearer)
+        double planS = toFind > 0 && in.seconds() > 0 ? in.seconds() + oreS : 0;
+        c.steps.add(new Step.Cave(cw.x(), cw.y(), cw.z(), cw.family(), caveBlocks, (int) Math.max(1, Math.ceil(Math.min(cap, holds))), planS));   // at least a minute (the left ore's walk)
         int got = caveBlocks == oreBlocks ? Math.max(lack, (int) Math.floor(oreBlocks * per + 1e-9)) : (int) Math.floor(caveBlocks * per + 1e-9);  // structural: epsilon
         c.bag.merge(gives, got, Integer::sum);
         final String line = head + ": " + (cw.inside() ? "inside it" : "the walk to its lip " + s(wk.seconds())) + " + the walk in " + in.line()
@@ -6614,12 +7785,45 @@ public final class NeedChain {
             c.fail = none;
             return null;
         }
+        // review of w058-2 (an order of a log kind the owner's logs kind leaves out: every known tree priced, every cut
+        // refused by the hand, then an explore no tree could end): the cut's own kind fact, read by the planner too (rule 23
+        // (2)) - every block that gives the word is a log the kind leaves out: the way fails with that, no explore
+        String refused = c.w.sourceRefused(word);
+        if (refused != null) {
+            c.fail = refused;
+            return null;
+        }
         // 0.39.z60 review 1 (rule 15): a known block whose structure fact is not loaded yet may well be a source: no explore on
         // an unknown, the chain waits with the reason (Chain.waiting) and is priced again on the next look
+        // Tester 1 runs 02 and 07 (cloud, 2026-11-20/21, the owner's line: spruce_log 2/16 and 9/16, the only tree known 85 m
+        // and 110 m away with its fact not loaded; the order waited 18 min and 7 min standing still, and ran 5 s after the
+        // tester moved the bot beside a tree: "what it waited on landed"): a fact that is not loaded because the spot is far
+        // lands only when the bot goes there - the way is the walk to within sight.lookNearM of the spot (go and look; no
+        // price, the chain ends there as at an explore) and the order is priced again on the facts of there. Near the spot
+        // already (the fact is on its way), the wait as before; a walk there that failed for this order (held): the next spot,
+        // then the explore
+        Spot far = null;
         for (Spot sp : c.w.seenAll().apply(word)) {
             if (!sp.unloaded()) continue;
-            c.fail = "source " + shw(sp.block() == null ? word : sp.block()) + " at " + sp.x() + " " + sp.y() + " " + sp.z() + ": " + SOURCE_NOT_LOADED;
+            if (sp.dist() <= lookNear()) {
+                c.fail = "source " + shw(sp.block() == null ? word : sp.block()) + " at " + sp.x() + " " + sp.y() + " " + sp.z() + ": " + SOURCE_NOT_LOADED;
+                return null;
+            }
+            if (heldKey(c, walkTargetKey(sp.x(), sp.y(), sp.z()))) continue;
+            if (far == null || sp.dist() < far.dist()) far = sp;
+        }
+        if (far != null && c.down != null) {         // priced from another level (the leg leaves the bot there): no walk from here to send, the wait as before
+            c.fail = "source " + shw(far.block() == null ? word : far.block()) + " at " + far.x() + " " + far.y() + " " + far.z() + ": " + SOURCE_NOT_LOADED;
             return null;
+        }
+        if (far != null) {
+            c.steps.add(new Step.Walk(far.x(), far.y(), far.z(), lookNear()));
+            c.stuck = true;
+            if (c.unknown == null) c.unknown = word;
+            String out = "go and look at " + shw(far.block() == null ? word : far.block()) + " seen at " + far.x() + " " + far.y() + " " + far.z() + " (" + Math.round(far.dist())
+                    + " m; " + SOURCE_NOT_LOADED + ": it loads from within " + lookNear() + " blocks) (" + reason + ")";
+            if (c.trace != null) c.trace.note("source: " + out);
+            return out;
         }
         // 0.39.z68 (owner 2026-10-25: "if it's wood - go to surface to explore, if it's ore, explore for caves"): where the
         // target generates, from the jars' world-gen data (GenWhere: heightmap-placed = the surface, height_range = a band)
@@ -6636,7 +7840,7 @@ public final class NeedChain {
         // had (held for the order, no path, not known): no explore from here either, said (rule 7)
         Surface over = c.down != null ? null : c.w.where().surface().get();
         // run EH (the owner's ruling): a hole round the feet (a sky-open shaft) is below the surface too, at any depth over a step
-        boolean under = over != null && (over.depth() >= AaLadder.surfaceDepth() || over.hole() && over.depth() > 0);
+        boolean under = over != null && over.under();
         if (under && !(where != null && where.surface())) {
             // 0.39.z77 round fix 5 (run BG: the walk up "done" next to the feet, the explore failed "under ground" from the same
             // cell 317 times): an explore from here already failed under ground - a walk up that leaves the bot here is no walk
@@ -6757,10 +7961,26 @@ public final class NeedChain {
     /** 0.39.z77 answers (2): the source key a failed climb holds for the order (FactChange.climb). */
     public static final String CLIMB_KEY = "climb up";
 
+    /**
+     * Tester runs 10, 11 (2026-11-21; the owner's yes): the source key a dig down to the base block holds when water came
+     * into its column, its start was wet with no dry cell near, or its cap was reached (FactChange.digDown). A fact about
+     * the PLACE, not a Y band: run 10's second dig started 6 s after the first, 5 blocks away, because the first one's hold
+     * was keyed "to y 51..63" and the next plan's band was "to y 46..58". Held by distance as every world fact
+     * (failures.moved + the band), for the order that learned it too (Goals.droppedSources).
+     */
+    public static final String DIG_DOWN_KEY = "dig down here";
+
     /** The reason of the first held key starting with {@code prefix} ("key: why" -> the whole line), null: none. */
     private static String heldLine(Ctx c, String prefix) {
         if (c.w.held() == null) return null;
         for (String h : c.w.held()) if (h.startsWith(prefix)) return h;
+        return null;
+    }
+
+    /** The held line of exactly {@code key} ("key" or "key: why"; "station at 1 2 3" never matches "station at 1 2 30"), null: none. */
+    private static String heldExact(Ctx c, String key) {
+        if (c.w.held() == null) return null;
+        for (String h : c.w.held()) if (h.equals(key) || h.startsWith(key + ":")) return h;
         return null;
     }
 
@@ -6777,19 +7997,76 @@ public final class NeedChain {
         if (walk == null) for (var e : c.unreachableRead().entrySet()) if (e.getKey().startsWith(SURFACE_AT)) { walk = e.getKey() + ": " + e.getValue(); break; }
         if (walk == null) walk = "no priced walk up";
         String climbed = heldLine(c, CLIMB_KEY);
-        int blocks = 0;
-        for (String k : c.bag.scan(ItemWorth::stoneLike, "stone-like")) if (c.have(k) > 0) blocks += c.have(k);   // 0.39.z78 D6: scanned
+        // forecast (owner 2026-11-08): the blocks for a pillar are the forecast bag's SPARE placeable blocks (the orders' and
+        // the chain's reserves taken off, as Baritone's lease counts them), not every stone in the bag
+        Map<String, Integer> fbag = forecastBag(c);
+        int blocks = spareBlocks(fbag, c.w.reserves(), c.asked, c.askedN);
+        int placeable = placeableBlocks(fbag);
         boolean pick = c.pickTier >= 1;      // structural: any pickaxe (the bot's tier scale: 1 = the least pickaxe)
         if (climbed != null) { c.fail = noWalkUp(over) + " - the walk up: " + walk + "; the climb: " + climbed; return null; }
-        if (!pick && blocks < over.depth()) {
-            c.fail = noWalkUp(over) + " - the walk up: " + walk + "; no climb either: no pickaxe and " + blocks + " blocks in the bag for " + over.depth() + " up";
+        int depth = over.depth();
+        double sec = Unit.seconds(depth * RungOptions.climbBlock() + RungOptions.climbFix());
+        final String w = walk;
+        // pickaxe price (plan step 6): the ways up are options for the chooser - the spare blocks, the pickaxe in hand (its
+        // breaks against its uses left), or a pickaxe made first from the free bag
+        List<Alt> ways = new ArrayList<>();
+        if (blocks >= depth) ways.add(new Alt("climb with spare blocks", () -> {
+            c.steps.add(new Step.Climb());
+            c.addS(sec);
+            return "climb up " + depth + " with " + depth + " spare blocks of " + placeable + " in the bag: " + s(sec) + " (the walk up out: " + w + ")";
+        }));
+        if (pick) ways.add(new Alt("climb with the " + sh(c.pickItem), () -> {
+            String tool = c.pickItem;
+            // the bot stands under ground already: a replacement is made where it is (no "before going down" left)
+            String r = pickWear(c, stairWear(depth, blocks), 1, "the staircase up " + depth + " levels", true);
+            if (r == null) return null;
+            c.steps.add(new Step.Climb());
+            c.addS(sec);
+            return "climb up " + depth + " with " + Math.min(blocks, depth) + " spare blocks of " + placeable + " in the bag and the " + sh(tool) + r + ": " + s(sec) + " (the walk up out: " + w + ")";
+        }));
+        // pickaxe price (c): kept blocks lent to the climb (the Climb step's lend, Reservations.build) and collected again after it
+        int lendN = Math.max(0, depth - blocks);
+        if (lendN > 0 && placeable >= depth) addLendWays(c, ways, fbag, lendN, sec, "climb with ",
+                (lend, back) -> "climb up " + depth + " with " + blocks + " spare blocks and " + lendN + " kept " + shw(lend) + " lent: " + s(sec) + ", collected again after: " + back + " (the walk up out: " + w + ")");
+        // deposit-goal stage 4 review 3 (the deposit goal under ground with nothing but owed items in the bag, no source known:
+        // the pickaxe's planks had no source, their explore leaf asked this climb again from under ground, whose pickaxe-first
+        // asked them again - an unbounded recursion, the test JVM out of heap): no pickaxe-first inside another one's pricing
+        // (c.climbPick, the recursion bounded by structure as c.lending and c.bandPick); the inner climb keeps its other ways
+        String nested = !pick && blocks < depth && c.climbPick ? "make a pickaxe first: not inside another climb's pickaxe-first (its materials need this way up first)" : null;
+        if (!pick && blocks < depth && !c.climbPick) ways.add(new Alt("make a pickaxe first", () -> {
+            // (b) a bot under ground without a pickaxe: the cheapest pickaxe the free bag and the recipes pay, then the climb
+            String p;
+            boolean was = c.climbPick;
+            c.climbPick = true;
+            try {
+                p = cheapestPickaxe(c, 1);           // structural: tier 1 = the least pickaxe
+            } finally {
+                c.climbPick = was;
+            }
+            if (p == null || c.fail != null || c.stuck) { if (c.fail == null) c.fail = "no pickaxe to be made here (its materials are not known yet)"; return null; }
+            // review: the spare blocks counted again after the pickaxe took its share of the bag
+            int left = spareBlocks(forecastBag(c), c.w.reserves(), c.asked, c.askedN);
+            String r = pickWear(c, stairWear(depth, left), 1, "the staircase up " + depth + " levels", true);
+            if (r == null) return null;
+            c.steps.add(new Step.Climb());
+            c.addS(sec);
+            return "make " + p + ", then climb up " + depth + " with it and " + left + " spare blocks" + r + ": " + s(sec) + " the climb (the walk up out: " + w + ")";
+        }));
+        int d0 = c.dropped.size();
+        Trial win = choose(c, ways, null);
+        if (win == null || win.stuck()) {
+            // review 2 (rule 7): each way's reason read from the dropped lines choose wrote (c.fail is put back by then, and the
+            // dropped list goes with the calling way's snapshot when it fails) - in the failure itself
+            List<String> why = new ArrayList<>();
+            if (c.fail != null) why.add(c.fail);
+            for (int i = d0; i < c.dropped.size(); i++) why.add(c.dropped.get(i));
+            if (nested != null) why.add(nested);
+            if (ways.isEmpty()) why.add("no way offered");
+            c.fail = noWalkUp(over) + " - the walk up: " + walk + "; no climb either: " + (pick ? "the " + sh(c.pickItem) : "no pickaxe") + " and " + blocks + " spare blocks of " + placeable
+                    + " in the bag (the rest reserved) for " + depth + " up (" + String.join("; ", why) + ")";
             return null;
         }
-        double sec = Unit.seconds(over.depth() * RungOptions.climbBlock() + RungOptions.climbFix());
-        c.steps.add(new Step.Climb());
-        c.addS(sec);
-        final String line = "climb up " + over.depth() + " with " + Math.min(blocks, over.depth()) + " blocks from the bag" + (pick ? " and the " + sh(c.pickItem) : "")
-                + ": " + s(sec) + " (the walk up out: " + walk + ")";
+        final String line = win.phrase();
         c.note(() -> line);
         return line;
     }
@@ -6826,6 +8103,67 @@ public final class NeedChain {
 
     /** Run EH (2): a boxed-in explore within failures.moved of the feet (its held fact), null: none. */
     static String boxedHere(Ctx c) { return heldNear(c, BOXED_IN); }
+
+    /**
+     * job-hold-sight (worlds run 4 w037, w039: surface trees planned from y 33, -13, -1; 10 and 20 "no path to any target",
+     * each tree then held by the trunk hold, 9 and 22 trees one after another): the key of a cut that got nothing from under
+     * ground ("cut from x y z", the feet) - the fact is "no way from here", not a fact about the tree. Held by distance as the
+     * other walk facts (heldNear, failures.moved; the world fact by WorldFacts' band), so the next plan prices the walk up
+     * (or the climb) before the cut ({@link #cutFromHere}), and no tree is held for it.
+     */
+    public static final String CUT_FROM = "cut from ";
+
+    public static String cutFromKey(int[] feet) { return CUT_FROM + feet[0] + " " + feet[1] + " " + feet[2]; }
+
+    /** job-hold-sight: a cut that got nothing from under ground within failures.moved of the feet (its held fact), null: none. */
+    static String cutFromHere(Ctx c) { return heldNear(c, CUT_FROM); }
+
+    /**
+     * job-hold-sight: the walk of a cut whose walk from here failed under ground ({@code held}: that fact) - the way up first
+     * (the priced walk up, {@link #surfaceWalk}; held or no path: the climb, {@link #climbUp}), taken once per way
+     * ({@code upFrom[0]}: the surface cell it leaves the bot at), then the walk from that cell to the tree by Baritone's
+     * estimate from there (ranked, at least the straight metres; no estimate: the straight metres, said). The surface over
+     * the bot not known: no cut priced from here (rule 15, said). Null: the feet are on the surface - the fact is "no way
+     * from under ground there" and says nothing about a walk from the surface, so the caller prices the plain walk
+     * (send-back item 1: the bot walked up within failures.moved of the failed cell, a shallow dig or a ravine's rim; every
+     * tree refused there left the order nothing priced). A failure sets {@code c.fail} (the walk up still computing: the
+     * way waits, rule 18).
+     */
+    private static Walked upThenCut(Ctx c, Spot sp, String held, int[][] upFrom) {
+        String upLine = null;
+        if (upFrom[0] == null) {
+            Surface over = c.w.where() == null || c.w.where().surface() == null ? null : c.w.where().surface().get();
+            if (over == null) {
+                c.fail = "the cut's walk from here failed (" + held + "): the surface over the bot is not known, so no way up is priced (rule 15)";
+                return new Walked(Double.NaN, "", c.fail, PathPrice.Kind.NONE);
+            }
+            if (!over.under()) {
+                c.note(() -> "cut: " + held + " is a fact of under ground; the feet are on the surface now: the plain walk");
+                return null;
+            }
+            String up = surfaceWalk(c);
+            if (up == null && c.fail != null) return new Walked(Double.NaN, "", c.fail, PathPrice.Kind.NONE);     // its path is not known yet: the way waits
+            if (up == null) up = climbUp(c, over);
+            if (up == null) {
+                if (c.fail == null) c.fail = "no way up from here for the cut (" + held + ")";
+                return new Walked(Double.NaN, "", c.fail, PathPrice.Kind.NONE);
+            }
+            upFrom[0] = new int[]{over.x(), over.y(), over.z()};
+            upLine = up;
+            final String u = up;
+            c.note(() -> "cut: the cut's walk from here failed under ground (" + held + "): " + u + ", then the walk to the tree from the surface");
+        }
+        int[] from = upFrom[0];
+        double straight = dist3(from, new int[]{sp.x(), sp.y(), sp.z()});
+        double est = c.w.path() == null ? Double.NaN : c.w.path().estimateFrom(from, sp.x(), sp.y(), sp.z());
+        String at = from[0] + " " + from[1] + " " + from[2];
+        Walked w;
+        if (Double.isNaN(est)) {
+            double sec = io.github.mojolowjo.entropybot.aa.brain.Unit.seconds(straight);
+            w = new Walked(sec, "walk ~" + s(sec) + " (" + RANKED + ", not priced: no estimate from the surface at " + at + ", the straight " + Math.round(straight) + " m)", null, PathPrice.Kind.ESTIMATED);
+        } else w = estimateFloor(new Walked(est, "walk ~" + s(est) + " (" + RANKED + ", not priced: Baritone's estimate from the surface at " + at + ")", null, PathPrice.Kind.ESTIMATED), straight);
+        return upLine == null ? w : new Walked(w.seconds(), upLine + ", then " + w.note(), null, w.kind());
+    }
 
     /** 0.39.z77 round fix 2: the held stands within failures.moved of the feet ("stood at x y z: why"), null: none. */
     static String stoodHere(Ctx c) { return heldNear(c, STOOD_AT); }
@@ -7098,12 +8436,36 @@ public final class NeedChain {
         }
     }
 
+    /**
+     * job-plan-budget (worlds run 4, w084:3109 and w052:1700: "diamond_pickaxe <- 3 diamond <- ... with iron_pickaxe <- ... after
+     * stone_pickaxe <- ... with wooden_pickaxe", 4000 ways a chain and past it): the reason a pickaxe of {@code tier} or better
+     * is not priced inside the ways of a pickaxe requirement of tier {@code floor} <= {@code tier} - any pickaxe this one
+     * would find meets that requirement itself, and it is one of that requirement's own ways, priced there without this
+     * way's other costs on top. Pure.
+     */
+    static String pickInside(int tier, int cap) {
+        return "a pickaxe of tier " + tier + " is needed inside the price of a pickaxe of tier " + cap + ": one of tier " + cap
+                + " or better made first meets the outer need alone (its own way, cheaper without this one on top)";
+    }
+
     private static String cheapestPickaxe(Ctx c, int tier) {
+        // job-plan-budget review 2: inside a pickaxe's own price only lower tiers are ways (pickCap)
+        if (c.pickCap > 0 && c.pickCap <= tier) { c.fail = pickInside(tier, c.pickCap); return null; }
         List<Alt> alts = new ArrayList<>();
         for (String pid : new TreeSet<>(ItemWorth.itemsIn("pickaxes"))) {
             int t = MiningTiers.toolTier(pid, "pickaxe");
             if (t < tier || ItemWorth.recipes(pid, ItemWorth.CRAFT).isEmpty()) continue;
-            Alt a = new Alt(sh(pid), () -> obtain(c, pid, 1));
+            int cap = c.pickCap;
+            if (cap > 0 && t >= cap) { c.note(() -> "way " + sh(pid) + " -> dropped: " + pickInside(t, cap)); continue; }
+            Alt a = new Alt(sh(pid), () -> {
+                int cap0 = c.pickCap;
+                c.pickCap = t;                               // inside this pickaxe's price: only pickaxes below its tier
+                try {
+                    return obtain(c, pid, 1);
+                } finally {
+                    c.pickCap = cap0;
+                }
+            });
             a.id = pid; a.tier = t; a.work = rawWork(pid, new ArrayList<>());
             alts.add(a);
         }

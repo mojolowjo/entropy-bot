@@ -155,6 +155,9 @@ public final class Core {
                 io.github.mojolowjo.entropybot.watchview.SeenSampler.INSTANCE.fileNote());
         terrain = new io.github.mojolowjo.entropybot.map.TerrainMap(f.worldRoot().resolve("map"));
         io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE.worldChanged();
+        // job-refusal-fact (review): the guard's refused-break counts belong to the old world; its unsaid counts are said here
+        String unsaid = io.github.mojolowjo.entropybot.guard.RefusedBreaks.INSTANCE.clear();
+        if (unsaid != null) LOG.info("[entropybot] world: before the change, {}", unsaid);
         LOG.info("[entropybot] world: commands: {}", commands.reloadWorld(f));
     }
 
@@ -190,6 +193,8 @@ public final class Core {
     public void onClientTick() {
         try {
             tick++;
+            io.github.mojolowjo.entropybot.aa.brain.GameClock.tick();     // test tooling: the game-play clock (clock.gameTicks)
+            io.github.mojolowjo.entropybot.baritone.ClockSettings.tick();     // test tooling: Baritone's answer waits at a raised client rate
             events.setTick(tick);
             guard.core.tick(tick);
             io.github.mojolowjo.entropybot.commands.LoadProbe.lap("guard");     // job-tick3: the guard+commands section's laps
@@ -255,7 +260,8 @@ public final class Core {
                 io.github.mojolowjo.entropybot.baritone.CostAdvisorHook.install();
             }
             boolean ownerDrives = io.github.mojolowjo.entropybot.screen.DriveRuntime.INSTANCE.on();     // 0.39.z24: I drive pauses reflexes and window care
-            if (!ownerDrives) try (var ds = io.github.mojolowjo.entropybot.aa.door.Door.scope(io.github.mojolowjo.entropybot.aa.door.Driver.REFLEX)) { reflexes.tick(tick); }     // AA_CLEANUP 2
+            boolean navDrives = io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.driving();   // steering plan (m0j 2026-11-27): an aa nav go trip owns the body; the asked-for hands wait
+            if (!ownerDrives && !navDrives) try (var ds = io.github.mojolowjo.entropybot.aa.door.Door.scope(io.github.mojolowjo.entropybot.aa.door.Driver.REFLEX)) { reflexes.tick(tick); }     // AA_CLEANUP 2
             if (lp) io.github.mojolowjo.entropybot.commands.LoadProbe.mark(1);
             io.github.mojolowjo.entropybot.commands.TrailRuntime.tick(tick);   // D4: the trail home is recorded from the feet; never throws
             io.github.mojolowjo.entropybot.commands.WalkProbe.tick(tick);      // 0.39.z54 B: one probe line a tick while a walk step runs (debug.walkProbe 1); never throws

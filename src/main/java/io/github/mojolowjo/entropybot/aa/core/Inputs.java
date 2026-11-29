@@ -14,7 +14,6 @@ public final class Inputs {
     /** 0 calm, 1 a reflex holds, 2 a fight/flee/retreat runs (urgent). */
     public int danger;
     public String dangerWhy = "";
-    public boolean creeperClose;
     /** Air left in ticks (300 full). */
     public int air = 300;
     public boolean inLavaOrFire;
@@ -57,6 +56,34 @@ public final class Inputs {
      * The brain's exposure, the trip's under-ground key, the night work, the shelter and the ways read it. Not in the vector.
      */
     public int underDepth;
+    /**
+     * job-hold-sight (worlds run 4 w044: torch's hold ended at 07:41:09.917, oak_log woke 3 s later on a source the nearby
+     * scan's renewal found without the bot moving): the moment (the board clock's ms) as of which the known sources were
+     * read over what is loaded - the oldest answer in use of the nearby scan (NearbyLive, renewed after nearby.cacheMs) and
+     * the last moment the chunk pass had no arrived chunk left to read (ChunkPass). A park made after it may still see a
+     * new source while the bot stands (Goals.stillChanges). {@link Long#MAX_VALUE}: no live scan behind the sources (the
+     * simulator, tests): what is known is all that was read. Not in the vector.
+     */
+    public long sightAtMs = Long.MAX_VALUE;
+
+    /**
+     * job-hold-sight send-back item 4 (pure, the live wiring's one rule): {@link #sightAtMs} from the nearby scan's moment
+     * ({@code nearbyReadSince}) and the chunk pass's ({@code arrivalsReadAt}, {@link Long#MAX_VALUE} before its first tick):
+     * the earlier of the two - the sources are read only as far as the older reading.
+     */
+    public static long sightAt(long nearbyReadSince, long arrivalsReadAt) { return Math.min(nearbyReadSince, arrivalsReadAt); }
+
+    /**
+     * job-hold-sight send-back item 4 (pure; NearbyLive.readSince's rule, JUnit: HoldSightTest): over the nearby scan's
+     * answers, each {@code {at, askedAt}}, the oldest {@code at} among those asked within {@code freshMs}; {@code now}: none in
+     * use. A renewal the budget deferred keeps its old {@code at} while it is asked again, so the moment stays back until
+     * that set is read again.
+     */
+    public static long oldestInUse(long now, long freshMs, Iterable<long[]> answers) {
+        long min = now;
+        for (long[] a : answers) if (now - a[1] < freshMs) min = Math.min(min, a[0]);
+        return min;
+    }
     /** Night fix: the bot's armour points (0 = none; early game). Not in the vector. */
     public int armorPoints;
     /** S0: the bot's block position (null unknown; OptionMemory's NO_PATH sweep). Not in the vector. */
@@ -95,8 +122,8 @@ public final class Inputs {
     /** one-planner: the bag holds the item (by path or id); false for a null id (no data loaded). */
     public static boolean has(java.util.Map<String, Integer> bag, String id) {
         if (bag == null || id == null) return false;
-        String path = id.indexOf(':') >= 0 ? id.substring(id.indexOf(':') + 1) : id;
-        return bag.getOrDefault(path, 0) > 0 || bag.getOrDefault(id, 0) > 0;
+        // merge review 2026-11-25 send-back (finding 13): the bag's one key (Thing.path); another mod's item of the same path is another item
+        return bag.getOrDefault(io.github.mojolowjo.entropybot.aa.brain.Thing.path(id), 0) > 0 || bag.getOrDefault(id, 0) > 0;
     }
 
     /** Torches may burn coal: the torches' gain per coal over the coal goal's loss per coal (Costs.torchCoal). */
@@ -119,7 +146,7 @@ public final class Inputs {
     public boolean ownerDark;
 
     public static final String[] NAMES = {
-            "health", "food", "hurt", "danger", "creeper", "air", "lavaFire", "freeSlots", "foodItems", "torches", "wood",
+            "health", "food", "hurt", "danger", "air", "lavaFire", "freeSlots", "foodItems", "torches", "wood",
             "cobble", "coal", "iron", "wool", "pickTier", "pickPct", "bed", "table", "furnace", "baseChests", "base",
             "shelter", "baseArea", "night", "thunder", "underGround", "nearOwner", "ownerOnline", "ownerOrder",
             "menu", "parked", "otherJob"};
@@ -127,7 +154,7 @@ public final class Inputs {
     /** The inputs as a fixed vector, 0..1 (counts capped at 64, iron at 32). */
     public float[] vector() {
         return new float[]{
-                health / Math.max(1, maxHealth), food / 20f, b(hurtRecently), danger / 2f, b(creeperClose), air / 300f,  // game fact: feature scaling to 0..1: food 20, air 300 ticks, 36 inventory slots, 32 ingots, tier 4, 100 percent, a stack of 64
+                health / Math.max(1, maxHealth), food / 20f, b(hurtRecently), danger / 2f, air / 300f,  // game fact: feature scaling to 0..1: food 20, air 300 ticks, 36 inventory slots, 32 ingots, tier 4, 100 percent, a stack of 64
                 b(inLavaOrFire), freeSlots / 36f, cap(foodItems), cap(torches), cap(wood), cap(cobble), cap(coal),  // game fact: feature scaling to 0..1: food 20, air 300 ticks, 36 inventory slots, 32 ingots, tier 4, 100 percent, a stack of 64
                 Math.min(32, ironIngots) / 32f, cap(wool), pickTier / 4f, pickPct / 100f, b(bedKnown || bedInBag),  // game fact: feature scaling to 0..1: food 20, air 300 ticks, 36 inventory slots, 32 ingots, tier 4, 100 percent, a stack of 64
                 b(tableKnown), b(furnaceKnown), b(baseChests), b(baseKnown), b(shelterBuilt), b(nearestBase != null), b(night),
