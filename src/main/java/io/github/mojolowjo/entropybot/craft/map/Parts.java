@@ -112,7 +112,7 @@ public final class Parts {
         int[] smelts = {0};
         Map<String, Integer> left = new HashMap<>(bag);
         var needs = r.needs();
-        if (!r.crafting()) smelts[0] += batches;
+        if (furnace(r)) smelts[0] += batches;
         for (int i = 0; i < needs.size(); i++) {
             String in = way.pick().picks().get(i);
             int amount = needs.get(i).amount() * batches;
@@ -150,13 +150,20 @@ public final class Parts {
             return;
         }
         int batches = (count + r.outCount() - 1) / r.outCount();
-        if (!r.crafting()) smelts[0] += batches;
+        if (furnace(r)) smelts[0] += batches;
         path.add(item);
         var needs = r.needs();
         for (int i = 0; i < needs.size(); i++)
             down(map, p.picks().get(i), needs.get(i).amount() * batches, left, wants, smelts, depth + 1, path);
         path.remove(item);
     }
+
+    /** A furnace-type recipe (it burns fuel): smelting, blasting, smoking. */
+    static boolean furnace(RecipeData r) {
+        return FURNACE_TYPES.contains(r.type());
+    }
+
+    static final Set<String> FURNACE_TYPES = Set.of(RecipeData.SMELTING, "minecraft:blasting", "minecraft:smoking");
 
     /** Coal, or charcoal when the bag holds more charcoal. */
     static String fuel(Map<String, Integer> bag) {
@@ -167,7 +174,7 @@ public final class Parts {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < ways.size(); i++)
             sb.append(i == 0 ? "" : "; ").append(i + 1).append(") ").append(ways.get(i).inputs())
-                    .append(ways.get(i).recipe().crafting() ? "" : " (furnace)");
+                    .append(furnace(ways.get(i).recipe()) ? " (furnace)" : ways.get(i).recipe().crafting() ? "" : " (" + ways.get(i).recipe().type() + ")");
         return sb.toString();
     }
 

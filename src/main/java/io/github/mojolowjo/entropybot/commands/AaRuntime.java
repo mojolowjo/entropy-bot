@@ -4488,19 +4488,32 @@ public final class AaRuntime implements JobPort {
         if (ans.wants().isEmpty()) return ans.text() + " - nothing to get (the bag holds it all)";
         StringBuilder line = new StringBuilder();
         String flags = (a.deposit() ? " -d" : "") + (a.prio() > 0 ? " high" : a.prio() < 0 ? " low" : "");
-        for (var e : ans.wants().entrySet())
-            line.append(line.length() == 0 ? "" : ", ").append(io.github.mojolowjo.entropybot.aa.brain.Thing.path(e.getKey())).append(' ').append(e.getValue()).append(flags);
-        if (dry) return "aa debug want " + arg + " " + io.github.mojolowjo.entropybot.aa.DebugTree.DRY + "\n" + ans.text() + "\nwould run: aa want " + line + "\n" + debugWant(line.toString());
+        StringBuilder kept = new StringBuilder();
+        for (var e : ans.wants().entrySet()) {
+            String word = io.github.mojolowjo.entropybot.aa.brain.Thing.path(e.getKey());
+            int count = e.getValue();
+            // review: an order for the same item would be replaced (Goals.add): the parts come on top of it, never instead
+            var k = io.github.mojolowjo.entropybot.aa.brain.Thing.resolve(word, catalog(mc));
+            var old = k.err() == null ? io.github.mojolowjo.entropybot.aa.brain.Goals.find(bb, k.key()) : null;
+            if (old != null && old.n > 0) {
+                count += old.n;
+                kept.append(kept.length() == 0 ? "" : ", ").append(word).append(' ').append(old.n);
+            }
+            line.append(line.length() == 0 ? "" : ", ").append(word).append(' ').append(count).append(flags);
+        }
+        String keptText = kept.length() == 0 ? "" : " (on top of the orders already there: " + kept + ")";
+        if (dry) return "aa debug want " + arg + " " + io.github.mojolowjo.entropybot.aa.DebugTree.DRY + "\n" + ans.text() + "\nwould run: aa want " + line + keptText + "\n" + debugWant(line.toString());
         LOG.info("[entropybot] aa: {} -> aa want {}", ans.text(), line);
-        return ans.text() + "\n" + want(line.toString());
+        return ans.text() + keptText + "\n" + want(line.toString());
     }
 
     /** aa pick n for a parts order that asked; null when no parts order asks. */
     String pickParts(int n) {
         if (partsAsk == null) return null;
         String arg = partsAsk;
-        partsAsk = null;
-        return wantParts(arg, false, n);
+        String out = wantParts(arg, false, n);
+        if (out.startsWith("aa want parts") && partsAsk == null && !out.contains("\n")) partsAsk = arg;  // review: a failed re-run (map rebuilding...) keeps the question
+        return out;
     }
 
     static final String PARTS_USAGE = "usage: aa want parts <item> [n] [-raw] [-d] [high|low] (e.g. aa want parts furnace; -raw: down to raw items)";
