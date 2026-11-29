@@ -156,7 +156,7 @@ public final class ParkourCost implements ActionCosts {
             return;
         }
         // check parkour jumps from largest to smallest for positions to place blocks
-        for (int i = verifiedMaxJump; i > 1; i--) {
+        for (int i = Math.min(verifiedMaxJump, 4); i > 1; i--) {              // review 2026-11-29: a placed landing is at most the fork's 4 (no run-up check here)
             int destX = x + i * xDiff;
             int destZ = z + i * zDiff;
             BlockState toReplace = context.get(destX, y - 1, destZ);
