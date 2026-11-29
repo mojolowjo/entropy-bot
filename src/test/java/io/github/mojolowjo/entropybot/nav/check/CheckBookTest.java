@@ -40,4 +40,17 @@ class CheckBookTest {
         assertEquals("part 1: ghost refuse (why), real arrived (note): DISAGREE", b.last().get(1).line());
         assertEquals("part 1: ghost pass (why), real part done (note): agree", row(PASS, PART_DONE).line());
     }
+
+    /** Slow tick (m0j 2026-11-29): a tick with a JVM collection is kept apart from the ghost's own worst, with what it did. */
+    @Test
+    void aGcTickIsKeptApartAndTheWorstSaysWhatItDid() {
+        CheckBook b = new CheckBook();
+        b.cost(3.0, "part 1 start", false, -1, 0);
+        b.cost(25.0, "part 2: 63 ghost steps", true, 64 * 1024, 64);
+        b.cost(1.0, "part 2: 10 ghost steps", false, 0, 10);
+        String s = b.status();
+        org.junit.jupiter.api.Assertions.assertTrue(s.contains("worst 3.0 (part 1 start)"), s);
+        org.junit.jupiter.api.Assertions.assertTrue(s.contains("worst with a gc 25.0 (part 2: 63 ghost steps; 1 ticks had a gc)"), s);
+        org.junit.jupiter.api.Assertions.assertTrue(s.contains("0.9 KB a ghost step"), s);
+    }
 }
