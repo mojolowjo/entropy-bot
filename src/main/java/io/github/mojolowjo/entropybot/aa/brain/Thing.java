@@ -34,10 +34,23 @@ public final class Thing {
      */
     public record Catalog(Collection<String> items, Collection<String> blocks, Map<String, String> names,
                           Map<String, Integer> tiers, Map<String, Gen> gen, Function<String, List<String>> dropsOf,
-                          Function<String, List<String>> droppedBy) {
+                          Function<String, List<String>> droppedBy, Function<String, Collection<String>> tagsOf,
+                          java.util.function.Predicate<List<String>> oneItem) {
+        public Catalog(Collection<String> items, Collection<String> blocks, Map<String, String> names,
+                       Map<String, Integer> tiers, Map<String, Gen> gen, Function<String, List<String>> dropsOf,
+                       Function<String, List<String>> droppedBy, Function<String, Collection<String>> tagsOf) {
+            this(items, blocks, names, tiers, gen, dropsOf, droppedBy, tagsOf, null);
+        }
+
+        public Catalog(Collection<String> items, Collection<String> blocks, Map<String, String> names,
+                       Map<String, Integer> tiers, Map<String, Gen> gen, Function<String, List<String>> dropsOf,
+                       Function<String, List<String>> droppedBy) {
+            this(items, blocks, names, tiers, gen, dropsOf, droppedBy, null, null);
+        }
+
         public Catalog(Collection<String> items, Collection<String> blocks, Map<String, String> names,
                        Map<String, Integer> tiers, Map<String, Gen> gen) {
-            this(items, blocks, names, tiers, gen, null, null);
+            this(items, blocks, names, tiers, gen, null, null, null, null);
         }
     }
 
@@ -77,16 +90,39 @@ public final class Thing {
         if (!grouped.isEmpty()) return group(word, w, grouped);
         String id = w.contains(":") ? w : "minecraft:" + w;
         if (c.items().contains(id) || c.blocks().contains(id)) return thing(word, id, c, null);
-        // a display name ("Raw Iron", "oak log")
+        // brain plan 3 (item-name matcher): the words against every item's id, name and tags; one exact item resolves,
+        // anything else is a question with the best few, never a silent guess
+        ItemMatch.Result m = ask(word, c);
+        if (m.kind() == ItemMatch.Kind.EXACT) return thing(word, m.id(), c, m.note() != null ? m.note() : "from the name \"" + w.replace('_', ' ') + "\"");
+        // a block with no item of its own, by its display name (one only), before a question about the items
         String spaced = w.replace('_', ' ');
         List<String> hits = new ArrayList<>();
-        for (Map.Entry<String, String> e : c.names().entrySet()) if (e.getValue().equals(spaced)) hits.add(e.getKey());
-        if (!hits.isEmpty()) {
-            hits.sort(null);
-            String note = hits.size() > 1 ? "\"" + spaced + "\" is " + String.join(" or ", hits) + "; I take " + hits.get(0) : "from the name \"" + spaced + "\"";
-            return thing(word, hits.get(0), c, note);
-        }
+        for (Map.Entry<String, String> e : c.names().entrySet())
+            if (e.getValue().equals(spaced) && c.blocks().contains(e.getKey()) && !c.items().contains(e.getKey())) hits.add(e.getKey());
+        if (hits.size() == 1) return thing(word, hits.get(0), c, "from the name \"" + spaced + "\"");
+        hits.sort(null);
+        if (hits.size() > 1) return err(word, "\"" + spaced + "\" is " + String.join(" or ", hits) + ": which one? (aa want <id>)");
+        if (m.kind() == ItemMatch.Kind.ASK) return err(word, m.question());
         return err(word, "I don't know a thing called " + w + " (no item, block or name matches)");
+    }
+
+    private static Catalog indexed;
+    private static ItemMatch.Index index;
+
+    /** The matcher's answer for these words over the catalog's items (the index is read once per catalog). */
+    public static ItemMatch.Result ask(String word, Catalog c) {
+        ItemMatch.Index ix;
+        synchronized (Thing.class) {
+            if (indexed != c || index == null) {
+                List<ItemMatch.Item> items = new ArrayList<>();
+                for (String id : c.items())
+                    items.add(new ItemMatch.Item(id, c.names().get(id), c.tagsOf() == null ? List.of() : c.tagsOf().apply(id)));
+                index = new ItemMatch.Index(items, c.oneItem());
+                indexed = c;
+            }
+            ix = index;
+        }
+        return ItemMatch.match(word == null ? "" : word.replace('_', ' '), ix);
     }
 
     /** An id: a block whose loot gives other items means its first drop (the loot data); else the item itself. */

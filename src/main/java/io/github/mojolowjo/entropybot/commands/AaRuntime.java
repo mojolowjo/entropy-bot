@@ -1705,6 +1705,11 @@ public final class AaRuntime implements JobPort {
                 return "ok: aa ask " + a + (man.ask ? " - before each task I show my options and wait " + io.github.mojolowjo.entropybot.aa.AaManual.askMs() / 1000 + " s for aa pick <n>, then take my first" : "");  // structural: milliseconds per second
             }
             case "pick" -> {
+                if (man.pending == null && wantAskOpen != null) {       // item-name matcher: an aa want asked which item
+                    int k;
+                    try { k = Integer.parseInt(a); } catch (NumberFormatException e) { k = -1; }
+                    return pickWant(k);
+                }
                 if (man.pending == null && partsAsk != null) {          // brain plan 6 step 1: a parts order asked which way
                     int k;
                     try { k = Integer.parseInt(a); } catch (NumberFormatException e) { k = -1; }
@@ -3939,9 +3944,17 @@ public final class AaRuntime implements JobPort {
         List<String> items = new ArrayList<>(), blocks = new ArrayList<>();
         Map<String, String> names = new java.util.HashMap<>();
         Map<String, Integer> tiers = new java.util.HashMap<>();
+        Map<String, List<String>> itemTags = new java.util.HashMap<>();
         for (var e : net.minecraft.core.registries.BuiltInRegistries.ITEM.entrySet()) {
             String id = e.getKey().location().toString();
             items.add(id);
+            try {           // item-name matcher: the item's tags (the server's, bound as the world joins) are words it is known by
+                List<String> tl = new ArrayList<>();
+                e.getValue().builtInRegistryHolder().tags().forEach(t -> tl.add(t.location().toString()));
+                itemTags.put(id, tl);
+            } catch (RuntimeException ex) {
+                io.github.mojolowjo.entropybot.Quiet.warn("aa: the tags of " + id + " could not be read (matched by id and name only)", ex);
+            }
             try {
                 names.put(id, e.getValue().getDescription().getString().toLowerCase(java.util.Locale.ROOT));
             } catch (RuntimeException ex) {
@@ -3971,7 +3984,8 @@ public final class AaRuntime implements JobPort {
             var book = currentLootBook();
             return book == null ? List.of() : book.blocksDropping(i);
         };
-        catalog = new io.github.mojolowjo.entropybot.aa.brain.Thing.Catalog(items, blocks, names, tiers, gen, dropsOf, dropping);
+        catalog = new io.github.mojolowjo.entropybot.aa.brain.Thing.Catalog(items, blocks, names, tiers, gen, dropsOf, dropping,
+                i -> itemTags.getOrDefault(i, List.of()), AaRuntime::alikeInRecipes);
         catalogWorld = world;
         LOG.info("[entropybot] aa: resolver catalog: {} items, {} blocks, worldgen {}", items.size(), blocks.size(),
                 gen == null ? "not loaded yet (the jars' world-gen read runs; taken when it lands)" : gen.size() + " ore blocks");
@@ -4000,7 +4014,7 @@ public final class AaRuntime implements JobPort {
         var cat = catalog;                    // 0.39.z45: the jars' world-gen read landed after the catalog: take it now
         if (cat != null && cat.gen() == null && io.github.mojolowjo.entropybot.guard.WorldGenReader.ores() != null) {
             var g = worldgen(mc);
-            if (g != null) catalog = new io.github.mojolowjo.entropybot.aa.brain.Thing.Catalog(cat.items(), cat.blocks(), cat.names(), cat.tiers(), g, cat.dropsOf(), cat.droppedBy());
+            if (g != null) catalog = new io.github.mojolowjo.entropybot.aa.brain.Thing.Catalog(cat.items(), cat.blocks(), cat.names(), cat.tiers(), g, cat.dropsOf(), cat.droppedBy(), cat.tagsOf(), cat.oneItem());
         }
         // brain plan 6 step 0: the bottom-up recipe map, built in the background once the recipes and the loot book are in (logged; the planner does not use it yet)
         io.github.mojolowjo.entropybot.craft.map.RecipeMapGame.INSTANCE.tick(mc, currentLootBook(), Core.INSTANCE.files() == null ? null : Core.INSTANCE.files().root());
@@ -4382,6 +4396,10 @@ public final class AaRuntime implements JobPort {
         long tStart = System.nanoTime();
         WantAsk ask = wantAsk(arg);
         long tResolve = System.nanoTime();
+        if (ask.choices() != null) {       // asked back which item: aa pick n answers (the latest question wins)
+            wantAskOpen = ask;
+            partsAsk = null;
+        } else if (wantBatch == null) wantAskOpen = null;   // review: a later order that resolved drops the old question (aa pick must not revive it)
         if (ask.refusal() != null) return ask.refusal();
         var a = ask.a();
         var r = ask.r();
@@ -4480,7 +4498,7 @@ public final class AaRuntime implements JobPort {
             return "aa want parts: " + ans.err();
         }
         if (ans.asks()) {
-            if (!dry) partsAsk = arg;
+            if (!dry) { partsAsk = arg; wantAskOpen = null; }
             LOG.info("[entropybot] aa: parts {} asks: {}", r.key(), ans.text());
             return ans.text();
         }
@@ -4518,10 +4536,43 @@ public final class AaRuntime implements JobPort {
 
     static final String PARTS_USAGE = "usage: aa want parts <item> [n] [-raw] [-d] [high|low] (e.g. aa want parts furnace; -raw: down to raw items)";
 
+    /** item-name matcher (m0j 2026-11-29): same-named items are one when the recipe map's slots take them alike; no map: told apart. */
+    private static boolean alikeInRecipes(List<String> ids) {
+        var rt = io.github.mojolowjo.entropybot.craft.map.RecipeMaps.runtime();
+        var map = rt == null ? null : rt.map();
+        if (map == null) {
+            LOG.info("[entropybot] aa: {} share a name; the recipe map is not loaded, so I ask which one", ids);
+            return false;
+        }
+        List<List<String>> slots = new ArrayList<>();
+        for (var r : map.recipes()) slots.addAll(r.cells());
+        return io.github.mojolowjo.entropybot.aa.brain.ItemMatch.alikeInRecipes(ids, slots);
+    }
+
     private static long ms(long nanos) { return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(nanos); }
 
     /** 0.39.z28: aa want's words read once for aa want and aa debug want (one copy of the refusals): a refusal, else the parts. */
-    record WantAsk(String refusal, io.github.mojolowjo.entropybot.aa.brain.Goals.Args a, io.github.mojolowjo.entropybot.aa.brain.Thing.Result r, String wantKey) {}
+    record WantAsk(String refusal, io.github.mojolowjo.entropybot.aa.brain.Goals.Args a, io.github.mojolowjo.entropybot.aa.brain.Thing.Result r, String wantKey, List<String> choices) {
+        WantAsk(String refusal, io.github.mojolowjo.entropybot.aa.brain.Goals.Args a, io.github.mojolowjo.entropybot.aa.brain.Thing.Result r, String wantKey) {
+            this(refusal, a, r, wantKey, null);
+        }
+    }
+
+    /** item-name matcher: the last aa want that asked back (its words and the items it named), for aa pick n; null: none asks. */
+    private WantAsk wantAskOpen;
+
+    /** aa pick n for an aa want that asked which item; null when none asks. */
+    String pickWant(int n) {
+        WantAsk w = wantAskOpen;
+        if (w == null) return null;
+        if (n < 1 || n > Math.min(w.choices().size(), Tuning.i("words.askMax")))
+            return "usage: aa pick 1.." + Math.min(w.choices().size(), Tuning.i("words.askMax")) + " - " + w.refusal();
+        wantAskOpen = null;
+        var a = w.a();
+        String line = w.choices().get(n - 1) + (a.n() > 0 ? " " + a.n() : "") + (a.deposit() ? " -d" : "") + (a.prio() > 0 ? " high" : a.prio() < 0 ? " low" : "");
+        LOG.info("[entropybot] aa: pick {} -> aa want {}", n, line);
+        return want(line);
+    }
 
     private WantAsk wantAsk(String arg) {
         var a = io.github.mojolowjo.entropybot.aa.brain.Goals.parse(arg);
@@ -4543,6 +4594,11 @@ public final class AaRuntime implements JobPort {
         if (r.err() != null) {
             for (var d : tree.brain.desires())       // review: an ore/item word wins; a need name only when nothing resolves
                 if (d.id.equals("needs." + w)) return new WantAsk(isNeed(w), a, null, null);
+            var m = io.github.mojolowjo.entropybot.aa.brain.Thing.ask(w, catalog(mc));
+            if (m.kind() == io.github.mojolowjo.entropybot.aa.brain.ItemMatch.Kind.ASK) {
+                LOG.info("[entropybot] aa: want {} asks back: {} (shortlist {})", w, m.question(), m.shortlist());
+                return new WantAsk("aa want: " + r.err(), a, null, null, m.shortlist());
+            }
             return new WantAsk("aa want: " + r.err(), a, null, null);
         }
         return new WantAsk(null, a, r, null);

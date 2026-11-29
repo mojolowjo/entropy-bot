@@ -73,7 +73,8 @@ class BrainB4Test {
     @Test
     void noFamilyWordsAnItemIsItsOwnId() {
         assertNotNull(Thing.resolve("iron", cat(GEN)).err(), "no item is called iron: no family word");
-        assertNotNull(Thing.resolve("diamonds", cat(GEN)).err(), "no plural");
+        // item-name matcher (brain plan 3, m0j 2026-11-29): a plural is the same words (an English rule, no name list)
+        assertEquals(List.of("minecraft:diamond"), Thing.resolve("diamonds", cat(GEN)).ids(), "a plural resolves");
         Thing.Result d = Thing.resolve("diamond", cat(GEN));
         assertEquals(List.of("minecraft:diamond"), d.ids());
         assertTrue(d.ore(), "generated blocks drop it");

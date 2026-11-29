@@ -994,3 +994,5 @@ steer.keepBonus	0.1
 steer.on	1.0
 steer.progress	0.25
 steer.upWeight	1.0
+words.askMax	5.0
+words.shortlist	30.0

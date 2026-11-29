@@ -936,6 +936,8 @@ final class TuningDefs {
         Tuning.def("threatRuntime.errorsLogged", 5, "rm-constants 0.39.u2 (inline literal in ThreatRuntime)", "errors logged in full before only their rate is");
         Tuning.def("threatRuntime.fullEveryMs", 15_000, "rm-constants 0.39.u2 (inline literal in ThreatRuntime)", "milliseconds between two full scans while mobs are near");
         Tuning.def("threatRuntime.seenDist", 2.5, "rm-constants 0.39.u2 (inline literal in ThreatRuntime)", "blocks within which a mob counts as seen without a line of sight");
+        Tuning.def("words.askMax", 5, "item-name matcher (brain plan 3, m0j 2026-11-29: a short ask-back, never a silent guess)", "the most items an ask-back question names (aa pick 1..n)");
+        Tuning.def("words.shortlist", 30, "item-name matcher (brain plan 3 step 1: keep the best ~30 for the words helper)", "the most ranked items the matcher keeps for unclear words");
         Tuning.def("worth.baseShare", 0.8, "rm-constants 0.39.u2 (inline literal in Worth)", "a base is worth this share of a bed");
         Tuning.def("worth.bedBase", 20, "rm-constants 0.39.u2 (inline literal in Worth)", "the bed worth floor");
         Tuning.def("strip.slabLayers", 16, "0.39.z43 (owner: blocks per ore = 256 x 16 / expected)", "the Y layers a strip at the band's peak counts the expected ore in (OreBand)");
