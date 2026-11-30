@@ -519,6 +519,10 @@ public final class BlockRules implements ActionCosts {
         if (block instanceof StairBlock) {
             return YES;
         }
+        if (block instanceof TrapDoorBlock && !state.getValue(TrapDoorBlock.OPEN) && state.getValue(TrapDoorBlock.HALF) == Half.TOP
+                && FluidFlags.isEmpty(state)) {
+            return YES;                                                        // m0j 2026-11-30 edge lanes: a shut top trapdoor is a floor (the fork refused it)
+        }
         if (isWater(state)) {
             return MAYBE;
         }

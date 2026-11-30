@@ -103,8 +103,11 @@ class RulesMatchForkTest {
                 BlockRules rules = new BlockRules(cfg);
                 for (BiConsumer<GridView, BlockState> setup : setups) {
                     for (BlockState s : states) {
-                        if (s.is(Blocks.HONEY_BLOCK) || s.is(Blocks.SCAFFOLDING)) {
-                            continue;                                          // ours on purpose (m0j 2026-11-30 edge lanes): honey is walked on, scaffolding climbed
+                        if (s.is(Blocks.HONEY_BLOCK) || s.is(Blocks.SCAFFOLDING) || (s.getBlock() instanceof net.minecraft.world.level.block.TrapDoorBlock
+                                && !s.getValue(net.minecraft.world.level.block.TrapDoorBlock.OPEN)
+                                && s.getValue(net.minecraft.world.level.block.TrapDoorBlock.HALF) == net.minecraft.world.level.block.state.properties.Half.TOP
+                                && s.getFluidState().isEmpty())) {
+                            continue;                                          // ours on purpose (m0j 2026-11-30 edge lanes): honey walked on, scaffolding climbed, a shut top trapdoor walked on
                         }
                         GridView g = GridView.flat().liveWithin(100);
                         setup.accept(g, s);
