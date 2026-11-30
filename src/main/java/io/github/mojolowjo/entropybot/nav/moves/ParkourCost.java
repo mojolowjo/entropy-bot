@@ -89,6 +89,9 @@ public final class ParkourCost implements ActionCosts {
         if (!context.get(x, y, z).getFluidState().isEmpty()) {
             return; // can't jump out of water
         }
+        if (standingOn.is(Blocks.HONEY_BLOCK)) {
+            return; // m0j 2026-11-30 edge lanes: honey halves the jump, no gap is made from it
+        }
         int maxJump;
         if (context.allowWalkOnMagmaBlocks && standingOn.is(Blocks.MAGMA_BLOCK)) {
             maxJump = 2;

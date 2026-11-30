@@ -67,6 +67,9 @@ public abstract class MoveDriver {
          */
         default boolean shut(int x, int y, int z, int dx, int dz, boolean into) { return false; }
 
+        /** Scaffolding: Downward sneaks through it (standing in it holds the body up). */
+        default boolean isScaffolding(int x, int y, int z) { return false; }
+
         /** A ladder or vine (BlockRules.isClimbable): Pillar climbs it. */
         default boolean isClimbable(int x, int y, int z) { return false; }
 
@@ -446,6 +449,9 @@ public abstract class MoveDriver {
                 return run(keys(Keys.Key.FORWARD), yawTo(b, tx, tz));
             }
             double ab = Math.hypot(b.x() - (dest.x + 0.5), b.z() - (dest.z + 0.5));
+            if (w.isScaffolding(dest.x, dest.y, dest.z) && flatMax(b, dest.x + 0.5, dest.z + 0.5) < 0.2) {   // structural: the hitbox clear of the cells beside.
+                return run(keys(Keys.Key.SNEAK), null);                            // m0j 2026-11-30 edge lanes: scaffolding holds the body on its top until it sneaks
+            }
             double fromStart = Math.hypot(b.x() - (src.x + 0.5), b.z() - (src.z + 0.5));
             if (!feet.equals(dest) || ab > 0.25) {
                 if (aimed++ < 20 && fromStart < 1.25) {                            // structural: the fork's overshoot window
@@ -485,6 +491,10 @@ public abstract class MoveDriver {
             }
             double cx = dest.x + 0.5, cz = dest.z + 0.5;
             EnumSet<Keys.Key> k = keys();
+            if (flatMax(b, cx, cz) < 0.2                                           // structural: the hitbox clear of the cells beside (sneak would hold it on their edge)
+                    && (w.isScaffolding(feet.x, feet.y, feet.z) || w.isScaffolding(feet.x, feet.y - 1, feet.z))) {
+                k.add(Keys.Key.SNEAK);                                             // m0j 2026-11-30 edge lanes: scaffolding holds the body up until it sneaks
+            }
             if (Math.abs(b.x() + b.vx() - cx) > 0.1 || Math.abs(b.z() + b.vz() - cz) > 0.1) {   // structural: the fork's centring
                 if (!b.onGround() && Math.abs(b.vy()) > 0.4) {
                     k.add(Keys.Key.SNEAK);
@@ -543,6 +553,9 @@ public abstract class MoveDriver {
             }
             if (!valid().contains(feet)) {
                 return fail("left the cells of the dig down (feet at " + cell(feet) + ")");
+            }
+            if (w.isScaffolding(dest.x, dest.y, dest.z) || w.isScaffolding(src.x, src.y - 1, src.z)) {
+                return run(keys(Keys.Key.SNEAK), null);                            // m0j 2026-11-30 edge lanes: scaffolding is gone down by sneaking
             }
             double ab = Math.hypot(b.x() - (dest.x + 0.5), b.z() - (dest.z + 0.5));
             if (numTicks++ < 10 && ab < 0.2) {                                     // structural: the fork's 10 ticks, 0.2 centring

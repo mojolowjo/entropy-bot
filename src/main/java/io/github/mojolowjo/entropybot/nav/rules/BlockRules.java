@@ -238,6 +238,9 @@ public final class BlockRules implements ActionCosts {
         if (block instanceof FenceGateBlock) {
             return YES;
         }
+        if (block == Blocks.SCAFFOLDING && FluidFlags.isEmpty(state)) {
+            return YES;                                                        // m0j 2026-11-30 edge lanes: walked through from the side, climbed with jump
+        }
         if (block instanceof CarpetBlock) {
             return MAYBE;
         }
@@ -438,6 +441,11 @@ public final class BlockRules implements ActionCosts {
         return !isDoorPassable(state, into ? d : d.getOpposite());
     }
 
+    /** Soul sand or honey: a third of the walking speed (m0j 2026-11-30 edge lanes added honey). */
+    public static boolean isSlowFloor(Block block) {
+        return block == Blocks.SOUL_SAND || block == Blocks.HONEY_BLOCK;
+    }
+
     public static boolean isDoorPassable(BlockState state, Direction side) {
         boolean open = state.getValue(DoorBlock.OPEN);
         Direction closedFacing = state.getValue(HorizontalDirectionalBlock.FACING);
@@ -493,10 +501,13 @@ public final class BlockRules implements ActionCosts {
         if (block instanceof AzaleaBlock) {
             return YES;
         }
-        if (block == Blocks.LADDER || (isClimbable(block) && moves.allowVines())) { // TODO reconsider this
+        if (block == Blocks.LADDER || (isClimbable(block) && moves.allowVines() && (block != Blocks.SCAFFOLDING || FluidFlags.isEmpty(state)))) { // TODO reconsider this
             return YES;
         }
         if (block == Blocks.FARMLAND || block == Blocks.DIRT_PATH || block == Blocks.SOUL_SAND) {
+            return YES;
+        }
+        if (block == Blocks.HONEY_BLOCK) {                                     // m0j 2026-11-30 edge lanes: walk on it like soul sand, never jump off it
             return YES;
         }
         if (block == Blocks.ENDER_CHEST || block == Blocks.CHEST || block == Blocks.TRAPPED_CHEST) {
@@ -582,6 +593,9 @@ public final class BlockRules implements ActionCosts {
      */
     public static boolean mustBeSolidToWalkOn(SearchContext context, int x, int y, int z, BlockState state) {
         Block block = state.getBlock();
+        if (block == Blocks.SCAFFOLDING && !FluidFlags.isEmpty(state)) {
+            return true;                                                       // the fork's answer, kept now scaffolding counts as climbable
+        }
         if (isClimbable(block)) {
             return false;
         }
@@ -648,7 +662,8 @@ public final class BlockRules implements ActionCosts {
             || block == Blocks.WEEPING_VINES
             || block == Blocks.WEEPING_VINES_PLANT
             || block == Blocks.TWISTING_VINES
-            || block == Blocks.TWISTING_VINES_PLANT;
+            || block == Blocks.TWISTING_VINES_PLANT
+            || block == Blocks.SCAFFOLDING;                                    // m0j 2026-11-30 edge lanes: climbed like a ladder, down with sneak
     }
 
     public static double getMiningDurationTicks(SearchContext context, int x, int y, int z, boolean includeFalling) {

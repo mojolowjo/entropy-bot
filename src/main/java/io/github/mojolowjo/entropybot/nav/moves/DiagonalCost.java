@@ -75,6 +75,9 @@ public final class DiagonalCost implements ActionCosts {
             }
             destWalkOn = destInto;
             fromDown = context.get(x, y - 1, z);
+            if (fromDown.is(Blocks.HONEY_BLOCK)) {
+                return; // m0j 2026-11-30 edge lanes: honey halves the jump, no step up from it
+            }
         } else {
             destWalkOn = context.get(destX, y - 1, destZ);
             fromDown = context.get(x, y - 1, z);
@@ -94,7 +97,7 @@ public final class DiagonalCost implements ActionCosts {
         }
         double multiplier = WALK_ONE_BLOCK_COST;
         // For either possible soul sand, that affects half of our walking
-        if (destWalkOn.is(Blocks.SOUL_SAND)) {
+        if (BlockRules.isSlowFloor(destWalkOn.getBlock())) {
             multiplier += (WALK_ONE_OVER_SOUL_SAND_COST - WALK_ONE_BLOCK_COST) / 2;
         } else if (context.allowWalkOnMagmaBlocks && destWalkOn.is(Blocks.MAGMA_BLOCK)) {
             multiplier += (SNEAK_ONE_BLOCK_COST - WALK_ONE_BLOCK_COST) / 2;
@@ -108,7 +111,7 @@ public final class DiagonalCost implements ActionCosts {
         if (BlockRules.isClimbable(fromDownBlock)) {
             return;
         }
-        if (fromDownBlock == Blocks.SOUL_SAND) {
+        if (BlockRules.isSlowFloor(fromDownBlock)) {
             multiplier += (WALK_ONE_OVER_SOUL_SAND_COST - WALK_ONE_BLOCK_COST) / 2;
         } else if (context.allowWalkOnMagmaBlocks && fromDownBlock.equals(Blocks.MAGMA_BLOCK)) {
             multiplier += (SNEAK_ONE_BLOCK_COST - WALK_ONE_BLOCK_COST) / 2;
