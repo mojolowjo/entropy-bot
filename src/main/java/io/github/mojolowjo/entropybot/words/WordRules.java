@@ -190,6 +190,13 @@ public final class WordRules {
         return a;
     }
 
+    /** Does the line fix the last order ("actually ...", "no, ...", "make it ...")? Then the model gets the last order too. */
+    public boolean isFix(String msg) {
+        String t = strip(norm(msg), filler);
+        for (String f : fix) if (t.startsWith(rstrip(f, ",:") + " ")) return true;
+        return false;
+    }
+
     /** After the model, on a reply: an item outside the offered options must carry the word they share, else ask again. */
     public JsonObject guard(JsonObject answer, Ctx ctx) {
         if (ctx == null || ctx.asked() == null || ctx.asked().isEmpty() || ctx.opts() == null || ctx.opts().size() < 2 || answer == null
