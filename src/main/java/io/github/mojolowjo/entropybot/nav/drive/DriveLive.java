@@ -890,6 +890,7 @@ public final class DriveLive {
     }
 
     private MoveDriver.Hand wish;
+    private int useWait;
 
     /**
      * Nav step 9b: the move's hand wish. A new wish puts the best tool (a break) or a full block (a place) in the hand and
@@ -906,6 +907,26 @@ public final class DriveLive {
             return;
         }
         BlockPos pos = new BlockPos(h.cell().x, h.cell().y, h.cell().z);
+        if (h.use()) {                                                           // m0j 2026-11-30 edge lanes: open a door or a gate
+            if (hitting) {                                                       // review: a break in progress ends first
+                mc.gameMode.stopDestroyBlock();
+                hitting = false;
+            }
+            if (wish == null || !wish.use() || !wish.cell().equals(h.cell())) {
+                say(pilot.name() + ": " + pilot.where() + ", open " + pos.toShortString());
+                useWait = 0;
+            }
+            wish = h;
+            BlockHitResult hr = crosshair(p);
+            if (h.click() && useWait-- <= 0 && hr != null && hr.getBlockPos().equals(pos)) {
+                InteractionResult res = mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, hr);
+                if (res.consumesAction()) {
+                    p.swing(InteractionHand.MAIN_HAND);
+                }
+                useWait = 8;                                                     // structural: twice vanilla's right-click delay, so a slow server's reply is not undone by a second click
+            }
+            return;
+        }
         boolean fresh = wish == null || wish.place() != h.place() || !wish.cell().equals(h.cell());
         wish = h;
         if (!h.place() && fresh && Guard.INSTANCE.vetoBreak(pos)) {
