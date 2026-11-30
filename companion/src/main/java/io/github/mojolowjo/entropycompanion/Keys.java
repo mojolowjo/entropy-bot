@@ -7,7 +7,7 @@ import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * The hotkeys (Options -> Controls -> "Entropy Companion", rebindable there). Point = V and menu = G; the rest are
+ * The hotkeys (Options -> Controls -> "Entropy Companion", rebindable there). Point = V and menu = G; the area keys are
  * unbound until the owner binds them. Read with consumeClick() in the client tick.
  */
 final class Keys {
@@ -16,14 +16,10 @@ final class Keys {
 
     static final KeyMapping POINT = key("point", GLFW.GLFW_KEY_V);
     static final KeyMapping MENU = key("menu", GLFW.GLFW_KEY_G);
-    static final KeyMapping COME = key("come", -1);
-    static final KeyMapping FOLLOW = key("follow", -1);
-    static final KeyMapping STOP = key("stop", -1);
-    static final KeyMapping HOLD = key("hold", -1);
     static final KeyMapping CORNER1 = key("corner1", -1);
     static final KeyMapping CORNER2 = key("corner2", -1);
     static final KeyMapping BOXES = key("boxes", -1);
-    static final KeyMapping[] ALL = {POINT, MENU, COME, FOLLOW, STOP, HOLD, CORNER1, CORNER2, BOXES};
+    static final KeyMapping[] ALL = {POINT, MENU, CORNER1, CORNER2, BOXES};
 
     private static long lastPoint;
 
@@ -47,16 +43,6 @@ final class Keys {
             c.point(false);
         }
         while (MENU.consumeClick()) if (mc.screen == null) mc.setScreen(new QuickMenu(c));
-        while (COME.consumeClick()) c.send("come");
-        while (FOLLOW.consumeClick()) {
-            c.following = !c.following;
-            c.send(c.following ? "follow" : "stop");
-        }
-        while (STOP.consumeClick()) {
-            c.following = false;
-            c.send("stop");
-        }
-        while (HOLD.consumeClick()) c.send("hold this");                // 0.2.2 (V1b-4): hold is back on the surface
         while (CORNER1.consumeClick()) c.corner(1);
         while (CORNER2.consumeClick()) c.corner(2);
         while (BOXES.consumeClick()) c.setBoxView(!c.boxView);
