@@ -103,6 +103,9 @@ class RulesMatchForkTest {
                 BlockRules rules = new BlockRules(cfg);
                 for (BiConsumer<GridView, BlockState> setup : setups) {
                     for (BlockState s : states) {
+                        if (s.is(Blocks.HONEY_BLOCK) || s.is(Blocks.SCAFFOLDING)) {
+                            continue;                                          // ours on purpose (m0j 2026-11-30 edge lanes): honey is walked on, scaffolding climbed
+                        }
                         GridView g = GridView.flat().liveWithin(100);
                         setup.accept(g, s);
                         SearchContext ours = new SearchContext(cfg, rules, g, body, null);

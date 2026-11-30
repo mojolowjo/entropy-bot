@@ -93,6 +93,9 @@ public final class AscendCost implements ActionCosts {
             // and in that scenario, when we arrive and break srcUp2, that lets srcUp3 fall on us and suffocate us
         }
         BlockState srcDown = context.get(x, y - 1, z);
+        if (srcDown.is(Blocks.HONEY_BLOCK)) {
+            return COST_INF; // m0j 2026-11-30 edge lanes: honey halves the jump, a full block up is out of reach
+        }
         if (BlockRules.isClimbable(srcDown.getBlock())) {
             return COST_INF;
         }

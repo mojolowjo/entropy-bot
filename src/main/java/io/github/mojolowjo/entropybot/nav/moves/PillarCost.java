@@ -54,6 +54,9 @@ public final class PillarCost implements ActionCosts {
         boolean ladder = BlockRules.isClimbable(from);
         BlockState fromDown = context.get(x, y - 1, z);
         if (!ladder) {
+            if (fromDown.is(Blocks.HONEY_BLOCK)) {
+                return COST_INF; // m0j 2026-11-30 edge lanes: honey halves the jump, too low to place under the feet
+            }
             if (BlockRules.isClimbable(fromDown.getBlock())) {
                 return COST_INF; // can't pillar from a ladder or vine onto something that isn't also climbable
             }

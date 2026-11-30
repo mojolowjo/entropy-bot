@@ -34,7 +34,8 @@ public final class DiagJumpCost implements ActionCosts {
         BlockState standingOn = c.get(x, y - 1, z);
         if (!BlockRules.canWalkOn(c, x, y - 1, z, standingOn)) return;
         if (BlockRules.isClimbable(standingOn.getBlock()) || standingOn.getBlock() instanceof StairBlock || BlockRules.isBottomSlab(standingOn)
-                || standingOn.getBlock() == Blocks.SOUL_SAND || standingOn.is(Blocks.MAGMA_BLOCK)) return;
+                || standingOn.getBlock() == Blocks.SOUL_SAND || standingOn.is(Blocks.MAGMA_BLOCK)
+                || standingOn.is(Blocks.HONEY_BLOCK)) return;
         if (!standingOn.getFluidState().isEmpty() || !c.get(x, y, z).getFluidState().isEmpty()) return;   // no jump from water
         if (!BlockRules.fullyPassable(c, x, y + 2, z)) return;                          // the start's head room
         int[][] sweep = {{mx, mz}, {mx, z}, {x, mz}, {tx, mz}, {mx, tz}};
