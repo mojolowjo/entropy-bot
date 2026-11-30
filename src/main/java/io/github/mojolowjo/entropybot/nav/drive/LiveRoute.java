@@ -158,6 +158,7 @@ final class LiveRoute {
             @Override public boolean isWater(int x, int y, int z) { return BlockRules.isWater(view.get0(x, y, z)); }
             @Override public boolean isReplaceable(int x, int y, int z) { BlockState st = view.get0(x, y, z); return st.isAir() || st.canBeReplaced(); }
             @Override public boolean isClimbable(int x, int y, int z) { return BlockRules.isClimbable(view.get0(x, y, z).getBlock()); }
+            @Override public boolean shut(int x, int y, int z, int dx, int dz, boolean into) { return BlockRules.shut(view.get0(x, y, z), dx, dz, into); }
         };
     }
 }

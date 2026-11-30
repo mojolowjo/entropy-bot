@@ -419,6 +419,25 @@ public final class BlockRules implements ActionCosts {
         return state.canBeReplaced();
     }
 
+    /**
+     * Entropy Bot (m0j 2026-11-30 edge lanes): a wooden door that bars a body walking (dx, dz) into ({@code into}) or out
+     * of its cell, the side as the fork's openDoors reads it, or a closed fence gate; an iron door is never opened here.
+     */
+    public static boolean shut(BlockState state, int dx, int dz, boolean into) {
+        Block block = state.getBlock();
+        if (block instanceof FenceGateBlock) {
+            return !state.getValue(FenceGateBlock.OPEN);
+        }
+        if (!(block instanceof DoorBlock) || !DoorBlock.isWoodenDoor(state)) {
+            return false;
+        }
+        Direction d = Direction.fromDelta(dx, 0, dz);
+        if (d == null) {
+            return false;
+        }
+        return !isDoorPassable(state, into ? d : d.getOpposite());
+    }
+
     public static boolean isDoorPassable(BlockState state, Direction side) {
         boolean open = state.getValue(DoorBlock.OPEN);
         Direction closedFacing = state.getValue(HorizontalDirectionalBlock.FACING);

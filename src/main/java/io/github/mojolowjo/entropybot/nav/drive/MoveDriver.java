@@ -40,7 +40,7 @@ import java.util.Set;
  * Step 9b's hands: before a move walks, each blocking cell is broken (aim at a face in reach, hit once the crosshair is
  * on it); a bridge, a step or a pillar places a block (the support face the live side found, sneaking, click once the
  * crosshair is on it). The move only wishes: {@link Hand} names the cell and whether to click now, and the live side
- * holds the tool or block and gates the click to that cell. Not here: doors, gates, ladders, vines, parkour mid-air
+ * holds the tool or block and gates the click to that cell. Not here: doors and gates outside a traverse, parkour mid-air
  * placing. Pure (JUnit: MoveDriverTest, MoveDriverHandsTest). Loader notes: none; {@link DriveLive} supplies the body,
  * the world and the hands.
  */
@@ -61,7 +61,13 @@ public abstract class MoveDriver {
         /** Air or a block a placed block replaces (BlockState.canBeReplaced). */
         default boolean isReplaceable(int x, int y, int z) { return canWalkThrough(x, y, z); }
 
-        /** A ladder or vine (BlockRules.isClimbable): not driven in 9b. */
+        /**
+         * A wooden door or a closed fence gate in this cell bars a body walking (dx, dz) into or out of it
+         * (MovementHelper.openDoors / isGatePassable): the move opens it with a right click.
+         */
+        default boolean shut(int x, int y, int z, int dx, int dz, boolean into) { return false; }
+
+        /** A ladder or vine (BlockRules.isClimbable): Pillar climbs it. */
         default boolean isClimbable(int x, int y, int z) { return false; }
 
         default boolean canWalkThrough(BetterBlockPos p) { return canWalkThrough(p.x, p.y, p.z); }
@@ -81,7 +87,16 @@ public abstract class MoveDriver {
     public enum Status { RUNNING, SUCCESS, FAILED }
 
     /** A wish for the hands: break or place {@code cell}, clicking this tick or not (the live side gates the click). */
-    public record Hand(boolean place, BetterBlockPos cell, boolean click) {}
+    public record Hand(boolean place, BetterBlockPos cell, boolean click, boolean use) {
+        public Hand(boolean place, BetterBlockPos cell, boolean click) {
+            this(place, cell, click, false);
+        }
+
+        /** Right click the block at {@code cell} (open a door or a gate), clicking this tick or not. */
+        public static Hand use(BetterBlockPos cell, boolean click) {
+            return new Hand(false, cell, click, true);
+        }
+    }
 
     /**
      * What the move does this tick: the keys, the yaw to face (null: keep), its status with the reason, the pitch to
@@ -271,7 +286,7 @@ public abstract class MoveDriver {
 
     // ---- the moves
 
-    /** MovementTraverse (no doors): walk to the next cell, sprint when the way ahead is open, bridge a missing floor. */
+    /** MovementTraverse (opens wooden doors and gates): walk to the next cell, sprint when the way ahead is open, bridge a missing floor. */
     static final class Traverse extends MoveDriver {
         private boolean wasTheBridgeBlockAlwaysThere = true;
 
@@ -291,6 +306,16 @@ public abstract class MoveDriver {
                 return feet.y < dest.y ? run(keys(Keys.Key.JUMP), null) : run(keys(), null);   // the fork: "Wrong Y coordinate"
             }
             int dx = dest.x - src.x, dz = dest.z - src.z;
+            for (BetterBlockPos c : new BetterBlockPos[]{src, dest, src.above(), dest.above()}) {   // the fork's openDoors, then the gates
+                boolean into = c.x == dest.x && c.z == dest.z;
+                if (w.shut(c.x, c.y, c.z, dx, dz, into)) {                         // m0j 2026-11-30 edge lanes: the door was walked into for 104 ticks
+                    Rotation r = h.reach(c);
+                    if (r == null) {
+                        r = h.toward(c.x + 0.5, c.y + 0.5, c.z + 0.5, false);
+                    }
+                    return run(keys(), r, Hand.use(c, h.lookingAt(c)));
+                }
+            }
             BetterBlockPos under = dest.below();
             if (w.canWalkOn(under)) {
                 if (feet.equals(dest) || feet.equals(at(dest, dx, 0, dz)) || feet.equals(at(dest, 2 * dx, 0, 2 * dz))) {
@@ -527,7 +552,9 @@ public abstract class MoveDriver {
         }
     }
 
-    /** MovementPillar (no ladder): sneak, centre within 0.17, jump, place the block under the feet once risen 0.1 over the cell. */
+    private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};   // structural: the four sides
+
+    /** MovementPillar (ladders and vines: push on and jump): sneak, centre within 0.17, jump, place the block under the feet once risen 0.1 over the cell. */
     static final class Pillar extends MoveDriver {
         Pillar(Step s) { super(s); }
 
@@ -553,8 +580,18 @@ public abstract class MoveDriver {
                 boolean off = Math.abs(b.x() - (dest.x + 0.5)) > 0.2 || Math.abs(b.z() - (dest.z + 0.5)) > 0.2;   // structural: the fork's centring
                 return run(off ? keys(Keys.Key.FORWARD) : keys(), r.getYaw());
             }
-            if (w.isClimbable(src.x, src.y, src.z)) {
-                return fail("climbs a ladder or vine at " + cell(src) + " (ladders are not driven yet)");
+            if (w.isClimbable(src.x, src.y, src.z)) {                            // the fork: on a ladder or vine, push on and jump
+                if (feet.equals(dest)) {
+                    return done();
+                }
+                BetterBlockPos wall = null;                                        // push into the block the ladder hangs on (any solid side: in
+                for (int[] d : SIDES) {                                            // a shaft every side climbs), not at the cell's own centre
+                    if (w.canWalkOn(src.x + d[0], src.y, src.z + d[1])) {           // where the yaw spins
+                        wall = new BetterBlockPos(src.x + d[0], src.y, src.z + d[1]);
+                        break;
+                    }
+                }
+                return run(keys(Keys.Key.FORWARD, Keys.Key.JUMP), wall == null ? b.yaw() : yawTo(b, wall));
             }
             if (!h.hasBlock()) {
                 return fail("needs a block placed at " + cell(src) + " and the bag has no full block");
