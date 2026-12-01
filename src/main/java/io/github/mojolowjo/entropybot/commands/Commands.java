@@ -592,6 +592,7 @@ public final class Commands implements Chains.Env {
             wasDead = dead;
             LoadProbe.lap("fast+view");                                                              // job-tick3: the laps of guard+commands
             if (tick % 5 == 0) processPms();
+            if (tick % 5 == 0 && words != null) words.drain(wordsOut);     // words layer: the model's answers that came back
             if (tick % 5 == 0) pollCommand(mc, tick);
             LoadProbe.lap("pms+command");
             // 0.23.3: a chain whose step's job just ended goes on the next tick (no gap between walks), else every 5 ticks
@@ -740,6 +741,24 @@ public final class Commands implements Chains.Env {
         }
     }
 
+    private WordsRuntime words;
+
+    /** The words layer, made on first use (it needs the bot folder for the helper's files). */
+    private WordsRuntime words() {
+        if (words == null && core.files() != null) words = new WordsRuntime(core.files().root());
+        return words;
+    }
+
+    /** The words layer's way out: its lines are said like any answer, its raw lines queued as the same player's PMs. */
+    private final WordsRuntime.Out wordsOut = new WordsRuntime.Out() {
+        @Override public void say(String to, boolean local, String text) {
+            if (local) showLocal(text); else whisper(to, text);
+        }
+        @Override public void run(String to, boolean local, String line) {
+            synchronized (pmQueue) { pmQueue.add(new ChatParse.Pm(to, line, true, local)); }
+        }
+    };
+
     private void processPms() {
         ChatParse.Pm pm;
         synchronized (pmQueue) {
@@ -748,6 +767,14 @@ public final class Commands implements Chains.Env {
         if (pm == null) return;
         LOG.info("[entropybot] pm from {}{}: {}", pm.from(), pm.verified() ? " (verified)" : " (name from the chat text)", pm.body());
         core.events.push("pm", pm.from() + ": " + pm.body(), null);
+        // words layer v5 (m0j 2026-11-30): "p <words>" / "prompt <words>" (/ebot p ...) is plain words, not a raw command
+        String[] wv = Texts.verbAndRest(pm.body());
+        if (wv[0].equalsIgnoreCase("p") || wv[0].equalsIgnoreCase("prompt")) {
+            WordsRuntime w = words();
+            if (w == null) wordsOut.say(pm.from(), pm.local(), "words: not ready (no bot folder yet)");
+            else w.line(pm.from(), pm.local(), wv[1], wordsOut);
+            return;
+        }
         Reply r;
         try {
             r = handle(pm.from(), pm.body(), false, pmListener(pm.from()));

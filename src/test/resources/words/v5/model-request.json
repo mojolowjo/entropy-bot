@@ -1,0 +1,232 @@
+{
+ "prompt": "items: minecraft:coal minecraft:charcoal\nprev: i need coal\nasked: Which coal? [minecraft:coal minecraft:charcoal]\nmsg: the second one\njson: ",
+ "schema": {
+  "anyOf": [
+   {
+    "type": "object",
+    "properties": {
+     "form": {
+      "enum": [
+       "get",
+       "parts"
+      ]
+     },
+     "item": {
+      "type": "string",
+      "enum": [
+       "minecraft:coal",
+       "minecraft:charcoal"
+      ]
+     },
+     "n": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4096
+     },
+     "d": {
+      "type": "boolean"
+     },
+     "any": {
+      "type": "boolean"
+     },
+     "at": {
+      "type": "string",
+      "maxLength": 48
+     },
+     "from": {
+      "type": "string",
+      "maxLength": 48
+     }
+    },
+    "required": [
+     "form",
+     "item",
+     "n"
+    ],
+    "additionalProperties": false
+   },
+   {
+    "type": "object",
+    "properties": {
+     "form": {
+      "const": "put"
+     },
+     "item": {
+      "type": "string",
+      "enum": [
+       "minecraft:coal",
+       "minecraft:charcoal"
+      ]
+     },
+     "n": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4096
+     },
+     "at": {
+      "type": "string",
+      "maxLength": 48
+     }
+    },
+    "required": [
+     "form"
+    ],
+    "additionalProperties": false
+   },
+   {
+    "type": "object",
+    "properties": {
+     "form": {
+      "const": "find"
+     },
+     "item": {
+      "type": "string",
+      "enum": [
+       "minecraft:coal",
+       "minecraft:charcoal"
+      ]
+     },
+     "at": {
+      "type": "string",
+      "maxLength": 48
+     }
+    },
+    "required": [
+     "form",
+     "item"
+    ],
+    "additionalProperties": false
+   },
+   {
+    "type": "object",
+    "properties": {
+     "form": {
+      "enum": [
+       "stop",
+       "status",
+       "none"
+      ]
+     }
+    },
+    "required": [
+     "form"
+    ],
+    "additionalProperties": false
+   },
+   {
+    "type": "object",
+    "properties": {
+     "ask": {
+      "type": "string",
+      "maxLength": 80
+     },
+     "opts": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "minecraft:coal",
+        "minecraft:charcoal"
+       ]
+      },
+      "minItems": 1,
+      "maxItems": 3
+     }
+    },
+    "required": [
+     "ask"
+    ],
+    "additionalProperties": false
+   },
+   {
+    "type": "object",
+    "properties": {
+     "orders": {
+      "type": "array",
+      "items": {
+       "anyOf": [
+        {
+         "type": "object",
+         "properties": {
+          "form": {
+           "enum": [
+            "get",
+            "parts"
+           ]
+          },
+          "item": {
+           "type": "string",
+           "enum": [
+            "minecraft:coal",
+            "minecraft:charcoal"
+           ]
+          },
+          "n": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 4096
+          },
+          "d": {
+           "type": "boolean"
+          },
+          "any": {
+           "type": "boolean"
+          },
+          "at": {
+           "type": "string",
+           "maxLength": 48
+          },
+          "from": {
+           "type": "string",
+           "maxLength": 48
+          }
+         },
+         "required": [
+          "form",
+          "item",
+          "n"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "form": {
+           "const": "put"
+          },
+          "item": {
+           "type": "string",
+           "enum": [
+            "minecraft:coal",
+            "minecraft:charcoal"
+           ]
+          },
+          "n": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 4096
+          },
+          "at": {
+           "type": "string",
+           "maxLength": 48
+          }
+         },
+         "required": [
+          "form"
+         ],
+         "additionalProperties": false
+        }
+       ]
+      },
+      "minItems": 2,
+      "maxItems": 4
+     }
+    },
+    "required": [
+     "orders"
+    ],
+    "additionalProperties": false
+   }
+  ]
+ }
+}
