@@ -25,7 +25,7 @@ import java.util.stream.Stream;
  * {@code -ngl}, which a CPU build ignores, so the mod does not care which build is installed.
  *
  * <p>Files, in {@code <game dir>/entropybot/words/}: {@code llama-server(.exe)} (directly or in a {@code llama/} folder,
- * with the DLLs of its zip) and one {@code .gguf} model (smol135-words-v5-q8.gguf). Missing ones are said ("words helper
+ * with the DLLs of its zip) and one {@code .gguf} model (smol135-words-v6-q8.gguf). Missing ones are said ("words helper
  * is off: ..."), and the raw commands keep working; never a silent failure.
  *
  * <p>Adapter, no game types. Loader notes: none (plain Java: ProcessBuilder, java.net.http). Pure parts: WordModel.
@@ -47,7 +47,7 @@ public final class WordHelper {
     /** What is missing, or null when the helper can start. */
     public String problem() {
         if (server() == null) return "no llama-server in " + dir + " (put llama.cpp's llama-server there, or in " + dir.resolve("llama") + ")";
-        if (model() == null) return "no .gguf model in " + dir + " (smol135-words-v5-q8.gguf)";
+        if (model() == null) return "no .gguf model in " + dir + " (smol135-words-v6-q8.gguf)";
         return null;
     }
 
