@@ -164,6 +164,22 @@ final class TuningDefs {
         // campCommands (the station search radius)
         Tuning.def("campCommands.near", 8, "rm-bootstrap 0.39.v1 (was bootstrapPlan.near)", "blocks round the bot a crafting table, furnace or chest counts as near");
         // brain
+        Tuning.def("judge.stack", 0, "judgment step 2 (m0j 2026-12-05, plans/judgment.md: replace the scored brain)", "1 = the task stack picks what runs: the orders in the order given, nothing interrupts an order, no other desire runs; 0 = the scored brain as before");
+        Tuning.def("judge.foodFloor", 7, "judgment step 3 (m0j 2026-12-05, question 3: floors from the game's rules)", "the food bar the task stack never plans under (vanilla: at 6 and under no sprint)");
+        Tuning.def("judge.foodSpare", 0.25, "judgment step 3 (m0j 2026-12-05, question 3: overshoot the minimum; learned later)", "the share added to every forecast food need for what is not planned (extra jumps, damage)");
+        Tuning.def("judge.foodLookS", 60, "judgment step 3 (m0j 2026-12-05)", "seconds of work the bar must cover after a step end before the stack eats (the next stretch)");
+        Tuning.def("judge.eatBelow", 15, "judgment step 3 (vanilla bread 5 of 20: a meal spills nothing at 15 or under)", "the stack eats only with the bar at or under this, so the meal is not wasted");
+        Tuning.def("judge.keepHp", 4, "judgment step 4 (m0j 2026-12-05, question 5: the death line, falls exact)", "health a planned drop or a burn must leave (4 = 2 hearts: one more hit)");
+        Tuning.def("judge.airMarginS", 3, "judgment step 4 (m0j 2026-12-05, question 5: air)", "seconds of air kept on top of the swim up before the death line sends the bot up");
+        Tuning.def("judge.airSpare", 0.25, "judgment step 4 (m0j 2026-12-05, question 3's overshoot for air)", "the share added to the swim-up time (currents, a block in the way)");
+        Tuning.def("judge.airBlindS", 8, "judgment step 4 (m0j 2026-12-05)", "seconds of air at which the bot goes for air when no air is straight above (the way out is not known)");
+        Tuning.def("judge.burnS", 8, "judgment step 4 (vanilla: fire from a fire block burns 8 s)", "seconds of burning the death line counts on after the bot leaves the fire");
+        Tuning.def("judge.airScan", 24, "judgment step 4 (m0j 2026-12-05)", "blocks the death line looks straight up from the eyes for an air cell under water");
+        Tuning.def("judge.fallScan", 64, "judgment step 4 (m0j 2026-12-05)", "blocks the death line looks down for the ground while falling");
+        Tuning.def("judge.outRadius", 4, "judgment step 4 (m0j 2026-12-05)", "blocks around the feet the death line looks for a cell out of lava or fire");
+        Tuning.def("judge.safeMaxS", 20, "judgment step 4 (m0j 2026-12-05)", "seconds the death line's way out may take before it fails (then the next try)");
+        Tuning.def("judge.safeRetryS", 2, "judgment step 4 (m0j 2026-12-05)", "seconds before the death line sends the bot on a new way out when the last one ended with the danger still there");
+        Tuning.def("judge.tellEveryS", 30, "judgment step 4 (m0j 2026-12-05, question 4: say something, not spam)", "seconds before the same kind of danger is said to the owner again");
         Tuning.def("brain.minRunMs", 60_000, "rm-constants 0.39.u2 (was Brain.MIN_RUN_MS)", "the min run ms of Brain");
         Tuning.def("brain.stuckMs", 180_000, "rm-constants 0.39.u2 (was Brain.STUCK_MS)", "the stuck ms of Brain");
         Tuning.def("brain.fastStuckMs", 40_000, "rm-constants 0.39.u2 (was Brain.FAST_STUCK_MS)", "the fast stuck ms of Brain");

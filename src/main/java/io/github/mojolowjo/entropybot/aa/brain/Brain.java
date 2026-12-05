@@ -1,8 +1,11 @@
 package io.github.mojolowjo.entropybot.aa.brain;
 
+import io.github.mojolowjo.entropybot.aa.judge.DeathLine;
+
 import io.github.mojolowjo.entropybot.aa.core.Blackboard;
 import io.github.mojolowjo.entropybot.aa.core.Node;
 import io.github.mojolowjo.entropybot.aa.core.Status;
+import io.github.mojolowjo.entropybot.aa.core.TaskKind;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -47,6 +50,17 @@ public final class Brain extends Node {
     }
 
     private final List<Desire> desires = new ArrayList<>();
+    /** Judgment step 2: the owner's orders in the order given (TaskStack); it picks what runs while {@link #stackOn} is true. */
+    final io.github.mojolowjo.entropybot.aa.judge.TaskStack stack = new io.github.mojolowjo.entropybot.aa.judge.TaskStack();
+
+    /**
+     * Judgment step 2 (m0j 2026-12-05): {@code judge.stack} 1 = the task stack picks (the outer brain only): the orders in
+     * the order given, no challenger ever interrupts, no other desire runs; 0 = the scored picking as before.
+     */
+    public static boolean stackOn() { return Tuning.get("judge.stack") >= 1; }
+
+    /** The task stack (aa why). */
+    public io.github.mojolowjo.entropybot.aa.judge.TaskStack stack() { return stack; }
     private int running = -1, lastWinner = -1;
     /** small-4: blackboard fact, when the earliest Failures hold lapses (ms, 0 = none). */
     public static final String NEXT_LAPSE_FACT = "aa.nextLapseAt";
@@ -90,12 +104,15 @@ public final class Brain extends Node {
     public Brain(String id, String label, Desire... ds) {
         super(id, label);
         for (Desire d : ds) desires.add(d);
+        for (Desire d : ds) if (d.kind == Desire.Kind.OWNER) stack.order(d.id);      // judgment step 2 (review): orders given at build time too
         // review 2 (4): a nested option set keeps no record of its own: it shares this brain's one record
         for (Desire d : ds) if (d.node instanceof Brain b && b.nested) b.failures = failures;
     }
 
     /** B4: an owner goal joins the list (or replaces one with the same id). */
     public void add(Desire d) {
+        if (d.kind == Desire.Kind.OWNER) stack.order(d.id);         // judgment step 2: a re-given order keeps its place
+        else stack.remove(d.id);                                    // review: an order replaced by a non-order leaves the line
         for (int i = 0; i < desires.size(); i++)
             if (desires.get(i).id.equals(d.id)) {
                 if (i == running) {                 // review: the old node's task must not be orphaned
@@ -110,6 +127,8 @@ public final class Brain extends Node {
 
     /** B4 (aa cancel / a goal reached): the desire leaves the list (halted if it runs); false when no such id. */
     public boolean remove(String id, String why) {
+        stack.remove(id);
+        if (id.equals(warnedFor)) warnedFor = null;
         for (int i = 0; i < desires.size(); i++) {
             if (!desires.get(i).id.equals(id)) continue;
             if (i == running) {
@@ -389,7 +408,24 @@ public final class Brain extends Node {
                 startedAt += now - prevTick;
                 lastProgressAt = lastMoveAt = now;
             }
-            Scored beat = challenger(bb, cur, now);
+            // judgment step 4: the death line is the one thing that cuts whatever runs, mid-step
+            if (stacked() && deathCheck(bb, now)) {         // (false while the way out itself runs: it is already on top)
+                String why = "death line: " + stack.text(null, x -> true);
+                bb.port.log("brain: " + why);
+                cur.node.halt(why);
+                running = -1;
+                return choose(bb, now, null);
+            }
+            // judgment step 2: on the stack nothing else interrupts the running order
+            Scored beat = stacked() ? stackScore(bb) : challenger(bb, cur, now);
+            // judgment step 3: between two steps of the running order, the forecast may put a meal on top of it
+            if (stacked() && cur.kind == Desire.Kind.OWNER && stack.helper() == null && stackHelper(bb, now)) {
+                String why = "paused at a step end for " + stack.helper() + ": " + stack.text(null, x -> true);
+                bb.port.log("brain: " + why);
+                cur.node.halt(why);
+                running = -1;
+                return choose(bb, now, null);
+            }
             if (beat != null) {
                 interrupts++;
                 interruptTimes.addLast(now);
@@ -413,8 +449,9 @@ public final class Brain extends Node {
             Boolean metNow = mine == null || s != Status.RUNNING ? null : cur.metNow(bb);
             // aa-switch2 (r2-iron: "night.sleep wanted -1" 0.5 s after its pick): a score <= 0 ends the task only after
             // ZERO_END_MS without a break, and never while the desire's own probe answer is held (a flicker); met = done at once
+            boolean helperRun = stacked() && cur.id.equals(stack.helper());     // judgment step 3: a helper ends when done or met, not on its score
             boolean goneNow = s == Status.RUNNING && mine != null && reasonGone(mine, metNow)
-                    && (Boolean.TRUE.equals(metNow) || !probeFlicker(cur, now));
+                    && (Boolean.TRUE.equals(metNow) || !probeFlicker(cur, now)) && (!helperRun || Boolean.TRUE.equals(metNow));
             if (!goneNow || gap) goneSince = -1;
             else if (goneSince < 0) goneSince = now;
             if (goneNow && (Boolean.TRUE.equals(metNow) || now - goneSince >= zeroEndMs())) {          // day-check: the reason is gone; the commitment margin must not keep it alive
@@ -422,6 +459,7 @@ public final class Brain extends Node {
                 String why = (Boolean.TRUE.equals(metNow) ? "done: its own check is met: " : "its reason is gone: ") + cur.id + " wanted " + Math.round(mine.score()) + " (" + mine.parts() + ")";
                 bb.port.log("brain: ends " + cur.id + ": " + why);
                 cur.node.halt(why);
+                if (helperRun) popHelper(now);
                 running = -1;
                 return choose(bb, now, cur);
             }
@@ -559,6 +597,196 @@ public final class Brain extends Node {
         return null;
     }
 
+    /** Judgment step 2: this brain picks by the task stack (the outer brain, the switch on). */
+    private boolean stacked() { return !nested && stackOn(); }
+
+    /** Judgment step 2: the scoring still runs for aa why and the parked / cooling reasons; it never names a challenger. */
+    private Scored stackScore(Blackboard bb) {
+        lastScored = scoreAll(bb);
+        wouldNote.clear();
+        return null;
+    }
+
+    /** Judgment step 2: the stack's orders that can run now (not parked, not cooling, wanted), first given first. */
+    private void stackOrder(List<Scored> all, Desire not, List<Integer> order, long nowMs) {
+        java.util.Map<String, Integer> at = new java.util.HashMap<>();
+        for (int i = 0; i < all.size(); i++) {
+            Scored s = all.get(i);
+            if (s.d().kind == Desire.Kind.OWNER && s.skip() == null && s.score() > 0 && s.d() != not) at.put(s.d().id, i);
+        }
+        String h = stack.helper();
+        if (h != null && stack.orders().isEmpty() && !h.equals(SAFE_HELPER)) {   // a helper serves an order: none left, none needed (the death line serves the bot)
+            stack.pop();
+            h = null;
+        }
+        if (h != null) {
+            int hi = indexOf(h);
+            Scored hs = hi < 0 ? null : all.get(hi);
+            if (hs != null && helperRunnable(hs)) order.add(hi);
+            else popHelper(nowMs);                            // gone, parked or cooling: the order runs on (and it rests)
+        }
+        for (String id : stack.tryOrder(at::containsKey)) order.add(at.get(id));
+    }
+
+    private int indexOf(String id) {
+        for (int i = 0; i < desires.size(); i++) if (desires.get(i).id.equals(id)) return i;
+        return -1;
+    }
+
+    /** Judgment step 3: a helper runs on the stack's word, whatever its own score (orders-only mode silences it); never parked or cooling. */
+    private static boolean helperRunnable(Scored s) { return s.skip() == null || s.skip().startsWith("not wanted"); }
+
+    // ---- judgment step 3: the food forecast on the stack ----
+
+    // ---- judgment step 4: the death line on the stack ----
+
+    /** The helper that takes the smallest safe move (AaDesires.safe: the adapter's way out). */
+    public static final String SAFE_HELPER = "judge.safe";
+    /** Blackboard facts: the body (DeathLine.Body, the adapter's each sense) and the last verdict (DeathLine.Verdict). */
+    public static final String BODY_FACT = "judge.body";
+    public static final String LINE_FACT = "judge.line";
+    /** The death line's verdict for the facts; a test world sets its own. */
+    public java.util.function.Function<Blackboard, DeathLine.Verdict> deathLine =
+            b -> b.fact(BODY_FACT) instanceof DeathLine.Body body ? DeathLine.at(body) : DeathLine.Verdict.NONE;
+    private DeathLine.Verdict lastLine = DeathLine.Verdict.NONE;
+    private long safeRestUntil = -1, toldLineAt = -1;
+    private DeathLine.Call toldLine;
+
+    /**
+     * Asks the death line (every tick on the stack: a few compares). When it fires: says it (once per kind a while),
+     * and pushes the safe helper on top of whatever helper was there, unless there is no way out to take (then the
+     * order runs on: nothing better to do) or the last way out just ended with the line still on. True when pushed.
+     */
+    private boolean deathCheck(Blackboard bb, long now) {
+        if (!stacked()) return false;
+        DeathLine.Verdict v;
+        try {
+            v = deathLine.apply(bb);
+        } catch (RuntimeException e) {
+            bb.port.log("brain: death line failed: " + e);
+            v = DeathLine.Verdict.NONE;
+        }
+        if (v == null) v = DeathLine.Verdict.NONE;
+        lastLine = v;
+        bb.fact(LINE_FACT, v);
+        if (!v.fires()) return false;
+        int si = indexOf(SAFE_HELPER);
+        boolean can = v.move() != DeathLine.Move.NONE && si >= 0 && now >= safeRestUntil && canStart(bb, desires.get(si)) == null;
+        if (v.call() != toldLine || now - toldLineAt >= (long) (DeathLine.tellEveryS() * 1000)) {   // structural: s to ms
+            toldLine = v.call();
+            toldLineAt = now;
+            String line = "danger: " + v.why() + (can ? "; getting safe first" : v.move() == DeathLine.Move.NONE ? "; nothing I can do about it" : "; no way out found yet");
+            bb.port.log("brain: " + line);
+            bb.port.tellOwner(line);
+        }
+        if (!can || SAFE_HELPER.equals(stack.helper())) return false;
+        if (stack.helper() != null) stack.pop();         // a meal waits: the food helper is asked again at the next step end
+        stack.push(SAFE_HELPER, v.call().name().toLowerCase(java.util.Locale.ROOT) + ": " + v.why());
+        return true;
+    }
+
+    /** Step 4: the last verdict (aa why, the safe helper's job). */
+    public DeathLine.Verdict lastLine() { return lastLine; }
+
+    /** The helper that eats or gets food (the food need's desire). */
+    public static final String FOOD_HELPER = "needs.food";
+    /** The facts the forecast reads; the game's by default, a test world's in the scenarios. */
+    public java.util.function.Function<Blackboard, io.github.mojolowjo.entropybot.aa.judge.JudgeFacts> judgeFacts = this::liveFacts;
+    /** The order the forecast's warning was said for (once per order), and when the helper last could not start. */
+    private String warnedFor;
+    private long helperRestUntil = -1;
+    /** Step 3 review: a step end as the game sees it (no holding job runs); a test world sets its own. */
+    public java.util.function.Predicate<Blackboard> stepEnd = b -> !JobBoundary.mid();
+    /** Step 3 review: the forecast is asked once as a step end begins, then at most every brain.probeHoldMs while it lasts. */
+    private boolean wasStepEnd;
+    private long askedAt = -1;
+
+    /** The helper leaves the stack; it rests the forecast's look-ahead before it can be pushed again (whatever its end). */
+    private void popHelper(long now) {
+        if (SAFE_HELPER.equals(stack.helper())) {          // step 4: a way out that ended with the line still on waits a moment
+            stack.pop();
+            if (lastLine.fires()) safeRestUntil = now + (long) (DeathLine.safeRetryS() * 1000);  // structural: s to ms
+            return;
+        }
+        stack.pop();
+        helperRestUntil = now + (long) (io.github.mojolowjo.entropybot.aa.judge.FoodForecast.lookS() * 1000);  // structural: s to ms
+    }
+
+    /**
+     * The game's facts for the forecast: bar, saturation, the bag's food energy (FoodModel), the first order's cost in
+     * seconds as the work left, the planned drain per second (FoodModel.plannedRate, NaN when hunger does not drain), a
+     * step end = no holding job runs (JobBoundary: collects and climbs hold; between them is a boundary).
+     */
+    io.github.mojolowjo.entropybot.aa.judge.JudgeFacts liveFacts(Blackboard bb) {
+        Desire o = firstOrder();
+        double left = o == null ? Double.NaN : costOf(bb, o);
+        TaskKind k = bb.task() == null ? null : bb.task().kind;
+        double drain = bb.in.hungerDrains ? FoodModel.plannedRate(stats, k) / 60.0 : Double.NaN;  // structural: per minute to per second
+        int carried = 0;                                  // review 2: nutrition only (the bar's units); saturation is not counted as bar
+        for (var e : bb.in.bag.entrySet()) if (e.getValue() != null && e.getValue() > 0) carried += (int) (FoodModel.nutritionOf(e.getKey()) * e.getValue());
+        return new io.github.mojolowjo.entropybot.aa.judge.JudgeFacts(bb.clock.now(), bb.in.food, bb.in.saturation, bb.in.health,
+                carried, left, false, false, false, drain, !JobBoundary.mid());
+    }
+
+    private Desire firstOrder() {
+        for (String id : stack.orders()) {
+            int i = indexOf(id);
+            if (i >= 0) return desires.get(i);
+        }
+        return null;
+    }
+
+    /**
+     * Judgment step 3: asks the forecast at a step end; pushes the food helper when it says eat or get food and the
+     * helper can start; says the shortfall once per order otherwise. True when a helper was pushed.
+     */
+    private boolean stackHelper(Blackboard bb, long now) {
+        boolean end = stepEnd.test(bb);
+        boolean begins = end && !wasStepEnd;
+        wasStepEnd = end;
+        if (!end || firstOrder() == null || now < helperRestUntil && !begins) return false;
+        if (!begins && askedAt >= 0 && now - askedAt < probeHoldMs()) return false;     // review 2: not every tick (costOf is a planner price)
+        askedAt = now;
+        io.github.mojolowjo.entropybot.aa.judge.JudgeFacts f;
+        try {
+            f = judgeFacts.apply(bb);
+        } catch (RuntimeException e) {
+            bb.port.log("brain: judge facts failed: " + e);
+            return false;
+        }
+        if (f == null || !f.atStepEnd()) return false;
+        var v = io.github.mojolowjo.entropybot.aa.judge.FoodForecast.at(f);
+        Desire first = firstOrder();
+        String forOrder = first == null ? null : first.id;
+        if (v.call() == io.github.mojolowjo.entropybot.aa.judge.FoodForecast.Call.NONE) return false;
+        if (v.call() != io.github.mojolowjo.entropybot.aa.judge.FoodForecast.Call.SHORT && now >= helperRestUntil) {
+            int hi = indexOf(FOOD_HELPER);
+            String cannot = hi < 0 ? "no food need in this brain" : canStart(bb, desires.get(hi));
+            if (cannot == null) {
+                stack.push(FOOD_HELPER, (v.call() == io.github.mojolowjo.entropybot.aa.judge.FoodForecast.Call.EAT ? "eat: " : "get food: ") + v.why());
+                return true;
+            }
+            helperRestUntil = now + (long) (io.github.mojolowjo.entropybot.aa.judge.FoodForecast.lookS() * 1000);  // structural: s to ms
+            v = new io.github.mojolowjo.entropybot.aa.judge.FoodForecast.Verdict(io.github.mojolowjo.entropybot.aa.judge.FoodForecast.Call.SHORT,
+                    v.why() + "; cannot get food: " + cannot);
+        }
+        if (v.call() == io.github.mojolowjo.entropybot.aa.judge.FoodForecast.Call.SHORT && forOrder != null && !forOrder.equals(warnedFor)) {
+            warnedFor = forOrder;
+            String line = "food: " + v.why() + "; carrying on with " + forOrder;
+            bb.port.log("brain: " + line);
+            bb.port.tellOwner(line);
+        }
+        return false;
+    }
+
+    /** Judgment step 2: the aa why line of the stack ("stack: goal.iron (running) > goal.coal (waits its turn)"). */
+    public String stackLine() {
+        java.util.Set<String> can = new java.util.HashSet<>();
+        for (Scored s : lastScored) if (s.skip() == null && s.score() > 0) can.add(s.d().id);
+        Desire r = runningDesire();
+        return stack.text(r == null ? null : r.id, can::contains);
+    }
+
     /** AA_ROUND2 2: a challenger's "cannot start" is re-asked at most this often. */
     public static long probeHoldMs() { return Tuning.l("brain.probeHoldMs"); }
     public static int maxInterruptsPerMin() { return Tuning.i("brain.maxInterruptsPerMin"); }
@@ -594,9 +822,16 @@ public final class Brain extends Node {
         lastScored = all;
         wouldNote.clear();
         List<Integer> order = new ArrayList<>();
-        for (int i = 0; i < all.size(); i++) if (all.get(i).skip() == null && all.get(i).d() != not) order.add(i);
-        order.sort((a, b) -> Double.compare(rankOf(all, b), rankOf(all, a)));     // stable: a tie keeps list order
-        if (!nested) sequence(bb, all, order, now);
+        if (stacked()) {                                      // judgment step 2: the orders in the order given, nothing else
+            deathCheck(bb, now);                              // step 4: the death line first, idle or not
+            if (stack.helper() == null) stackHelper(bb, now);  // step 3: a meal before the next order starts
+            stackOrder(all, not, order, now);
+        }
+        else {
+            for (int i = 0; i < all.size(); i++) if (all.get(i).skip() == null && all.get(i).d() != not) order.add(i);
+            order.sort((a, b) -> Double.compare(rankOf(all, b), rankOf(all, a)));     // stable: a tie keeps list order
+            if (!nested) sequence(bb, all, order, now);
+        }
         StringBuilder why = new StringBuilder();
         Desire checkFalse = interrupter;
         interrupter = null;
@@ -629,6 +864,10 @@ public final class Brain extends Node {
             }
             if (why.length() > 0) why.append("; ");
             why.append(d.node.reason());
+            if (stacked() && d.id.equals(stack.helper())) {            // judgment step 3: the helper could not start: the order runs on
+                popHelper(now);
+                bb.port.log("brain: " + d.id + " could not start: " + d.node.reason());
+            }
             if (d == checkFalse && taskSeen) ended(bb, d, s, now);     // it started a task: a real run, not a false interrupt
             else if (d.selfCool && d != checkFalse) ended(bb, d, s, now);
             else if (!taskSeen && d != checkFalse && !(d.node instanceof Brain))
@@ -790,6 +1029,9 @@ public final class Brain extends Node {
 
     /** A run ended: counted, a failure after a real task lowers P and cools the desire down. */
     private void ended(Blackboard bb, Desire d, Status s, long now) {
+        if (stacked() && d.id.equals(stack.helper())) {                 // judgment step 3: the helper is done: the order under it runs again
+            popHelper(now);                                              // review 2: every helper end rests it (a met rung must not loop)
+        }
         if (s == Status.SUCCESS) {
             failures.succeeded(d.id);
             if (!nested && plan != null) planNext = plan.next(d.id);      // AA_ROUND3 2: the plan's next runs while near
@@ -922,8 +1164,9 @@ public final class Brain extends Node {
         List<Scored> s = new ArrayList<>(lastScored);
         s.sort((a, b) -> Double.compare(b.rank(), a.rank()));
         List<String> out = new ArrayList<>();
+        if (stacked()) out.add(stackLine());           // judgment step 2: the stack first (aa why, aa status)
         for (Scored x : s) {
-            if (out.size() >= n) break;
+            if (out.size() >= n + (stacked() ? 1 : 0)) break;
             String would = wouldNote.get(x.d().id);
             out.add(x.d().id + " " + x.d().kind + " " + Math.round(x.score()) + " [" + x.parts() + "]" + (x.skip() != null ? " - " + x.skip() : "")
                     + (would != null ? " - would interrupt, but: " + would : "")

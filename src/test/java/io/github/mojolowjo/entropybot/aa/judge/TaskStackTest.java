@@ -1,0 +1,153 @@
+package io.github.mojolowjo.entropybot.aa.judge;
+
+import io.github.mojolowjo.entropybot.aa.brain.Brain;
+import io.github.mojolowjo.entropybot.aa.brain.Desire;
+import io.github.mojolowjo.entropybot.aa.brain.Tuning;
+import io.github.mojolowjo.entropybot.aa.core.Blackboard;
+import io.github.mojolowjo.entropybot.aa.core.Clock;
+import io.github.mojolowjo.entropybot.aa.core.FakePort;
+import io.github.mojolowjo.entropybot.aa.core.RunJob;
+import io.github.mojolowjo.entropybot.aa.core.TaskKind;
+import io.github.mojolowjo.entropybot.aa.core.Tracer;
+import io.github.mojolowjo.entropybot.aa.moves.Step;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Judgment step 2: the task stack's line of orders, and the brain's switch onto it. */
+class TaskStackTest {
+    @AfterEach
+    void reset() { Tuning.reset(); }
+
+    @Test
+    void ordersKeepTheOrderGivenAndAReGivenOrderKeepsItsPlace() {
+        TaskStack s = new TaskStack();
+        s.order("goal.iron");
+        s.order("goal.coal");
+        s.order("goal.iron");
+        assertEquals(List.of("goal.iron", "goal.coal"), s.orders());
+        assertTrue(s.remove("goal.iron"));
+        assertFalse(s.remove("goal.iron"));
+        assertEquals(List.of("goal.coal"), s.orders());
+    }
+
+    @Test
+    void anOrderThatCannotRunIsPassedOverNotDropped() {
+        TaskStack s = new TaskStack();
+        s.order("a");
+        s.order("b");
+        s.order("c");
+        assertEquals(List.of("b", "c"), s.tryOrder(id -> !id.equals("a")));
+        assertEquals(List.of("a", "b", "c"), s.orders());
+        assertEquals("stack: a (cannot run now) > b (running) > c (waits its turn)", s.text("b", id -> !id.equals("a")));
+        assertEquals("stack: no order (idle)", new TaskStack().text(null, id -> true));
+    }
+
+    @Test
+    void aHelperSitsOnTopOfTheOrdersAndLeavesWhenPopped() {
+        TaskStack s = new TaskStack();
+        s.order("goal.iron");
+        s.push("needs.food", "eat: food 8");
+        assertEquals("needs.food", s.helper());
+        assertEquals("stack: needs.food (running: eat: food 8) > goal.iron (waits its turn)", s.text("needs.food", id -> true));
+        s.pop();
+        assertNull(s.helper());
+        assertEquals(List.of("goal.iron"), s.orders());
+    }
+
+    final Clock.Fake clock = new Clock.Fake(10_000_000);
+    final FakePort port = new FakePort();
+    final Blackboard bb = new Blackboard(clock, port, new Tracer());
+
+    static Desire order(String id, double[] score, int i) {
+        return new Desire(id, Desire.Kind.OWNER, RunJob.of(id + ".job", TaskKind.WAIT, List.of(new Step.Obtain("do " + id, 1)), "brain"), b -> score[i]);
+    }
+
+    /** A later order with a higher score (the old picker's priority) does not cut the running one on the stack. */
+    @Test
+    void onTheStackAHigherScoredLaterOrderWaits() {
+        Tuning.set("judge.stack", 1);
+        double[] sc = {70, 95};
+        Brain br = new Brain("brain", "t");
+        br.add(order("goal.a", sc, 0));
+        br.tick(bb);
+        br.add(order("goal.b", sc, 1).fresh(clock.now() + 600_000));
+        for (int i = 0; i < 400; i++) {                     // 100 s: past the old 60 s minimum run
+            clock.advance(250);
+            port.step(1);
+            br.tick(bb);
+        }
+        assertEquals("goal.a", br.runningDesire().id);
+        assertEquals(1, port.started.size(), port.started.toString());
+        assertTrue(br.whyLines(3).get(0).startsWith("stack: goal.a (running) > goal.b (waits its turn)"), br.whyLines(3).toString());
+        port.done(1, "met");
+        sc[0] = -1;
+        clock.advance(250);
+        br.tick(bb);                                        // goal.a ends
+        clock.advance(250);
+        br.tick(bb);                                        // the next in line starts
+        assertEquals("goal.b", br.runningDesire().id);
+    }
+
+    /** The same case on the scored brain: the higher fresh order interrupts (the old behaviour, for contrast). */
+    @Test
+    void offTheStackTheHigherFreshOrderInterrupts() {
+        double[] sc = {70, 95};
+        Brain br = new Brain("brain", "t");
+        br.add(order("goal.a", sc, 0));
+        br.tick(bb);
+        br.add(order("goal.b", sc, 1).fresh(clock.now() + 600_000));
+        for (int i = 0; i < 400; i++) {
+            clock.advance(250);
+            port.step(port.started.size());
+            br.tick(bb);
+        }
+        assertEquals("goal.b", br.runningDesire().id);
+    }
+
+    /** Only orders run on the stack: an upkeep desire scoring 100 never starts; cancelling an order takes it off the line. */
+    @Test
+    void onTheStackOnlyOrdersRunAndACancelLeavesTheLine() {
+        Tuning.set("judge.stack", 1);
+        double[] sc = {70, 100};
+        Brain br = new Brain("brain", "t", new Desire("needs.food", Desire.Kind.UPKEEP,
+                RunJob.of("eat.job", TaskKind.FOOD, List.of(new Step.Obtain("do eat", 1)), "brain"), b -> sc[1]));
+        br.tick(bb);
+        assertNull(br.runningDesire());
+        br.add(order("goal.a", sc, 0));
+        clock.advance(250);
+        br.tick(bb);
+        assertEquals("goal.a", br.runningDesire().id);
+        assertTrue(br.remove("goal.a", "aa cancel"));
+        assertEquals(List.of(), br.stack().orders());
+        clock.advance(250);
+        br.tick(bb);
+        assertNull(br.runningDesire());
+        assertEquals(Set.of("obtain 1 do goal.a"), Set.copyOf(port.started.stream().map(t -> t.chain()).toList()));
+    }
+
+    /** Review 2: a food helper that ends at once (met without eating) rests the look-ahead; it does not loop every tick. */
+    @Test
+    void aHelperThatEndsAtOnceRestsInsteadOfLooping() {
+        Tuning.set("judge.stack", 1);
+        double[] sc = {70, 50};
+        Brain br = new Brain("brain", "t", new Desire("needs.food", Desire.Kind.UPKEEP,
+                RunJob.of("eat.job", TaskKind.FOOD, List.of(new Step.Obtain("do eat", 1)), "brain"), b -> sc[1]));
+        br.judgeFacts = b -> new JudgeFacts(clock.now(), 9, 0f, 20f, 20, 600, false, false, false, 0.05, true);
+        br.stepEnd = b -> true;
+        br.add(order("goal.a", sc, 0));
+        for (int i = 0; i < 400; i++) {                     // 100 s of ticks, a step end the whole time
+            clock.advance(250);
+            for (int id = 1; id <= port.started.size(); id++)
+                if (port.started.get(id - 1).chain().contains("do eat")) port.done(id, "met");
+            br.tick(bb);
+        }
+        long eats = port.started.stream().filter(t -> t.chain().contains("do eat")).count();
+        assertTrue(eats >= 1 && eats <= 2, "eat starts " + eats + ": " + port.started);
+        assertTrue(port.started.size() <= 5, port.started.toString());
+    }
+}

@@ -2176,6 +2176,12 @@ public final class AaRuntime implements JobPort {
         in.dangerWhy = in.danger > 0 ? r.name().toLowerCase() : "";
         in.air = p.getAirSupply();
         in.inLavaOrFire = p.isInLava() || p.isOnFire();
+        if (io.github.mojolowjo.entropybot.aa.brain.Brain.stackOn()) {      // judgment step 4: the death line's facts and, when it fires, the way out
+            var body = DeathLineLive.body(p);
+            bb.fact(io.github.mojolowjo.entropybot.aa.brain.Brain.BODY_FACT, body);
+            var v = io.github.mojolowjo.entropybot.aa.judge.DeathLine.at(body);
+            bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.SAFE_WAY_FACT, v.fires() ? DeathLineLive.way(p, v) : null);
+        }
         in.freeSlots = s.freeSlots;
         in.foodItems = s.foodItems;
         in.torches = s.torches;
