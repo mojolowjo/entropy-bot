@@ -14,7 +14,8 @@ import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * 0.35.2: a command typed in the bot's own game window: {@code /bot <any bot command>}. It runs
+ * 0.35.2: a command typed in the bot's own game window: {@code /ebot <any bot command>} (also {@code /bot}; {@code /ebot p
+ * <words>} is the words layer, WordsRuntime). It runs
  * exactly as a PM from the owner ({@code Commands.localLine}: same gate, same owner rights) and never reach the server.
  * Tab completes the verbs (0.39.z27: and the aa verbs after "aa ", the area sub-verbs after "area "). Its answer is shown
  * in this window's chat in full ({@code Commands.showLocal}); a PM keeps the whisper.
@@ -27,11 +28,14 @@ public final class LocalCommands {
     private LocalCommands() {}
 
     public static void register(CommandDispatcher<CommandSourceStack> d) {
-        d.register(net.minecraft.commands.Commands.literal("bot")
-                .executes(c -> send(c, "help"))
-                .then(net.minecraft.commands.Commands.argument("command", StringArgumentType.greedyString())
-                        .suggests(LocalCommands::verbs)
-                        .executes(c -> send(c, StringArgumentType.getString(c, "command")))));
+        // m0j 2026-11-30: /ebot is the main name (entropy bot); /ebot p <words> or /ebot prompt <words> is the words layer.
+        // /bot stays as the old name (bridge.ps1 and the test scripts use it)
+        for (String name : new String[]{"ebot", "bot"})
+            d.register(net.minecraft.commands.Commands.literal(name)
+                    .executes(c -> send(c, "help"))
+                    .then(net.minecraft.commands.Commands.argument("command", StringArgumentType.greedyString())
+                            .suggests(LocalCommands::verbs)
+                            .executes(c -> send(c, StringArgumentType.getString(c, "command")))));
     }
 
     private static CompletableFuture<Suggestions> verbs(CommandContext<CommandSourceStack> c, SuggestionsBuilder b) {
