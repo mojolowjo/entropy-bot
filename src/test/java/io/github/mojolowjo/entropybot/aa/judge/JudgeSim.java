@@ -83,8 +83,9 @@ final class JudgeSim {
             // with orders: the scenario ends when they are all done; without: it runs to maxMs
             if (!total.isEmpty() && left.isEmpty() && later.isEmpty() && (cur == null || curEnded || Judge.IDLE.equals(cur))) break;
             String run = left.isEmpty() ? null : left.keySet().iterator().next();
+            boolean stepEnd = run == null || atStepEnd(Judge.orderId(run), left);
             JudgeFacts f = new JudgeFacts(now, food, saturation, health, bread * 5, run == null ? Double.NaN : left.get(run),
-                    night.test(t), surface, threat.test(t));
+                    night.test(t), surface, threat.test(t), drainPerS > 0 ? drainPerS : Double.NaN, stepEnd);
             String what = j.tick(f);
             if (!what.equals(cur) || curEnded) {
                 if (cur != null) {

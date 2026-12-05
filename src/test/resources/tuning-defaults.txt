@@ -490,6 +490,10 @@ jobs.homeDistSq	64.0
 jobs.startWaitTicks	40.0
 jobs.stepGapTicks	40.0
 jobs.travelFails	3.0
+judge.eatBelow	15.0
+judge.foodFloor	7.0
+judge.foodLookS	60.0
+judge.foodSpare	0.25
 judge.stack	0.0
 junk.hardBand	3.5
 junk.maxWorth	0.015

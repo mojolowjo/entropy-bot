@@ -47,6 +47,18 @@ class TaskStackTest {
         assertEquals("stack: no order (idle)", new TaskStack().text(null, id -> true));
     }
 
+    @Test
+    void aHelperSitsOnTopOfTheOrdersAndLeavesWhenPopped() {
+        TaskStack s = new TaskStack();
+        s.order("goal.iron");
+        s.push("needs.food", "eat: food 8");
+        assertEquals("needs.food", s.helper());
+        assertEquals("stack: needs.food (running: eat: food 8) > goal.iron (waits its turn)", s.text("needs.food", id -> true));
+        s.pop();
+        assertNull(s.helper());
+        assertEquals(List.of("goal.iron"), s.orders());
+    }
+
     final Clock.Fake clock = new Clock.Fake(10_000_000);
     final FakePort port = new FakePort();
     final Blackboard bb = new Blackboard(clock, port, new Tracer());

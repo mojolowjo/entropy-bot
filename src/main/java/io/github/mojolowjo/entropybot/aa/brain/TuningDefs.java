@@ -165,6 +165,10 @@ final class TuningDefs {
         Tuning.def("campCommands.near", 8, "rm-bootstrap 0.39.v1 (was bootstrapPlan.near)", "blocks round the bot a crafting table, furnace or chest counts as near");
         // brain
         Tuning.def("judge.stack", 0, "judgment step 2 (m0j 2026-12-05, plans/judgment.md: replace the scored brain)", "1 = the task stack picks what runs: the orders in the order given, nothing interrupts an order, no other desire runs; 0 = the scored brain as before");
+        Tuning.def("judge.foodFloor", 7, "judgment step 3 (m0j 2026-12-05, question 3: floors from the game's rules)", "the food bar the task stack never plans under (vanilla: at 6 and under no sprint)");
+        Tuning.def("judge.foodSpare", 0.25, "judgment step 3 (m0j 2026-12-05, question 3: overshoot the minimum; learned later)", "the share added to every forecast food need for what is not planned (extra jumps, damage)");
+        Tuning.def("judge.foodLookS", 60, "judgment step 3 (m0j 2026-12-05)", "seconds of work the bar must cover after a step end before the stack eats (the next stretch)");
+        Tuning.def("judge.eatBelow", 15, "judgment step 3 (vanilla bread 5 of 20: a meal spills nothing at 15 or under)", "the stack eats only with the bar at or under this, so the meal is not wasted");
         Tuning.def("brain.minRunMs", 60_000, "rm-constants 0.39.u2 (was Brain.MIN_RUN_MS)", "the min run ms of Brain");
         Tuning.def("brain.stuckMs", 180_000, "rm-constants 0.39.u2 (was Brain.STUCK_MS)", "the stuck ms of Brain");
         Tuning.def("brain.fastStuckMs", 40_000, "rm-constants 0.39.u2 (was Brain.FAST_STUCK_MS)", "the fast stuck ms of Brain");

@@ -204,9 +204,12 @@ class JudgeScenariosTest {
         assertEquals(List.of("sand"), r.ordersDone(), r.text());
     }
 
-    // ---- the task stack (step 2: orders only; meals come in step 3, the death line in step 4) ----
+    // ---- the task stack (step 2: orders only; step 3: meals at step ends; the death line comes in step 4) ----
 
-    /** A hostile coming and going at night: no order, nothing to do; the stack stands idle (the old brain cut 1). */
+    /**
+     * A hostile coming and going at night with no order: only orders and their helpers run on the stack, so it stands
+     * idle (the old brain cut 1). This checks "nothing but orders runs", not danger handling (that is step 4's).
+     */
     @Test
     void stackDangerVsNightHideStaysIdle() {
         var r = run(JudgeScenariosTest::dangerVsNightHide, new BrainJudge(true), 4 * MIN);
@@ -238,19 +241,40 @@ class JudgeScenariosTest {
         assertTrue(r.endMs() <= 181_000, "at most one 250 ms brain tick between the two orders: " + r.text());
     }
 
-    /** Hunger while mining: nothing cuts the order (step 2 does not eat yet: the meals at step ends come in step 3). */
+    /**
+     * Step 3: hunger while mining. The meals go between steps only (no cut-off; the old brain cut the order mid-step 3
+     * times), and the forecast says once at the start that the bag does not cover the whole order.
+     */
     @Test
-    void stackHungerWhileMiningIsNotCut() {
+    void stackHungerWhileMiningEatsOnlyAtStepEnds() {
         var r = run(JudgeScenariosTest::hungerWhileMining, new BrainJudge(true), 20 * MIN);
         calm(r, List.of("iron"));
-        assertEquals(0, r.eats(), "step 3 adds the meals: " + r.text());
+        assertEquals(3, r.eats(), r.text());
+        assertTrue(r.runs().stream().filter(x -> x.what().equals("order:iron")).allMatch(x -> x.end().equals("done") || x.end().startsWith("paused at a step end")), r.text());
+        assertEquals(1, r.told().size(), r.text());
+        assertTrue(r.told().get(0).startsWith("food: not enough food to finish"), r.text());
+        assertTrue(r.foodEnd() >= 7, "never under the floor at the end: " + r.text());
     }
 
-    /** No food at all: the order runs on (step 3 adds the one warning m0j asked for). */
+    /** Step 3: no food and no source: one warning (m0j question 4), the order runs on uncut. */
     @Test
-    void stackHungryWithNoFoodRunsOn() {
+    void stackHungryWithNoFoodSaysSoOnce() {
         var r = run(JudgeScenariosTest::hungryWithNoFood, new BrainJudge(true), 10 * MIN);
         calm(r, List.of("stone"));
+        assertEquals(1, r.told().size(), r.text());
+        assertTrue(r.told().get(0).contains("cannot get food: no food in the bag"), r.text());
+    }
+
+    /** Peaceful (hunger does not drain): the forecast says nothing and no meal is taken, whatever the bar. */
+    @Test
+    void stackOnPeacefulNeverEats() {
+        JudgeSim s = new JudgeSim().order("iron", 300);
+        s.food = 6;
+        s.bread = 3;
+        var r = run(() -> s, new BrainJudge(true), 10 * MIN);
+        calm(r, List.of("iron"));
+        assertEquals(0, r.eats(), r.text());
+        assertEquals(List.of(), r.told(), r.text());
     }
 
     /** Three orders given at once run first given first, each to its end. */

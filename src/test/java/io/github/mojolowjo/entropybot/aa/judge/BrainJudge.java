@@ -47,6 +47,7 @@ final class BrainJudge implements Judge {
                         .trumps().overTrumps().preemptsOrder("needs.worryDanger"),
                 new Desire("night.hide", Desire.Kind.UPKEEP, job(HIDE), b -> f != null && f.night() && f.surface() ? 99 : -1).trumps(),
                 new Desire("idle.wait", Desire.Kind.UPKEEP, job(IDLE), b -> 10));
+        brain.judgeFacts = b -> f;                         // the forecast reads the test world's facts
     }
 
     private static RunJob job(String what) {
@@ -62,12 +63,14 @@ final class BrainJudge implements Judge {
     @Override public void done(String what) {
         if (what.startsWith(ORDER)) met.add(what.substring(ORDER.length()));
         long id = running(what);
-        if (id > 0) port.done(id, "done");
+        if (id <= 0) throw new IllegalStateException("no running task for " + what + " (the FakePort chain text changed?)");
+        port.done(id, "done");
     }
 
     @Override public void failed(String what, String why) {
         long id = running(what);
-        if (id > 0) port.fail(id, why);
+        if (id <= 0) throw new IllegalStateException("no running task for " + what + " (the FakePort chain text changed?)");
+        port.fail(id, why);
     }
 
     /** The port's task id of the running job for this thing (ids count from 1 in start order), or -1. */
