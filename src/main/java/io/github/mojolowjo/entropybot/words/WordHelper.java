@@ -38,8 +38,19 @@ public final class WordHelper {
 
     private final Path dir;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build(); // structural: localhost
-    private Process proc;
-    private int port;
+    private volatile Process proc;
+    private volatile int port;
+    /** One thread for the helper's start and calls (review 2026-12-05: never the common pool, never the game thread). */
+    private final java.util.concurrent.ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "entropybot-words-helper");
+        t.setDaemon(true);
+        return t;
+    });
+    /** The helper a game close stops: one hook for the whole game, not one per start. */
+    private static volatile Process LIVE;
+    static {
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> { Process p = LIVE; if (p != null) p.destroy(); }, "entropybot-words-helper-stop"));
+    }
     private volatile boolean ready;
 
     public WordHelper(Path wordsDir) { this.dir = wordsDir; }
@@ -67,7 +78,8 @@ public final class WordHelper {
         }
     }
 
-    public synchronized boolean running() { return proc != null && proc.isAlive(); }
+    /** Lock-free, so the game thread never waits on a start in progress. */
+    public boolean running() { Process p = proc; return p != null && p.isAlive(); }
 
     /** Asks the model (starting the helper first if needed), off the game thread. Fails with a readable message. */
     public CompletableFuture<JsonObject> ask(JsonObject request) {
@@ -93,7 +105,7 @@ public final class WordHelper {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("words helper call interrupted");
             }
-        });
+        }, worker);
     }
 
     /** Starts the helper and waits until its /health says ok; null when ready, else why not. */
@@ -112,13 +124,14 @@ public final class WordHelper {
                 return "words helper did not start: " + e.getMessage();
             }
             ready = false;
-            Process mine = proc;
-            Runtime.getRuntime().addShutdownHook(new Thread(mine::destroy, "entropybot-words-helper-stop"));
+            LIVE = proc;
             log().info("[entropybot] words: started llama-server (pid {}) on port {} with {}", proc.pid(), port, model().getFileName());
         }
+        Process mine = proc;
+        if (mine == null) return "words helper was stopped";
         long end = System.currentTimeMillis() + READY_WAIT_MS;
         while (System.currentTimeMillis() < end) {
-            if (!proc.isAlive()) return "words helper stopped by itself (exit " + proc.exitValue() + "); see " + dir.resolve("llama-server.log");
+            if (!mine.isAlive()) return "words helper stopped (exit " + mine.exitValue() + "); see " + dir.resolve("llama-server.log");
             try {
                 HttpResponse<String> h = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/health")).timeout(Duration.ofSeconds(2)).GET().build(), HttpResponse.BodyHandlers.ofString()); // structural: localhost
                 if (h.statusCode() == 200) { ready = true; return null; } // structural: HTTP OK
@@ -132,8 +145,10 @@ public final class WordHelper {
         return "words helper did not get ready in " + READY_WAIT_MS / 1000 + " s; see " + dir.resolve("llama-server.log"); // structural: ms per s
     }
 
-    public synchronized void stop() {
-        if (proc != null) proc.destroy();
+    /** Lock-free too: the start in progress, if any, sees the process gone and says so. */
+    public void stop() {
+        Process p = proc;
+        if (p != null) p.destroy();
         proc = null;
         ready = false;
     }

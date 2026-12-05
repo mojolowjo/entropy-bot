@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WordOrdersTest {
-    static final Set<String> PACK = Set.of("minecraft:coal", "minecraft:furnace", "minecraft:torch", "create:zinc_ingot", "create:raw_zinc");
+    static final Set<String> PACK = Set.of("structure:village", "minecraft:coal", "minecraft:furnace", "minecraft:torch", "create:zinc_ingot", "create:raw_zinc");
 
     static WordOrders.Plan of(String json) {
         JsonObject a = JsonParser.parseString(json).getAsJsonObject();
@@ -63,5 +63,16 @@ class WordOrdersTest {
         assertTrue(of("{\"form\":\"get\",\"item\":\"mod:gone\",\"n\":1}").lines().isEmpty(), "never runs an item the pack lacks");
         assertTrue(of("{\"orders\":[{\"form\":\"get\",\"item\":\"minecraft:coal\",\"n\":1},{\"form\":\"get\",\"item\":\"mod:gone\",\"n\":1}]}").lines().isEmpty(),
                 "one bad order: nothing of the line runs");
+    }
+
+    @Test
+    void reviewFixes() {
+        assertTrue(of("{\"orders\":[]}").lines().isEmpty(), "no orders: nothing runs (was \"aa want \")");
+        assertTrue(of("{\"form\":\"get\",\"item\":\"minecraft:coal\",\"n\":\"two\"}").lines().isEmpty(), "a bad n is said, not thrown");
+        assertTrue(of("{\"orders\":{}}").lines().isEmpty());
+        assertTrue(of("{\"form\":\"find\",\"item\":\"structure:x; aa cancel all\"}").lines().isEmpty(), "a place the pack lacks never runs");
+        assertEquals(List.of("aa want minecraft:coal 4096"), of("{\"form\":\"get\",\"item\":\"minecraft:coal\",\"n\":1000000}").lines());
+        assertEquals(List.of("minecraft:coal", "minecraft:furnace"),
+                of("{\"orders\":[{\"form\":\"get\",\"item\":\"minecraft:coal\",\"n\":10},{\"form\":\"get\",\"item\":\"minecraft:furnace\",\"n\":1}]}").ids());
     }
 }

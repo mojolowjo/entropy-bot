@@ -754,8 +754,8 @@ public final class Commands implements Chains.Env {
         @Override public void say(String to, boolean local, String text) {
             if (local) showLocal(text); else whisper(to, text);
         }
-        @Override public void run(String to, boolean local, String line) {
-            synchronized (pmQueue) { pmQueue.add(new ChatParse.Pm(to, line, true, local)); }
+        @Override public void run(String to, boolean local, boolean verified, String line) {
+            synchronized (pmQueue) { pmQueue.add(new ChatParse.Pm(to, line, verified, local)); }     // the same trust as the words line
         }
     };
 
@@ -770,9 +770,14 @@ public final class Commands implements Chains.Env {
         // words layer v5 (m0j 2026-11-30): "p <words>" / "prompt <words>" (/ebot p ...) is plain words, not a raw command
         String[] wv = Texts.verbAndRest(pm.body());
         if (wv[0].equalsIgnoreCase("p") || wv[0].equalsIgnoreCase("prompt")) {
-            WordsRuntime w = words();
-            if (w == null) wordsOut.say(pm.from(), pm.local(), "words: not ready (no bot folder yet)");
-            else w.line(pm.from(), pm.local(), wv[1], wordsOut);
+            try {
+                WordsRuntime w = words();
+                if (w == null) wordsOut.say(pm.from(), pm.local(), "words: not ready (no bot folder yet)");
+                else w.line(pm.from(), pm.local(), pm.verified(), wv[1], wordsOut);
+            } catch (RuntimeException e) {     // review 2026-12-05: the words layer never takes the tick down
+                io.github.mojolowjo.entropybot.Quiet.warn("Commands.processPms: the words layer failed on '" + wv[1] + "'", e);
+                wordsOut.say(pm.from(), pm.local(), "words: failed (" + e + "); the raw command still works");
+            }
             return;
         }
         Reply r;

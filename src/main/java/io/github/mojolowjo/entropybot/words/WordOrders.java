@@ -32,17 +32,30 @@ public final class WordOrders {
     private WordOrders() {}
 
     /** {@code lines}: run in order; {@code say}: what the bot says; {@code ask}/{@code opts}: a question now open (else null). */
-    public record Plan(List<String> lines, String say, String ask, List<String> opts) {
-        static Plan run(List<String> lines, String say) { return new Plan(lines, say, null, List.of()); }
+    public record Plan(List<String> lines, String say, String ask, List<String> opts, List<String> ids) {
+        public Plan(List<String> lines, String say, String ask, List<String> opts) { this(lines, say, ask, opts, List.of()); }
+        static Plan run(List<String> lines, String say, List<String> ids) { return new Plan(lines, say, null, List.of(), ids); }
+        static Plan run(List<String> lines, String say) { return run(lines, say, List.of()); }
         static Plan question(String ask, List<String> opts) { return new Plan(List.of(), null, ask, opts); }
         static Plan none(String say) { return new Plan(List.of(), say, null, List.of()); }
     }
+
+    /** The biggest amount one order may ask for (the model's schema maximum). */
+    static final int MAX_N = 4096; // structural: WordModel's schema bound
 
     /**
      * @param known does the pack have this item id
      * @param inBag how many of the id the bag holds now (for a put with no amount)
      */
     public static Plan of(JsonObject a, Predicate<String> known, ToIntFunction<String> inBag) {
+        try {
+            return plan(a, known, inBag);
+        } catch (RuntimeException e) {          // review 2026-12-05: a malformed answer ("n":"two", "orders":{}) is said, never thrown
+            return Plan.none("I could not read that answer (" + e.getClass().getSimpleName() + ")");
+        }
+    }
+
+    private static Plan plan(JsonObject a, Predicate<String> known, ToIntFunction<String> inBag) {
         if (a == null) return Plan.none("I didn't get that; try other words or the raw command (/ebot aa want <item> <n>)");
         if (a.has("ask")) {
             List<String> opts = new ArrayList<>();
@@ -51,7 +64,8 @@ public final class WordOrders {
         }
         if (a.has("orders")) {
             JsonArray os = a.getAsJsonArray("orders");
-            List<String> lines = new ArrayList<>(), says = new ArrayList<>(), batch = new ArrayList<>();
+            if (os.isEmpty()) return Plan.none("I didn't get any order in that");
+            List<String> lines = new ArrayList<>(), says = new ArrayList<>(), batch = new ArrayList<>(), ids = new ArrayList<>();
             boolean allGets = true;
             for (JsonElement e : os) {
                 JsonObject o = e.getAsJsonObject();
@@ -61,11 +75,12 @@ public final class WordOrders {
                 Plan p = one(e.getAsJsonObject(), known, inBag);
                 if (p.ask() != null || p.lines().isEmpty()) return p;        // one bad order: nothing of the line runs
                 lines.addAll(p.lines());
+                ids.addAll(p.ids());
                 says.add(p.say());
                 if (allGets) batch.add(p.lines().get(0).substring(WANT.length()));
             }
             if (allGets) lines = List.of(WANT + String.join(", ", batch));
-            return Plan.run(lines, String.join("; ", says));
+            return Plan.run(lines, String.join("; ", says), ids);
         }
         return one(a, known, inBag);
     }
@@ -76,10 +91,10 @@ public final class WordOrders {
         String form = str(a, "form");
         if (form == null) return Plan.none("I didn't get that (no order in the answer)");
         String id = str(a, "item");
-        if (id != null && !id.startsWith("structure:") && !known.test(id)) return Plan.none("I don't know an item " + id + " in this pack");
+        if (id != null && !known.test(id)) return Plan.none("I don't know an item " + id + " in this pack");
         if (id != null && id.startsWith("structure:") && !form.equals("find")) return Plan.none("a " + id.substring(id.indexOf(':') + 1) + " is a place, not an item: /ebot p find a " + id.substring(id.indexOf(':') + 1));
         String place = place(a);
-        int n = a.has("n") && a.get("n").isJsonPrimitive() ? Math.max(1, a.get("n").getAsInt()) : 0;
+        int n = a.has("n") && a.get("n").isJsonPrimitive() ? Math.min(MAX_N, Math.max(1, a.get("n").getAsInt())) : 0;
         boolean d = bool(a, "d");
         switch (form) {
             case "get", "parts" -> {
@@ -87,13 +102,13 @@ public final class WordOrders {
                 if (n == 0) n = 1;
                 String line = WANT + (form.equals("parts") ? "parts " : "") + id + " " + n + (d ? " -d" : "");
                 String say = (form.equals("parts") ? "the parts for " : "") + n + " " + id + (d ? ", then into the main chest" : "") + (bool(a, "any") ? " (you said any)" : "") + place;
-                return Plan.run(List.of(line), say);
+                return Plan.run(List.of(line), say, List.of(id));
             }
             case "put" -> {
                 if (id == null) return Plan.question("Put away which items? (there's no put-everything command yet)", List.of());
                 int k = n > 0 ? n : inBag.applyAsInt(id);
                 if (k <= 0) return Plan.none("I have no " + id + " to put away");
-                return Plan.run(List.of("aa deposit " + id + " " + k), "putting " + k + " " + id + " in the main chest" + place);
+                return Plan.run(List.of("aa deposit " + id + " " + Math.min(MAX_N, k)), "putting " + k + " " + id + " in the main chest" + place);
             }
             case "find" -> {
                 if (id == null) return Plan.none("I didn't get what to find");
