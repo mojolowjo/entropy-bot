@@ -129,4 +129,25 @@ class TaskStackTest {
         assertNull(br.runningDesire());
         assertEquals(Set.of("obtain 1 do goal.a"), Set.copyOf(port.started.stream().map(t -> t.chain()).toList()));
     }
+
+    /** Review 2: a food helper that ends at once (met without eating) rests the look-ahead; it does not loop every tick. */
+    @Test
+    void aHelperThatEndsAtOnceRestsInsteadOfLooping() {
+        Tuning.set("judge.stack", 1);
+        double[] sc = {70, 50};
+        Brain br = new Brain("brain", "t", new Desire("needs.food", Desire.Kind.UPKEEP,
+                RunJob.of("eat.job", TaskKind.FOOD, List.of(new Step.Obtain("do eat", 1)), "brain"), b -> sc[1]));
+        br.judgeFacts = b -> new JudgeFacts(clock.now(), 9, 0f, 20f, 20, 600, false, false, false, 0.05, true);
+        br.stepEnd = b -> true;
+        br.add(order("goal.a", sc, 0));
+        for (int i = 0; i < 400; i++) {                     // 100 s of ticks, a step end the whole time
+            clock.advance(250);
+            for (int id = 1; id <= port.started.size(); id++)
+                if (port.started.get(id - 1).chain().contains("do eat")) port.done(id, "met");
+            br.tick(bb);
+        }
+        long eats = port.started.stream().filter(t -> t.chain().contains("do eat")).count();
+        assertTrue(eats >= 1 && eats <= 2, "eat starts " + eats + ": " + port.started);
+        assertTrue(port.started.size() <= 5, port.started.toString());
+    }
 }

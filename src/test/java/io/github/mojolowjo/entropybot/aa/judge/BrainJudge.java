@@ -48,6 +48,7 @@ final class BrainJudge implements Judge {
                 new Desire("night.hide", Desire.Kind.UPKEEP, job(HIDE), b -> f != null && f.night() && f.surface() ? 99 : -1).trumps(),
                 new Desire("idle.wait", Desire.Kind.UPKEEP, job(IDLE), b -> 10));
         brain.judgeFacts = b -> f;                         // the forecast reads the test world's facts
+        brain.stepEnd = b -> f != null && f.atStepEnd();   // step ends come from the test world too
     }
 
     private static RunJob job(String what) {
