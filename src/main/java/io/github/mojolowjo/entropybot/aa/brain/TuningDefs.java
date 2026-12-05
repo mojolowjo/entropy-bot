@@ -164,6 +164,7 @@ final class TuningDefs {
         // campCommands (the station search radius)
         Tuning.def("campCommands.near", 8, "rm-bootstrap 0.39.v1 (was bootstrapPlan.near)", "blocks round the bot a crafting table, furnace or chest counts as near");
         // brain
+        Tuning.def("judge.stack", 0, "judgment step 2 (m0j 2026-12-05, plans/judgment.md: replace the scored brain)", "1 = the task stack picks what runs: the orders in the order given, nothing interrupts an order, no other desire runs; 0 = the scored brain as before");
         Tuning.def("brain.minRunMs", 60_000, "rm-constants 0.39.u2 (was Brain.MIN_RUN_MS)", "the min run ms of Brain");
         Tuning.def("brain.stuckMs", 180_000, "rm-constants 0.39.u2 (was Brain.STUCK_MS)", "the stuck ms of Brain");
         Tuning.def("brain.fastStuckMs", 40_000, "rm-constants 0.39.u2 (was Brain.FAST_STUCK_MS)", "the fast stuck ms of Brain");

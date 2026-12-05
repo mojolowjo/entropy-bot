@@ -47,6 +47,17 @@ public final class Brain extends Node {
     }
 
     private final List<Desire> desires = new ArrayList<>();
+    /** Judgment step 2: the owner's orders in the order given (TaskStack); it picks what runs while {@link #stackOn} is true. */
+    final io.github.mojolowjo.entropybot.aa.judge.TaskStack stack = new io.github.mojolowjo.entropybot.aa.judge.TaskStack();
+
+    /**
+     * Judgment step 2 (m0j 2026-12-05): {@code judge.stack} 1 = the task stack picks (the outer brain only): the orders in
+     * the order given, no challenger ever interrupts, no other desire runs; 0 = the scored picking as before.
+     */
+    public static boolean stackOn() { return Tuning.get("judge.stack") >= 1; }
+
+    /** The task stack (aa why). */
+    public io.github.mojolowjo.entropybot.aa.judge.TaskStack stack() { return stack; }
     private int running = -1, lastWinner = -1;
     /** small-4: blackboard fact, when the earliest Failures hold lapses (ms, 0 = none). */
     public static final String NEXT_LAPSE_FACT = "aa.nextLapseAt";
@@ -96,6 +107,7 @@ public final class Brain extends Node {
 
     /** B4: an owner goal joins the list (or replaces one with the same id). */
     public void add(Desire d) {
+        if (d.kind == Desire.Kind.OWNER) stack.order(d.id);         // judgment step 2: a re-given order keeps its place
         for (int i = 0; i < desires.size(); i++)
             if (desires.get(i).id.equals(d.id)) {
                 if (i == running) {                 // review: the old node's task must not be orphaned
@@ -110,6 +122,7 @@ public final class Brain extends Node {
 
     /** B4 (aa cancel / a goal reached): the desire leaves the list (halted if it runs); false when no such id. */
     public boolean remove(String id, String why) {
+        stack.remove(id);
         for (int i = 0; i < desires.size(); i++) {
             if (!desires.get(i).id.equals(id)) continue;
             if (i == running) {
@@ -389,7 +402,8 @@ public final class Brain extends Node {
                 startedAt += now - prevTick;
                 lastProgressAt = lastMoveAt = now;
             }
-            Scored beat = challenger(bb, cur, now);
+            // judgment step 2: on the stack nothing interrupts the running order (the death line, step 4, will)
+            Scored beat = stacked() ? stackScore(bb) : challenger(bb, cur, now);
             if (beat != null) {
                 interrupts++;
                 interruptTimes.addLast(now);
@@ -559,6 +573,34 @@ public final class Brain extends Node {
         return null;
     }
 
+    /** Judgment step 2: this brain picks by the task stack (the outer brain, the switch on). */
+    private boolean stacked() { return !nested && stackOn(); }
+
+    /** Judgment step 2: the scoring still runs for aa why and the parked / cooling reasons; it never names a challenger. */
+    private Scored stackScore(Blackboard bb) {
+        lastScored = scoreAll(bb);
+        wouldNote.clear();
+        return null;
+    }
+
+    /** Judgment step 2: the stack's orders that can run now (not parked, not cooling, wanted), first given first. */
+    private void stackOrder(List<Scored> all, Desire not, List<Integer> order) {
+        java.util.Map<String, Integer> at = new java.util.HashMap<>();
+        for (int i = 0; i < all.size(); i++) {
+            Scored s = all.get(i);
+            if (s.d().kind == Desire.Kind.OWNER && s.skip() == null && s.score() > 0 && s.d() != not) at.put(s.d().id, i);
+        }
+        for (String id : stack.tryOrder(at::containsKey)) order.add(at.get(id));
+    }
+
+    /** Judgment step 2: the aa why line of the stack ("stack: goal.iron (running) > goal.coal (waits its turn)"). */
+    public String stackLine() {
+        java.util.Set<String> can = new java.util.HashSet<>();
+        for (Scored s : lastScored) if (s.skip() == null && s.score() > 0) can.add(s.d().id);
+        Desire r = runningDesire();
+        return stack.text(r == null ? null : r.id, can::contains) + (stackOn() ? "" : " (judge.stack 0: the scored brain picks)");
+    }
+
     /** AA_ROUND2 2: a challenger's "cannot start" is re-asked at most this often. */
     public static long probeHoldMs() { return Tuning.l("brain.probeHoldMs"); }
     public static int maxInterruptsPerMin() { return Tuning.i("brain.maxInterruptsPerMin"); }
@@ -594,9 +636,12 @@ public final class Brain extends Node {
         lastScored = all;
         wouldNote.clear();
         List<Integer> order = new ArrayList<>();
-        for (int i = 0; i < all.size(); i++) if (all.get(i).skip() == null && all.get(i).d() != not) order.add(i);
-        order.sort((a, b) -> Double.compare(rankOf(all, b), rankOf(all, a)));     // stable: a tie keeps list order
-        if (!nested) sequence(bb, all, order, now);
+        if (stacked()) stackOrder(all, not, order);          // judgment step 2: the orders in the order given, nothing else
+        else {
+            for (int i = 0; i < all.size(); i++) if (all.get(i).skip() == null && all.get(i).d() != not) order.add(i);
+            order.sort((a, b) -> Double.compare(rankOf(all, b), rankOf(all, a)));     // stable: a tie keeps list order
+            if (!nested) sequence(bb, all, order, now);
+        }
         StringBuilder why = new StringBuilder();
         Desire checkFalse = interrupter;
         interrupter = null;
@@ -922,8 +967,9 @@ public final class Brain extends Node {
         List<Scored> s = new ArrayList<>(lastScored);
         s.sort((a, b) -> Double.compare(b.rank(), a.rank()));
         List<String> out = new ArrayList<>();
+        if (stacked()) out.add(stackLine());           // judgment step 2: the stack first (aa why, aa status)
         for (Scored x : s) {
-            if (out.size() >= n) break;
+            if (out.size() >= n + (stacked() ? 1 : 0)) break;
             String would = wouldNote.get(x.d().id);
             out.add(x.d().id + " " + x.d().kind + " " + Math.round(x.score()) + " [" + x.parts() + "]" + (x.skip() != null ? " - " + x.skip() : "")
                     + (would != null ? " - would interrupt, but: " + would : "")

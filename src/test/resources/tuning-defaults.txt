@@ -490,6 +490,7 @@ jobs.homeDistSq	64.0
 jobs.startWaitTicks	40.0
 jobs.stepGapTicks	40.0
 jobs.travelFails	3.0
+judge.stack	0.0
 junk.hardBand	3.5
 junk.maxWorth	0.015
 junk.neverWorth	2.0
