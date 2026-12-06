@@ -120,6 +120,8 @@ final class LiveRoute {
         int k = (parkour ? 1 : 0) | (walk ? 2 : 0) | (Tuning.i("steer.on") != 0 ? 4 : 0);   // structural: the CONFIGS index bits
         // front door F2: the guard's prices (keep-out and danger boxes, protected blocks, lava) in our search, as in Baritone's
         SearchContext c = new SearchContext(CONFIGS[k], RULESETS[k], pv == null ? view : pv, body, new io.github.mojolowjo.entropybot.baritone.CostAdvisorHook.Ours());
+        if (io.github.mojolowjo.entropybot.aa.brain.Brain.stackOn())         // judgment step 4: no planned drop may leave under judge.keepHp
+            c.maxFallHeightNoWater = io.github.mojolowjo.entropybot.aa.judge.DeathLine.maxDrop(c.maxFallHeightNoWater, p.getHealth());
         if (parkour && Tuning.i("nav.longJump") != 0) c.parkourReach = 5;     // 4-block jumps (m0j 2026-11-29): a 4-air gap
         if (parkour && Tuning.i("nav.diagJump") != 0) c.diagJump = true;      // diagonal jumps (m0j 2026-11-29)
         return new LiveRoute(view, c, pv);

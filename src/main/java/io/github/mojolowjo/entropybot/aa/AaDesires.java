@@ -730,6 +730,55 @@ public final class AaDesires {
                 .met(AaDesires::dangerMet).preemptsOrder("needs.worryDanger");
     }
 
+    /** Judgment step 4: blackboard fact, the adapter's way out for the death line's move (List&lt;Step&gt;; null: none found). */
+    public static final String SAFE_WAY_FACT = "judge.safeWay";
+
+    /**
+     * Judgment step 4 (m0j 2026-12-05, question 5): the death line's helper. Runs only when the task stack pushes it (its
+     * score is -1 off the stack and while the line is calm); its job is the adapter's smallest safe move (swim up to the
+     * air cell, step out of lava or fire to the nearest standing cell); it is met the moment the line is calm again.
+     */
+    public static Desire safe() {
+        RunJob job = new RunJob(Brain.SAFE_HELPER + ".job", TaskKind.BASE_BED, bb -> {
+            Object w = bb.fact(SAFE_WAY_FACT);
+            if (!(w instanceof List<?> l) || l.isEmpty()) {
+                bb.port.log("death line: no way out found here");
+                return null;
+            }
+            List<Step> steps = new ArrayList<>();
+            for (Object o : l) if (o instanceof Step st) steps.add(st);
+            bb.port.log("death line: " + steps.get(0).text());
+            return JobPort.TaskSpec.steps(TaskKind.BASE_BED, steps, "death line", Tuning.l("judge.safeMaxS") * 1000L,   // structural: s to ms
+                    Tuning.l("judge.safeStallS") * 1000L);   // structural: s to ms
+        });
+        return new Desire(Brain.SAFE_HELPER, Desire.Kind.UPKEEP, job, bb -> Brain.stackOn() && lineFires(bb) ? 1 : -1)
+                .infeasible(bb -> bb.fact(SAFE_WAY_FACT) instanceof List<?> l && !l.isEmpty() ? null : "no way out found here")
+                .met(bb -> !lineFires(bb));
+    }
+
+    /**
+     * Judgment step 5 (plans/judgment.md build order 5): the heal helper. Runs only when the task stack pushes it at a
+     * step end (HeartForecast): eat first when the bar is under 18 (the game heals only at 18 and over), then wait for the
+     * hearts; met at {@code judge.healTo}.
+     */
+    public static Desire heal() {
+        RunJob job = new RunJob(Brain.HEAL_HELPER + ".job", TaskKind.WAIT, bb -> {
+            if (!(bb.fact(Brain.HEAL_FACT) instanceof io.github.mojolowjo.entropybot.aa.judge.HeartForecast.Verdict v)) return null;
+            List<Step> steps = new ArrayList<>();
+            if (v.call() == io.github.mojolowjo.entropybot.aa.judge.HeartForecast.Call.EAT_WAIT) steps.add(new Step.Eat());
+            steps.add(new Step.Wait((int) Math.ceil(Math.max(1, v.waitS()))));   // structural: at least one second
+            bb.port.log("heal: " + v.why());
+            return JobPort.TaskSpec.steps(TaskKind.WAIT, steps, "heal");
+        });
+        return new Desire(Brain.HEAL_HELPER, Desire.Kind.UPKEEP, job,
+                bb -> Brain.stackOn() && bb.in.health < io.github.mojolowjo.entropybot.aa.judge.HeartForecast.healTo() ? 1 : -1)
+                .met(bb -> bb.in.health >= io.github.mojolowjo.entropybot.aa.judge.HeartForecast.healTo());
+    }
+
+    private static boolean lineFires(Blackboard bb) {
+        return bb.fact(Brain.LINE_FACT) instanceof io.github.mojolowjo.entropybot.aa.judge.DeathLine.Verdict v && v.fires();
+    }
+
     /** Review 4: the ways that leave the bot sealed in; the fact (int[] pos) where it sealed in last. */
     static final java.util.Set<DangerOptions.Way> SEALS = java.util.EnumSet.of(DangerOptions.Way.BURROW, DangerOptions.Way.DIG_IN, DangerOptions.Way.BOX);
     public static final String SEALED_FACT = "aa.sealedAt";
@@ -989,6 +1038,8 @@ public final class AaDesires {
         ds.add(ideas());
         ds.addAll(night());
         ds.add(danger());           // AA_CLEANUP 4
+        ds.add(safe());             // judgment step 4: the death line's way out (runs only on the task stack)
+        ds.add(heal());             // judgment step 5: heal at a step end when hearts are low (runs only on the task stack)
         ds.addAll(wants());
         ds.add(help());
         Need iron = null;
