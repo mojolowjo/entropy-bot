@@ -91,6 +91,8 @@ public final class AaRuntime implements JobPort {
         this.tree = AaTree.build(new AaScorer());
         this.bb = new Blackboard(io.github.mojolowjo.entropybot.aa.brain.GameClock::ms, this, tracer);
         tracer.sink(this::appendDecision);
+        tree.brain.toolHelper = this::newPickaxeHelper;      // judgment step 5: a new pickaxe before the old one breaks
+        tree.brain.toolHelperEnded = id -> io.github.mojolowjo.entropybot.aa.brain.Goals.of(bb).removeIf(g -> g.id().equals(id));
         JsonObject d = data();
         var oldKeys = io.github.mojolowjo.entropybot.aa.AaSwitch.dropOldGlobal(d);      // live-facts: the switch moved into the world's part
         if (!oldKeys.isEmpty()) {
@@ -3941,6 +3943,38 @@ public final class AaRuntime implements JobPort {
     private String catalogWorld;
 
     /** The registries for the resolver, read once per world: ids, names (client language), pickaxe tiers, worldgen. */
+    /**
+     * Judgment step 5: the tool helper, a small planner order for one more of the bag's best pickaxe (its item, by the
+     * game's pickaxes tag and its speed on stone); it serves the order under it and leaves when done. Null: no pickaxe in
+     * the bag, the name does not resolve to one item, or the owner already ordered that item.
+     */
+    private io.github.mojolowjo.entropybot.aa.brain.Desire newPickaxeHelper(io.github.mojolowjo.entropybot.aa.core.Blackboard b, String why) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer p = mc.player;
+        if (p == null || mc.level == null) return null;
+        net.minecraft.world.item.ItemStack best = null;
+        float speed = -1;
+        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
+            var st = p.getInventory().getItem(i);
+            if (st.isEmpty() || !st.is(net.minecraft.tags.ItemTags.PICKAXES)) continue;
+            float sp = st.getDestroySpeed(net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+            if (sp > speed) { speed = sp; best = st; }
+        }
+        if (best == null) return null;
+        String id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(best.getItem()).toString();
+        var r = io.github.mojolowjo.entropybot.aa.brain.Thing.resolve(id, catalog(mc));
+        if (r.err() != null || r.group() || r.ids().size() != 1) {
+            LOG.info("[entropybot] aa: new pickaxe helper: {} does not resolve to one item ({})", id, r.err());
+            return null;
+        }
+        if (io.github.mojolowjo.entropybot.aa.brain.Goals.find(b, r.key()) != null) return null;
+        int have = 0;
+        for (String k : r.counts()) have += b.in.bag.getOrDefault(k, 0);
+        var g = io.github.mojolowjo.entropybot.aa.brain.Goals.add(b, r, have + 1, 0, io.github.mojolowjo.entropybot.aa.brain.GameClock.ms());
+        LOG.info("[entropybot] aa: new pickaxe helper: {} (hold {}): {}", r.key(), have + 1, why);
+        return io.github.mojolowjo.entropybot.aa.AaDesires.ownerGoal(g);
+    }
+
     private io.github.mojolowjo.entropybot.aa.brain.Thing.Catalog catalog(Minecraft mc) {
         String world = Core.INSTANCE.files() == null ? "" : Core.INSTANCE.files().worldRoot().toString();
         if (catalog != null && world.equals(catalogWorld)) {

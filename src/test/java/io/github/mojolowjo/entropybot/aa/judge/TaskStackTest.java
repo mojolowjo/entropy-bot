@@ -150,4 +150,50 @@ class TaskStackTest {
         assertTrue(eats >= 1 && eats <= 2, "eat starts " + eats + ": " + port.started);
         assertTrue(port.started.size() <= 5, port.started.toString());
     }
+
+    /** Step 5: low hearts at a step end: the heal helper runs on top, ends at judge.healTo, the order goes on. */
+    @Test
+    void lowHeartsHealAtAStepEndThenTheOrderGoesOn() {
+        Tuning.set("judge.stack", 1);
+        double[] sc = {70};
+        Brain br = new Brain("brain", "t", io.github.mojolowjo.entropybot.aa.AaDesires.heal());
+        bb.in.health = 8;
+        bb.in.food = 20;
+        br.judgeFacts = b -> new JudgeFacts(clock.now(), 20, 5f, bb.in.health, 0, 600, false, false, false, 0.01, true);
+        br.stepEnd = b -> true;
+        br.add(order("goal.a", sc, 0));
+        clock.advance(250);
+        br.tick(bb);
+        assertEquals("judge.heal", br.runningDesire().id, port.started.toString());
+        assertTrue(port.started.get(0).chain().contains("wait 40"), port.started.toString());
+        bb.in.health = 18;
+        for (int i = 0; i < 3; i++) { clock.advance(250); port.step(1); br.tick(bb); }
+        assertEquals("goal.a", br.runningDesire().id);
+        assertNull(br.stack().helper());
+    }
+
+    /** Step 5: the pickaxe would break in the next stretch: the tool helper (a small order) runs on top, then leaves the list. */
+    @Test
+    void aWornPickaxeGetsANewOneOnTopAndTheHelperLeaves() {
+        Tuning.set("judge.stack", 1);
+        double[] sc = {70, 70};
+        Brain br = new Brain("brain", "t");
+        int[] left = {30};
+        br.judgeFacts = b -> new JudgeFacts(clock.now(), 20, 5f, 20, 10, 600, false, false, false, 0.01, true, left[0], 0.5);
+        br.stepEnd = b -> true;
+        java.util.List<String> ended = new java.util.ArrayList<>();
+        br.toolHelper = (b, why) -> order("goal.stone_pickaxe", sc, 1);
+        br.toolHelperEnded = ended::add;
+        br.add(order("goal.a", sc, 0));
+        clock.advance(250);
+        br.tick(bb);
+        assertEquals("goal.stone_pickaxe", br.runningDesire().id, port.started.toString());
+        assertEquals(java.util.List.of("goal.a"), br.stack().orders());
+        left[0] = 161;                                       // the new one is in the bag
+        port.done(1, "done");
+        for (int i = 0; i < 4; i++) { clock.advance(250); port.step(port.started.size()); br.tick(bb); }
+        assertEquals("goal.a", br.runningDesire().id);
+        assertEquals(java.util.List.of("goal.stone_pickaxe"), ended);
+        assertTrue(br.desires().stream().noneMatch(d -> d.id.equals("goal.stone_pickaxe")));
+    }
 }

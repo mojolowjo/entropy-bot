@@ -756,6 +756,25 @@ public final class AaDesires {
                 .met(bb -> !lineFires(bb));
     }
 
+    /**
+     * Judgment step 5 (plans/judgment.md build order 5): the heal helper. Runs only when the task stack pushes it at a
+     * step end (HeartForecast): eat first when the bar is under 18 (the game heals only at 18 and over), then wait for the
+     * hearts; met at {@code judge.healTo}.
+     */
+    public static Desire heal() {
+        RunJob job = new RunJob(Brain.HEAL_HELPER + ".job", TaskKind.WAIT, bb -> {
+            if (!(bb.fact(Brain.HEAL_FACT) instanceof io.github.mojolowjo.entropybot.aa.judge.HeartForecast.Verdict v)) return null;
+            List<Step> steps = new ArrayList<>();
+            if (v.call() == io.github.mojolowjo.entropybot.aa.judge.HeartForecast.Call.EAT_WAIT) steps.add(new Step.Eat());
+            steps.add(new Step.Wait((int) Math.ceil(Math.max(1, v.waitS()))));   // structural: at least one second
+            bb.port.log("heal: " + v.why());
+            return JobPort.TaskSpec.steps(TaskKind.WAIT, steps, "heal");
+        });
+        return new Desire(Brain.HEAL_HELPER, Desire.Kind.UPKEEP, job,
+                bb -> Brain.stackOn() && bb.in.health < io.github.mojolowjo.entropybot.aa.judge.HeartForecast.healTo() ? 1 : -1)
+                .met(bb -> bb.in.health >= io.github.mojolowjo.entropybot.aa.judge.HeartForecast.healTo());
+    }
+
     private static boolean lineFires(Blackboard bb) {
         return bb.fact(Brain.LINE_FACT) instanceof io.github.mojolowjo.entropybot.aa.judge.DeathLine.Verdict v && v.fires();
     }
@@ -1020,6 +1039,7 @@ public final class AaDesires {
         ds.addAll(night());
         ds.add(danger());           // AA_CLEANUP 4
         ds.add(safe());             // judgment step 4: the death line's way out (runs only on the task stack)
+        ds.add(heal());             // judgment step 5: heal at a step end when hearts are low (runs only on the task stack)
         ds.addAll(wants());
         ds.add(help());
         Need iron = null;
