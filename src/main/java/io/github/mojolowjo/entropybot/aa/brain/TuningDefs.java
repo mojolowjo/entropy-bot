@@ -178,6 +178,8 @@ final class TuningDefs {
         Tuning.def("judge.fallScan", 64, "judgment step 4 (m0j 2026-12-05)", "blocks the death line looks down for the ground while falling");
         Tuning.def("judge.outRadius", 4, "judgment step 4 (m0j 2026-12-05)", "blocks around the feet the death line looks for a cell out of lava or fire");
         Tuning.def("judge.safeMaxS", 20, "judgment step 4 (m0j 2026-12-05)", "seconds the death line's way out may take before it fails (then the next try)");
+        Tuning.def("judge.safeTries", 3, "judgment step 4 review (Sonnet 2026-12-06: a way out that keeps failing cut the order every few seconds)", "ways out the death line tries while one danger lasts; then it says so and the order runs on until the danger ends");
+        Tuning.def("judge.safeStallS", 5, "judgment step 4 review (Sonnet 2026-12-06)", "seconds without progress before the death line's way out fails (it is in lava or out of air: no long wait)");
         Tuning.def("judge.safeRetryS", 2, "judgment step 4 (m0j 2026-12-05)", "seconds before the death line sends the bot on a new way out when the last one ended with the danger still there");
         Tuning.def("judge.tellEveryS", 30, "judgment step 4 (m0j 2026-12-05, question 4: say something, not spam)", "seconds before the same kind of danger is said to the owner again");
         Tuning.def("brain.minRunMs", 60_000, "rm-constants 0.39.u2 (was Brain.MIN_RUN_MS)", "the min run ms of Brain");

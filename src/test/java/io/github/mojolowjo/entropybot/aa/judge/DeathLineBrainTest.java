@@ -124,4 +124,29 @@ class DeathLineBrainTest {
         assertEquals(0, starts("goto"));
         assertTrue(port.told.isEmpty());
     }
+
+    /** Review 4: after judge.safeTries ways out that did not help, the order runs on (said once) until the danger ends. */
+    @Test
+    void afterThreeWaysOutThatDidNotHelpTheOrderRunsOn() {
+        Tuning.set("judge.stack", 1);
+        Brain br = new Brain("brain", "t", AaDesires.safe());
+        br.add(order("goal.a"));
+        ticks(br, 2);
+        bb.fact(Brain.BODY_FACT, LAVA);
+        bb.fact(AaDesires.SAFE_WAY_FACT, OUT);
+        for (int i = 0; i < 6; i++) {                      // each way ends at once, still in lava
+            ticks(br, 12);
+            for (int id = 1; id <= port.started.size(); id++)
+                if (port.started.get(id - 1).chain().contains("goto")) port.done(id, "done");
+        }
+        ticks(br, 12);
+        assertEquals(3, starts("goto"), port.started.toString());
+        assertEquals("goal.a", br.runningDesire().id);
+        assertTrue(port.told.stream().anyMatch(l -> l.endsWith("3 ways out did not help, carrying on")), port.told.toString());
+        bb.fact(Brain.BODY_FACT, Body.calm(12));          // calm resets the tries
+        ticks(br, 2);
+        bb.fact(Brain.BODY_FACT, LAVA);
+        ticks(br, 1);
+        assertEquals(4, starts("goto"));
+    }
 }

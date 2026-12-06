@@ -649,8 +649,11 @@ public final class Brain extends Node {
     public java.util.function.Function<Blackboard, DeathLine.Verdict> deathLine =
             b -> b.fact(BODY_FACT) instanceof DeathLine.Body body ? DeathLine.at(body) : DeathLine.Verdict.NONE;
     private DeathLine.Verdict lastLine = DeathLine.Verdict.NONE;
-    private long safeRestUntil = -1, toldLineAt = -1;
-    private DeathLine.Call toldLine;
+    private long safeRestUntil = -1;
+    /** Review 4: when each kind was last said (the throttle is per kind), and the ways out that ended with the line still on. */
+    private final java.util.EnumMap<DeathLine.Call, Long> toldAt = new java.util.EnumMap<>(DeathLine.Call.class);
+    private int safeFails;
+    private boolean saidSpent;
 
     /**
      * Asks the death line (every tick on the stack: a few compares). When it fires: says it (once per kind a while),
@@ -669,13 +672,20 @@ public final class Brain extends Node {
         if (v == null) v = DeathLine.Verdict.NONE;
         lastLine = v;
         bb.fact(LINE_FACT, v);
-        if (!v.fires()) return false;
+        if (!v.fires()) {
+            safeFails = 0;                                 // calm: the next danger gets its full tries
+            saidSpent = false;
+            return false;
+        }
         int si = indexOf(SAFE_HELPER);
-        boolean can = v.move() != DeathLine.Move.NONE && si >= 0 && now >= safeRestUntil && canStart(bb, desires.get(si)) == null;
-        if (v.call() != toldLine || now - toldLineAt >= (long) (DeathLine.tellEveryS() * 1000)) {   // structural: s to ms
-            toldLine = v.call();
-            toldLineAt = now;
-            String line = "danger: " + v.why() + (can ? "; getting safe first" : v.move() == DeathLine.Move.NONE ? "; nothing I can do about it" : "; no way out found yet");
+        boolean spent = safeFails >= DeathLine.safeTries();     // review 4: an order is not cut every few seconds for a way out that keeps failing
+        boolean can = v.move() != DeathLine.Move.NONE && si >= 0 && !spent && now >= safeRestUntil && canStart(bb, desires.get(si)) == null;
+        Long told = toldAt.get(v.call());
+        if (told == null || now - told >= (long) (DeathLine.tellEveryS() * 1000) || spent && !saidSpent) {   // structural: s to ms
+            toldAt.put(v.call(), now);
+            if (spent) saidSpent = true;                   // giving up is news: said at once, not after the throttle
+            String line = "danger: " + v.why() + (can ? "; getting safe first" : v.move() == DeathLine.Move.NONE ? "; nothing I can do about it"
+                    : spent ? "; " + safeFails + " ways out did not help, carrying on" : "; no way out found yet");
             bb.port.log("brain: " + line);
             bb.port.tellOwner(line);
         }
@@ -705,7 +715,10 @@ public final class Brain extends Node {
     private void popHelper(long now) {
         if (SAFE_HELPER.equals(stack.helper())) {          // step 4: a way out that ended with the line still on waits a moment
             stack.pop();
-            if (lastLine.fires()) safeRestUntil = now + (long) (DeathLine.safeRetryS() * 1000);  // structural: s to ms
+            if (lastLine.fires()) {
+                safeRestUntil = now + (long) (DeathLine.safeRetryS() * 1000);  // structural: s to ms
+                safeFails++;
+            }
             return;
         }
         stack.pop();

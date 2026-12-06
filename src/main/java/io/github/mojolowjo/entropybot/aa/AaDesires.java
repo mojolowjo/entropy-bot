@@ -749,7 +749,7 @@ public final class AaDesires {
             for (Object o : l) if (o instanceof Step st) steps.add(st);
             bb.port.log("death line: " + steps.get(0).text());
             return JobPort.TaskSpec.steps(TaskKind.BASE_BED, steps, "death line", Tuning.l("judge.safeMaxS") * 1000L,   // structural: s to ms
-                    Tuning.l("judge.safeMaxS") * 1000L);   // structural: s to ms
+                    Tuning.l("judge.safeStallS") * 1000L);   // structural: s to ms
         });
         return new Desire(Brain.SAFE_HELPER, Desire.Kind.UPKEEP, job, bb -> Brain.stackOn() && lineFires(bb) ? 1 : -1)
                 .infeasible(bb -> bb.fact(SAFE_WAY_FACT) instanceof List<?> l && !l.isEmpty() ? null : "no way out found here")

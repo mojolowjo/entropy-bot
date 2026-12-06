@@ -63,6 +63,7 @@ public final class DeathLine {
     public static double airSpare() { return Tuning.get("judge.airSpare"); }
     public static double safeRetryS() { return Tuning.get("judge.safeRetryS"); }
     public static double tellEveryS() { return Tuning.get("judge.tellEveryS"); }
+    public static int safeTries() { return Tuning.i("judge.safeTries"); }
 
     /** The game's fall damage for a drop of {@code blocks}: the distance past 3, rounded up (no armor, no enchantment). */
     public static int fallDamage(double blocks) {

@@ -504,6 +504,8 @@ judge.keepHp	4.0
 judge.outRadius	4.0
 judge.safeMaxS	20.0
 judge.safeRetryS	2.0
+judge.safeStallS	5.0
+judge.safeTries	3.0
 judge.stack	0.0
 judge.tellEveryS	30.0
 junk.hardBand	3.5
