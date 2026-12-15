@@ -79,6 +79,8 @@ public final class Goals {
          * NeedChain.deposit, met when nothing is owed (LineDeposits.owed, read through {@link #owedNone}).
          */
         public boolean depositGoal;
+        /** Judgment step 5 review: a helper's goal (the new pickaxe): no "got" line, no deposit weigh, not kept as finished. */
+        public boolean helper;
         /** Review 4 (point 1): the deposit goal is parked on the main chest's hold (MainChestHold); it runs again when that lifts. */
         public boolean chestHeld;
         /** Review 4: what a partial put of the line's deposit moved into the chest for this order (LineDeposits.putEnded); never owed again. */
@@ -2157,7 +2159,7 @@ public final class Goals {
         for (Goal g : of(bb)) if (!g.depositGoal && have(free(bb, g), g) >= g.n) out.add(g);
         of(bb).removeAll(out);
         for (Goal g : out) g.met = true;         // 0.39.z77 met: a carried run's later end is logged under the batch, never a stop
-        for (Goal g : out) finish(bb, g);        // 0.39.z61 (ruling 1 option c): its items stay safe from pillaring
+        for (Goal g : out) if (!g.helper) finish(bb, g);        // 0.39.z61 (ruling 1 option c): its items stay safe from pillaring (a helper's are the order's tools)
         return out;
     }
 

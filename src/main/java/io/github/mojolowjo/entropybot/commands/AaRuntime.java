@@ -3971,6 +3971,7 @@ public final class AaRuntime implements JobPort {
         int have = 0;
         for (String k : r.counts()) have += b.in.bag.getOrDefault(k, 0);
         var g = io.github.mojolowjo.entropybot.aa.brain.Goals.add(b, r, have + 1, 0, io.github.mojolowjo.entropybot.aa.brain.GameClock.ms());
+        g.helper = true;                              // review: not the owner's order (no "got" line, not kept as finished)
         LOG.info("[entropybot] aa: new pickaxe helper: {} (hold {}): {}", r.key(), have + 1, why);
         return io.github.mojolowjo.entropybot.aa.AaDesires.ownerGoal(g);
     }

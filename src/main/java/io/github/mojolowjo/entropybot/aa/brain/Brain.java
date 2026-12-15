@@ -131,6 +131,7 @@ public final class Brain extends Node {
         if (id.equals(warnedFor)) warnedFor = null;
         if (id.equals(warnedHeart)) warnedHeart = null;
         if (id.equals(warnedTool)) warnedTool = null;
+        if (id.equals(healFailedFor)) healFailedFor = null;
         for (int i = 0; i < desires.size(); i++) {
             if (!desires.get(i).id.equals(id)) continue;
             if (i == running) {
@@ -402,6 +403,8 @@ public final class Brain extends Node {
         bonus = Personality.of(bb).get("margin");          // B3 (2.4): the commitment margin is the personality's
         if (bornAt < 0) bornAt = now;
         dropToolHelper();                                   // judgment step 5: the tool helper's order leaves between ticks
+        if (stacked() && stack.helper() != null && prevTickForWear >= 0) wearAt += now - prevTickForWear;   // review: helper time is no order wear
+        prevTickForWear = now;
         boolean gap = lastTickAt >= 0 && now - lastTickAt > gapMs();
         long prevTick = lastTickAt;
         lastTickAt = now;
@@ -619,7 +622,7 @@ public final class Brain extends Node {
         }
         String h = stack.helper();
         if (h != null && stack.orders().isEmpty() && !h.equals(SAFE_HELPER)) {   // a helper serves an order: none left, none needed (the death line serves the bot)
-            stack.pop();
+            leaveHelper();
             h = null;
         }
         if (h != null) {
@@ -693,7 +696,7 @@ public final class Brain extends Node {
             bb.port.tellOwner(line);
         }
         if (!can || SAFE_HELPER.equals(stack.helper())) return false;
-        if (stack.helper() != null) stack.pop();         // a meal waits: the food helper is asked again at the next step end
+        if (stack.helper() != null) leaveHelper();       // a meal waits: the food helper is asked again at the next step end
         stack.push(SAFE_HELPER, v.call().name().toLowerCase(java.util.Locale.ROOT) + ": " + v.why());
         return true;
     }
@@ -708,11 +711,23 @@ public final class Brain extends Node {
     /** The order the forecast's warning was said for (once per order), and when the helper last could not start. */
     private String warnedFor;
     private long helperRestUntil = -1;
+    /** Review (step 5): each helper rests on its own, so a food helper that cannot start does not silence hearts or the pickaxe. */
+    private long healRestUntil = -1, toolRestUntil = -1;
     /** Step 3 review: a step end as the game sees it (no holding job runs); a test world sets its own. */
     public java.util.function.Predicate<Blackboard> stepEnd = b -> !JobBoundary.mid();
     /** Step 3 review: the forecast is asked once as a step end begins, then at most every brain.probeHoldMs while it lasts. */
     private boolean wasStepEnd;
     private long askedAt = -1;
+
+    /** Step 5 review: every way a helper leaves the stack; the tool helper's order is then dropped from the list. */
+    private void leaveHelper() {
+        if (toolHelperId != null && toolHelperId.equals(stack.helper())) {
+            toolHelperDrop = toolHelperId;
+            toolHelperId = null;
+        }
+        if (HEAL_HELPER.equals(stack.helper())) healEnded = true;
+        stack.pop();
+    }
 
     /** The helper leaves the stack; it rests the forecast's look-ahead before it can be pushed again (whatever its end). */
     private void popHelper(long now) {
@@ -724,12 +739,12 @@ public final class Brain extends Node {
             }
             return;
         }
-        if (toolHelperId != null && toolHelperId.equals(stack.helper())) {
-            toolHelperDrop = toolHelperId;
-            toolHelperId = null;
-        }
-        stack.pop();
-        helperRestUntil = now + (long) (io.github.mojolowjo.entropybot.aa.judge.FoodForecast.lookS() * 1000);  // structural: s to ms
+        String h = stack.helper();
+        long until = now + (long) (io.github.mojolowjo.entropybot.aa.judge.FoodForecast.lookS() * 1000);  // structural: s to ms
+        if (HEAL_HELPER.equals(h)) healRestUntil = until;
+        else if (h != null && h.equals(toolHelperId)) toolRestUntil = until;
+        else helperRestUntil = until;
+        leaveHelper();
     }
 
     /**
@@ -747,17 +762,20 @@ public final class Brain extends Node {
         long now = bb.clock.now();
         int toolLeft = bb.in.pickaxes > 0 ? bb.in.pickLeft : -1;
         String oid = o == null ? null : o.id;
-        if (oid == null || !oid.equals(wearOrder) || toolLeft < 0 || toolLeft > wearLeft) {   // a new order or a new pickaxe: measure again
+        // review: a new order, a new pickaxe or one fewer (stored, dropped: no wear): measure again
+        if (oid == null || !oid.equals(wearOrder) || toolLeft < 0 || toolLeft > wearLeft || bb.in.pickaxes != wearPicks) {
             wearOrder = oid;
+            wearPicks = bb.in.pickaxes;
             wearLeft = toolLeft;
             wearAt = now;
         }
         double wear = io.github.mojolowjo.entropybot.aa.judge.ToolForecast.wear(wearLeft, toolLeft, (now - wearAt) / 1000.0);  // structural: ms to s
         return new io.github.mojolowjo.entropybot.aa.judge.JudgeFacts(now, bb.in.food, bb.in.saturation, bb.in.health,
-                carried, left, false, false, false, drain, !JobBoundary.mid(), toolLeft, wear);
+                carried, left, false, false, false, drain, !JobBoundary.mid(), toolLeft, wear, bb.in.hungerDrains);
     }
 
-    /** Step 5: the pickaxe wear measure: which order, its uses left and when it started. */
+    /** Step 5: the pickaxe wear measure: which order, its uses left and when it started (helper time is not counted). */
+    private int wearPicks = -1;
     private String wearOrder;
     private int wearLeft = -1;
     private long wearAt;
@@ -778,7 +796,7 @@ public final class Brain extends Node {
         boolean end = stepEnd.test(bb);
         boolean begins = end && !wasStepEnd;
         wasStepEnd = end;
-        if (!end || firstOrder() == null || now < helperRestUntil && !begins) return false;
+        if (!end || firstOrder() == null || now < Math.min(helperRestUntil, Math.min(healRestUntil, toolRestUntil)) && !begins) return false;
         if (!begins && askedAt >= 0 && now - askedAt < probeHoldMs()) return false;     // review 2: not every tick (costOf is a planner price)
         askedAt = now;
         io.github.mojolowjo.entropybot.aa.judge.JudgeFacts f;
@@ -824,16 +842,31 @@ public final class Brain extends Node {
     /** Step 5: told when the tool helper's order leaves (the game side drops its goal). */
     public java.util.function.Consumer<String> toolHelperEnded = id -> {};
     private String toolHelperId, toolHelperDrop, warnedHeart, warnedTool;
+    private long prevTickForWear = -1;
+    /** Review: a heal that ended without a gained heart is not tried again for that order (no regeneration: gamerule, bar). */
+    private boolean healEnded;
+    private float healFrom = -1;
+    private String healFailedFor, toolTriesFor;
+    private int toolTries;
 
     /** Step 5, after the food forecast at a step end: heal first when hearts are low; a new pickaxe before the old one breaks. */
     private boolean heartsAndTools(Blackboard bb, io.github.mojolowjo.entropybot.aa.judge.JudgeFacts f, String forOrder, long now) {
-        if (now < helperRestUntil) return false;
-        var h = io.github.mojolowjo.entropybot.aa.judge.HeartForecast.at(f);
+        if (healEnded) {                                   // review: did the last heal gain anything?
+            healEnded = false;
+            if (healFrom >= 0 && f.health() <= healFrom) healFailedFor = forOrder;
+        }
+        if (forOrder == null || !forOrder.equals(toolTriesFor)) { toolTriesFor = forOrder; toolTries = 0; }
+        var h = now < healRestUntil ? new io.github.mojolowjo.entropybot.aa.judge.HeartForecast.Verdict(io.github.mojolowjo.entropybot.aa.judge.HeartForecast.Call.NONE, 0, null)
+                : io.github.mojolowjo.entropybot.aa.judge.HeartForecast.at(f);
+        if ((h.call() == io.github.mojolowjo.entropybot.aa.judge.HeartForecast.Call.WAIT || h.call() == io.github.mojolowjo.entropybot.aa.judge.HeartForecast.Call.EAT_WAIT)
+                && forOrder != null && forOrder.equals(healFailedFor))
+            h = new io.github.mojolowjo.entropybot.aa.judge.HeartForecast.Verdict(io.github.mojolowjo.entropybot.aa.judge.HeartForecast.Call.LOW, 0, h.why() + "; the last heal gained nothing");
         if (h.call() == io.github.mojolowjo.entropybot.aa.judge.HeartForecast.Call.WAIT || h.call() == io.github.mojolowjo.entropybot.aa.judge.HeartForecast.Call.EAT_WAIT) {
             int hi = indexOf(HEAL_HELPER);
             bb.fact(HEAL_FACT, h);
             String cannot = hi < 0 ? "no heal helper in this brain" : canStart(bb, desires.get(hi));
             if (cannot == null) {
+                healFrom = f.health();
                 stack.push(HEAL_HELPER, "heal: " + h.why());
                 return true;
             }
@@ -845,24 +878,26 @@ public final class Brain extends Node {
             bb.port.log("brain: " + line);
             bb.port.tellOwner(line);
         }
-        var t = io.github.mojolowjo.entropybot.aa.judge.ToolForecast.at(f);
+        var t = now < toolRestUntil ? new io.github.mojolowjo.entropybot.aa.judge.ToolForecast.Verdict(io.github.mojolowjo.entropybot.aa.judge.ToolForecast.Call.NONE, null)
+                : io.github.mojolowjo.entropybot.aa.judge.ToolForecast.at(f);
         if (t.call() == io.github.mojolowjo.entropybot.aa.judge.ToolForecast.Call.NEW_TOOL) {
             Desire d;
             try {
-                d = toolHelper.apply(bb, t.why());
+                d = toolTries >= io.github.mojolowjo.entropybot.aa.judge.ToolForecast.tries() ? null : toolHelper.apply(bb, t.why());
             } catch (RuntimeException e) {
                 bb.port.log("brain: tool helper failed: " + e);
                 d = null;
             }
             if (d != null) {
                 addHelper(d);
+                toolTries++;                                   // review: a helper that fails or parks is not tried forever
                 toolHelperId = d.id;
                 stack.push(d.id, "new pickaxe: " + t.why());
                 return true;
             }
-            helperRestUntil = now + (long) (io.github.mojolowjo.entropybot.aa.judge.FoodForecast.lookS() * 1000);  // structural: s to ms
+            toolRestUntil = now + (long) (io.github.mojolowjo.entropybot.aa.judge.FoodForecast.lookS() * 1000);  // structural: s to ms
             t = new io.github.mojolowjo.entropybot.aa.judge.ToolForecast.Verdict(io.github.mojolowjo.entropybot.aa.judge.ToolForecast.Call.SHORT,
-                    t.why().replace(": making a new one first", "") + "; I cannot plan a new one");
+                    t.why().replace(": making a new one first", "") + (toolTries > 0 ? "; " + toolTries + " tries to make a new one did not work" : "; I cannot plan a new one"));
         }
         if (t.call() == io.github.mojolowjo.entropybot.aa.judge.ToolForecast.Call.SHORT && forOrder != null && !forOrder.equals(warnedTool)) {
             warnedTool = forOrder;
@@ -886,6 +921,10 @@ public final class Brain extends Node {
 
     /** Step 5: the tool helper's desire leaves at the start of the next tick (never while a pick walks the list). */
     private void dropToolHelper() {
+        if (toolHelperId != null && !toolHelperId.equals(stack.helper())) {   // review: it left some other way (an order's end, aa cancel)
+            toolHelperDrop = toolHelperId;
+            toolHelperId = null;
+        }
         if (toolHelperDrop == null) return;
         String id = toolHelperDrop;
         toolHelperDrop = null;

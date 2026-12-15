@@ -10,7 +10,7 @@ import io.github.mojolowjo.entropybot.aa.brain.Tuning;
  * <ul>
  * <li>{@link Call#WAIT}: the bar is at 18 or more, so the game heals on its own: wait (one half heart every 4 s at the
  *     slowest, the game's natural regeneration; capped at {@code judge.healMaxS}).</li>
- * <li>{@link Call#EAT_WAIT}: the bar is under 18 and the bag has food: eat, then wait.</li>
+ * <li>{@link Call#EAT_WAIT}: the bar is under 18 and the bag's food brings it to 18: eat until it is, then wait.</li>
  * <li>{@link Call#LOW}: under 18 with no food: it cannot heal; say so once and carry on (the death line still guards).</li>
  * </ul>
  * In peaceful (hunger does not drain) the game heals fast on its own: never a call.
@@ -40,12 +40,14 @@ public final class HeartForecast {
     }
 
     public static Verdict at(JudgeFacts f) {
-        if (Double.isNaN(f.drainPerS()) || f.drainPerS() <= 0) return Verdict.NONE;      // peaceful: the game heals it
+        if (!f.hungerDrains()) return Verdict.NONE;          // peaceful: the game heals it (review: the game's fact, not a measured drain)
         if (f.health() >= healBelow()) return Verdict.NONE;
         String hp = "health " + Math.round(f.health()) + " under " + Math.round(healBelow());
         double w = waitS(f.health());
         if (f.food() >= REGEN_FOOD) return new Verdict(Call.WAIT, w, hp + ": healing to " + Math.round(healTo()) + " first (about " + Math.round(w) + " s)");
-        if (f.foodCarried() > 0) return new Verdict(Call.EAT_WAIT, w, hp + ", food " + f.food() + ": eating and healing to " + Math.round(healTo()) + " first");
-        return new Verdict(Call.LOW, 0, hp + " and food " + f.food() + " with no food in the bag: I cannot heal");
+        // review: eating must bring the bar to 18 or the wait heals nothing
+        if (f.foodCarried() > 0 && f.food() + f.foodCarried() >= REGEN_FOOD) return new Verdict(Call.EAT_WAIT, w, hp + ", food " + f.food() + ": eating and healing to " + Math.round(healTo()) + " first");
+        return new Verdict(Call.LOW, 0, hp + " and food " + f.food() + (f.foodCarried() > 0 ? " with too little food in the bag to reach "
+                + REGEN_FOOD : " with no food in the bag") + ": I cannot heal");
     }
 }

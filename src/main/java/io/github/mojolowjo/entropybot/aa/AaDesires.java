@@ -765,7 +765,22 @@ public final class AaDesires {
         RunJob job = new RunJob(Brain.HEAL_HELPER + ".job", TaskKind.WAIT, bb -> {
             if (!(bb.fact(Brain.HEAL_FACT) instanceof io.github.mojolowjo.entropybot.aa.judge.HeartForecast.Verdict v)) return null;
             List<Step> steps = new ArrayList<>();
-            if (v.call() == io.github.mojolowjo.entropybot.aa.judge.HeartForecast.Call.EAT_WAIT) steps.add(new Step.Eat());
+            if (v.call() == io.github.mojolowjo.entropybot.aa.judge.HeartForecast.Call.EAT_WAIT) {
+                // review (step 5): one bite may leave the bar under 18 (no regeneration): eat until the bag's best food reaches it
+                List<Double> bites = new ArrayList<>();
+                for (var e : bb.in.bag.entrySet()) {
+                    double nu = io.github.mojolowjo.entropybot.aa.brain.FoodModel.nutritionOf(e.getKey());
+                    if (nu > 0 && e.getValue() != null) for (int i = 0; i < e.getValue(); i++) bites.add(nu);
+                }
+                bites.sort(java.util.Comparator.reverseOrder());
+                double bar = bb.in.food;
+                for (double nu : bites) {
+                    if (bar >= io.github.mojolowjo.entropybot.aa.judge.HeartForecast.REGEN_FOOD) break;
+                    steps.add(new Step.Eat());
+                    bar += nu;
+                }
+                if (steps.isEmpty()) steps.add(new Step.Eat());   // the bag's food was not read: one meal, the forecast asks again
+            }
             steps.add(new Step.Wait((int) Math.ceil(Math.max(1, v.waitS()))));   // structural: at least one second
             bb.port.log("heal: " + v.why());
             return JobPort.TaskSpec.steps(TaskKind.WAIT, steps, "heal");

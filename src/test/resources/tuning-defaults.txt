@@ -511,6 +511,7 @@ judge.safeStallS	5.0
 judge.safeTries	3.0
 judge.stack	0.0
 judge.tellEveryS	30.0
+judge.toolTries	2.0
 judge.wearMinS	30.0
 junk.hardBand	3.5
 junk.maxWorth	0.015

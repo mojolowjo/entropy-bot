@@ -25,6 +25,9 @@ public final class ToolForecast {
         static final Verdict NONE = new Verdict(Call.NONE, null);
     }
 
+    /** Review: new-pickaxe helpers tried per order before the shortfall is only said. */
+    public static int tries() { return Tuning.i("judge.toolTries"); }
+
     public static Verdict at(JudgeFacts f) {
         double w = f.wearPerS();
         if (Double.isNaN(w) || w <= 0 || f.toolLeft() < 0) return Verdict.NONE;

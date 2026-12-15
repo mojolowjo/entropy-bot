@@ -196,4 +196,68 @@ class TaskStackTest {
         assertEquals(java.util.List.of("goal.stone_pickaxe"), ended);
         assertTrue(br.desires().stream().noneMatch(d -> d.id.equals("goal.stone_pickaxe")));
     }
+
+    /** Review: a new-pickaxe helper that keeps failing is tried judge.toolTries (2) times per order, then only said. */
+    @Test
+    void aFailingPickaxeHelperIsTriedTwiceThenSaid() {
+        Tuning.set("judge.stack", 1);
+        double[] sc = {70, 70};
+        Brain br = new Brain("brain", "t");
+        br.judgeFacts = b -> new JudgeFacts(clock.now(), 20, 5f, 20, 10, 600, false, false, false, 0.01, true, 30, 0.5);
+        br.stepEnd = b -> true;
+        br.toolHelper = (b, why) -> order("goal.stone_pickaxe", sc, 1);
+        br.add(order("goal.a", sc, 0));
+        for (int i = 0; i < 1600; i++) {                     // 400 s: the helper fails each time it starts
+            clock.advance(250);
+            for (int id = 1; id <= port.started.size(); id++)
+                if (port.started.get(id - 1).chain().contains("stone_pickaxe")) port.fail(id, "no way");
+                else port.step(id);
+            br.tick(bb);
+        }
+        assertEquals(2, port.started.stream().filter(t -> t.chain().contains("stone_pickaxe")).count(), port.started.toString());
+        assertTrue(port.told.stream().anyMatch(l -> l.contains("2 tries to make a new one did not work")), port.told.toString());
+        assertTrue(br.desires().stream().noneMatch(d -> d.id.equals("goal.stone_pickaxe")));
+    }
+
+    /** Review: a heal that gains nothing (no regeneration) is not tried again for that order; it is said once. */
+    @Test
+    void aHealThatGainsNothingIsNotRepeated() {
+        Tuning.set("judge.stack", 1);
+        double[] sc = {70};
+        Brain br = new Brain("brain", "t", io.github.mojolowjo.entropybot.aa.AaDesires.heal());
+        bb.in.health = 8;
+        bb.in.food = 20;
+        br.judgeFacts = b -> new JudgeFacts(clock.now(), 20, 5f, bb.in.health, 0, 600, false, false, false, 0.01, true);
+        br.stepEnd = b -> true;
+        br.add(order("goal.a", sc, 0));
+        for (int i = 0; i < 1600; i++) {                     // 400 s; every wait ends with no heart gained
+            clock.advance(250);
+            for (int id = 1; id <= port.started.size(); id++)
+                if (port.started.get(id - 1).chain().contains("wait")) port.done(id, "done");
+                else port.step(id);
+            br.tick(bb);
+        }
+        assertEquals(1, port.started.stream().filter(t -> t.chain().contains("wait")).count(), port.started.toString());
+        assertEquals(1, port.told.stream().filter(l -> l.startsWith("hearts:")).count(), port.told.toString());
+    }
+
+    /** Review lead: a food helper that cannot start (no food, no source) must not keep the pickaxe check resting. */
+    @Test
+    void noFoodSourceDoesNotBlockTheNewPickaxe() {
+        Tuning.set("judge.stack", 1);
+        double[] sc = {70, 70};
+        Brain br = new Brain("brain", "t", new Desire("needs.food", Desire.Kind.UPKEEP,
+                RunJob.of("eat.job", TaskKind.FOOD, List.of(new Step.Obtain("do eat", 1)), "brain"), b -> 50)
+                .infeasible(b -> "no food source known"));
+        br.judgeFacts = b -> new JudgeFacts(clock.now(), 8, 0f, 20, 0, 600, false, false, false, 0.05, true, 30, 0.5);
+        br.stepEnd = b -> true;
+        br.toolHelper = (b, why) -> order("goal.stone_pickaxe", sc, 1);
+        br.add(order("goal.a", sc, 0));
+        for (int i = 0; i < 400; i++) {                      // 100 s: GET_FOOD fails every time it is asked
+            clock.advance(250);
+            for (int id = 1; id <= port.started.size(); id++) port.step(id);
+            br.tick(bb);
+        }
+        assertTrue(port.started.stream().anyMatch(t -> t.chain().contains("stone_pickaxe")), port.started.toString());
+    }
 }

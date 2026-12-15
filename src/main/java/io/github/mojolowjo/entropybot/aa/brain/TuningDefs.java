@@ -172,6 +172,7 @@ final class TuningDefs {
         Tuning.def("judge.healBelow", 12, "judgment step 5 (m0j 2026-12-05, question 5: the lower the hearts, the more likely the next hit kills)", "health under which the task stack heals at a step end before the order goes on");
         Tuning.def("judge.healTo", 18, "judgment step 5 (m0j 2026-12-05)", "health the heal helper waits for");
         Tuning.def("judge.healMaxS", 60, "judgment step 5 (m0j 2026-12-05)", "the longest the heal helper waits in one go");
+        Tuning.def("judge.toolTries", 2, "judgment step 5 review (Sonnet 2026-12-15: a failing new-pickaxe helper retried every minute)", "new-pickaxe helpers tried per order before the bot only says it is short");
         Tuning.def("judge.wearMinS", 30, "judgment step 5 (m0j 2026-12-05: a new pickaxe before it breaks mid-job)", "seconds an order must run before its pickaxe wear per second is trusted");
         Tuning.def("judge.keepHp", 4, "judgment step 4 (m0j 2026-12-05, question 5: the death line, falls exact)", "health a planned drop or a burn must leave (4 = 2 hearts: one more hit)");
         Tuning.def("judge.airMarginS", 3, "judgment step 4 (m0j 2026-12-05, question 5: air)", "seconds of air kept on top of the swim up before the death line sends the bot up");

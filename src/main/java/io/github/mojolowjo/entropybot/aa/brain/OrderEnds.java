@@ -70,6 +70,7 @@ public final class OrderEnds {
             }
         for (var g : Goals.done(bb)) {
             if (!h.carriesOn(g)) brain.remove(g.id(), reachedWhy);
+            if (g.helper) continue;                                             // judgment step 5 review: a helper's goal is no order of the owner's
             h.got("got " + Goals.have(Goals.free(bb, g), g) + " " + g.r.key() + " (goal " + g.n + " done)");
             h.deposit(deposits.weigh(g, "done", bb.in.bag, mainAt));                // helper: the bag to the main chest
         }

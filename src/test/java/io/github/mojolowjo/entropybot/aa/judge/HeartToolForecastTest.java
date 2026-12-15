@@ -19,6 +19,13 @@ class HeartToolForecastTest {
         return new JudgeFacts(0, 20, 5f, 20, 10, workLeftS, false, false, false, 0.01, true, left, wear);
     }
 
+    /** Review: a drain not measured yet is no peaceful world: the game's fact says hunger drains. */
+    @Test
+    void heartsCountBeforeAnyDrainIsMeasured() {
+        var f = new JudgeFacts(0, 20, 0f, 8, 0, 600, false, false, false, Double.NaN, true, -1, Double.NaN, true);
+        assertEquals(HeartForecast.Call.WAIT, HeartForecast.at(f).call());
+    }
+
     @Test
     void peacefulAndHealthyNeedNothing() {
         assertEquals(HeartForecast.Call.NONE, HeartForecast.at(body(4, 10, 0, Double.NaN)).call());
@@ -32,7 +39,10 @@ class HeartToolForecastTest {
         assertEquals(HeartForecast.Call.WAIT, w.call());
         assertEquals(40, w.waitS(), 1e-9);
         assertEquals(60, HeartForecast.at(body(2, 20, 0, 0.01)).waitS(), 1e-9);
-        assertEquals(HeartForecast.Call.EAT_WAIT, HeartForecast.at(body(8, 12, 5, 0.01)).call());
+        assertEquals(HeartForecast.Call.EAT_WAIT, HeartForecast.at(body(8, 12, 6, 0.01)).call());   // 12 + 6 = 18: regeneration
+        var shortFood = HeartForecast.at(body(8, 12, 5, 0.01));                                       // 17: one bite heals nothing
+        assertEquals(HeartForecast.Call.LOW, shortFood.call());
+        assertTrue(shortFood.why().contains("too little food"), shortFood.why());
         var low = HeartForecast.at(body(8, 12, 0, 0.01));
         assertEquals(HeartForecast.Call.LOW, low.call());
         assertTrue(low.why().endsWith("I cannot heal"), low.why());
