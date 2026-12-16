@@ -69,6 +69,26 @@ class DeathLineBrainTest {
     }
 
     @Test
+    void heartsLostWithNoKnownCause_theWayBackRunsThenTheOrder() {
+        // step 6a (stress test B1): no lava, fire, air or fall, but the hearts go: the same one interrupt, the way back
+        Brain br = new Brain("brain", "t", AaDesires.safe());
+        br.add(order("goal.a"));
+        ticks(br, 2);
+        bb.fact(Brain.BODY_FACT, Body.calm(15));
+        bb.fact(Brain.HURT_FACT, new DeathLine.Verdict(DeathLine.Call.HURT, DeathLine.Move.BACK_TO_STEADY,
+                "losing hearts and I don't know why (3.0 health in 6 s, health 15.0); back to 14 64 0"));
+        bb.fact(AaDesires.SAFE_WAY_FACT, List.of(new Step.Walk(14, 64, 0, 0)));
+        ticks(br, 1);
+        assertEquals(Brain.SAFE_HELPER, br.runningDesire().id, port.started.toString());
+        assertEquals(1, starts("goto 14 64 0"));
+        assertEquals(List.of("danger: losing hearts and I don't know why (3.0 health in 6 s, health 15.0); back to 14 64 0; getting safe first"), port.told);
+        bb.fact(Brain.HURT_FACT, DeathLine.Verdict.NONE);   // health holds again
+        bb.fact(AaDesires.SAFE_WAY_FACT, null);
+        ticks(br, 2);
+        assertEquals("goal.a", br.runningDesire().id);
+    }
+
+    @Test
     void withNoWayOutTheOrderRunsOnAndTheDangerIsSaidOnce() {
         Brain br = new Brain("brain", "t", AaDesires.safe());
         br.add(order("goal.a"));

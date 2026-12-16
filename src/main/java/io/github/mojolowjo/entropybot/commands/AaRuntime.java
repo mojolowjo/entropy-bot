@@ -1733,6 +1733,16 @@ public final class AaRuntime implements JobPort {
         return problem;
     }
 
+    /** Step 6a: unknown heart loss (fed each sense) and the fall distance of the last sense (a landed fall is a known cause). */
+    private final io.github.mojolowjo.entropybot.aa.judge.HeartLoss heartLoss = new io.github.mojolowjo.entropybot.aa.judge.HeartLoss();
+    private float lastFallDistance;
+
+    /** Step 6a: the walk back to the newest steady spot on the trail; null when none. */
+    private List<io.github.mojolowjo.entropybot.aa.moves.Step> backToSteady() {
+        int[] c = heartLoss.steadySpot();
+        return c == null ? null : List.of(new io.github.mojolowjo.entropybot.aa.moves.Step.Walk(c[0], c[1], c[2], 0));
+    }
+
     String turnOff(String why) {
         lookRestore();
         slow.reset();                        // AA_STEP3 B
@@ -1954,7 +1964,17 @@ public final class AaRuntime implements JobPort {
             var body = DeathLineLive.body(p);
             bb.fact(io.github.mojolowjo.entropybot.aa.brain.Brain.BODY_FACT, body);
             var v = io.github.mojolowjo.entropybot.aa.judge.DeathLine.at(body);
-            bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.SAFE_WAY_FACT, v.fires() ? DeathLineLive.way(p, v) : null);
+            // step 6a: hearts lost with no known cause (the death line's own, starving, a fall that just landed)
+            boolean known = v.fires() || body.inLava() || body.onFire() || body.inFireBlock() || body.air() <= 0
+                    || in.food <= 0 || lastFallDistance > 3;   // game fact: falls of 3 blocks and less do no damage
+            lastFallDistance = p.fallDistance;
+            heartLoss.sample(bb.clock.now(), p.getHealth(), p.getBlockX(), p.getBlockY(), p.getBlockZ(), known);
+            var hurt = heartLoss.check(bb.clock.now());
+            io.github.mojolowjo.entropybot.aa.judge.HazardCells.set(heartLoss.hazards());
+            bb.fact(io.github.mojolowjo.entropybot.aa.brain.Brain.HURT_FACT, hurt);
+            if (!v.fires() && hurt.fires()) v = hurt;
+            bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.SAFE_WAY_FACT, !v.fires() ? null
+                    : v.move() == io.github.mojolowjo.entropybot.aa.judge.DeathLine.Move.BACK_TO_STEADY ? backToSteady() : DeathLineLive.way(p, v));
         }
         in.freeSlots = s.freeSlots;
         in.foodItems = s.foodItems;

@@ -140,6 +140,11 @@ final class TuningDefs {
         Tuning.def("judge.healMaxS", 60, "judgment step 5 (m0j 2026-12-05)", "the longest the heal helper waits in one go");
         Tuning.def("judge.toolTries", 2, "judgment step 5 review (Sonnet 2026-12-15: a failing new-pickaxe helper retried every minute)", "new-pickaxe helpers tried per order before the bot only says it is short");
         Tuning.def("judge.wearMinS", 30, "judgment step 5 (m0j 2026-12-05: a new pickaxe before it breaks mid-job)", "seconds an order must run before its pickaxe wear per second is trusted");
+        Tuning.def("judge.lossHp", 3, "judgment 6a (stress test B1, m0j 2026-12-16: build 6a)", "health lost with no known cause within judge.lossWindowS that sends the bot back to a steady spot");
+        Tuning.def("judge.lossWindowS", 6, "judgment 6a (stress test B1)", "seconds over which unknown heart loss is added up");
+        Tuning.def("judge.steadyS", 3, "judgment 6a (stress test B1)", "seconds health must hold before and after a cell for it to count as a steady spot to go back to");
+        Tuning.def("judge.hazardS", 600, "judgment 6a (stress test B1: mark the spot as a hazard for nav)", "seconds a cell where hearts went with no known cause stays a hazard for the route search");
+        Tuning.def("judge.hazardCost", 10, "judgment 6a (stress test B1)", "cost factor the route search puts on a hazard cell and its neighbours");
         Tuning.def("judge.keepHp", 4, "judgment step 4 (m0j 2026-12-05, question 5: the death line, falls exact)", "health a planned drop or a burn must leave (4 = 2 hearts: one more hit)");
         Tuning.def("judge.airMarginS", 3, "judgment step 4 (m0j 2026-12-05, question 5: air)", "seconds of air kept on top of the swim up before the death line sends the bot up");
         Tuning.def("judge.airSpare", 0.25, "judgment step 4 (m0j 2026-12-05, question 3's overshoot for air)", "the share added to the swim-up time (currents, a block in the way)");

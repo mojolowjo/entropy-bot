@@ -132,8 +132,25 @@ final class LiveRoute {
         context.startX = feet.x;                                               // 4-block jumps review 2: none from where it stands
         context.startY = feet.y;
         context.startZ = feet.z;
-        AStarPathFinder f = new AStarPathFinder(feet, feet.x, feet.y, feet.z, goal, Favoring.none(), context).costQuery(MAX_NODES, Double.POSITIVE_INFINITY);
+        AStarPathFinder f = new AStarPathFinder(feet, feet.x, feet.y, feet.z, goal, hazards(), context).costQuery(MAX_NODES, Double.POSITIVE_INFINITY);
         return f.calculate(PRIMARY_MS, FAILURE_MS);
+    }
+
+    /** Judgment step 6a: the cells where hearts went with no known cause, and their neighbours, cost judge.hazardCost times more. */
+    static Favoring hazards() {
+        var cells = io.github.mojolowjo.entropybot.aa.judge.HazardCells.get();
+        if (cells.isEmpty()) return Favoring.none();
+        Favoring f = Favoring.none();
+        double k = Tuning.get("judge.hazardCost");
+        java.util.Set<Long> done = new java.util.HashSet<>();
+        for (var h : cells)
+            for (int dx = -1; dx <= 1; dx++)                // structural: the cell and its 26 neighbours
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dz = -1; dz <= 1; dz++) {
+                        long hash = io.github.mojolowjo.entropybot.nav.util.BetterBlockPos.longHash(h.x() + dx, h.y() + dy, h.z() + dz);
+                        if (done.add(hash)) f.multiply(hash, k);
+                    }
+        return f;
     }
 
     /** The move asked again before it starts: null when it is still possible and still lands where planned. */

@@ -18,8 +18,10 @@ import io.github.mojolowjo.entropybot.aa.brain.Tuning;
  * <li>{@link Call#FALL}: falling, and the landing (the game's fall damage, {@link #fallDamage}) takes every heart left.
  *     There is no hand to stop it yet (a water bucket), so the answer is to say it. Falls are checked before acting by
  *     {@link #maxDrop}: the route never plans a drop that would leave fewer than {@code judge.keepHp}.</li>
+ * <li>{@link Call#HURT} (step 6a): hearts falling with no known cause ({@link HeartLoss}); asked only when none of the
+ *     above holds.</li>
  * </ul>
- * Order when several hold: lava, fire, air, fall (the fastest heart loss first).
+ * Order when several hold: lava, fire, air, fall, hurt (the fastest heart loss first; the unknown last).
  *
  * <p>Pure (JUnit: DeathLineTest, JudgeScenariosTest). Loader notes: none (the adapter reads LocalPlayer air supply,
  * isInLava, isOnFire, fallDistance and the block column above the eyes).
@@ -27,10 +29,10 @@ import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 public final class DeathLine {
     private DeathLine() {}
 
-    public enum Call { NONE, LAVA, FIRE, AIR, FALL }
+    public enum Call { NONE, LAVA, FIRE, AIR, FALL, HURT }
 
-    /** The way out the adapter looks for: up to air, out of the hot cell, or none (say it). */
-    public enum Move { NONE, UP_TO_AIR, OUT_OF_HEAT }
+    /** The way out the adapter looks for: up to air, out of the hot cell, back to a steady spot ({@link HeartLoss}), or none (say it). */
+    public enum Move { NONE, UP_TO_AIR, OUT_OF_HEAT, BACK_TO_STEADY }
 
     /**
      * The body's facts. {@code air}/{@code maxAir}: the game's air supply in ticks; {@code waterAbove}: water cells from

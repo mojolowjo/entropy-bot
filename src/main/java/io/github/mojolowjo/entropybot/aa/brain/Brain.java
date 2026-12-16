@@ -302,9 +302,14 @@ public final class Brain extends Node {
     /** Blackboard facts: the body (DeathLine.Body, the adapter's each sense) and the last verdict (DeathLine.Verdict). */
     public static final String BODY_FACT = "judge.body";
     public static final String LINE_FACT = "judge.line";
-    /** The death line's verdict for the facts; a test world sets its own. */
-    public java.util.function.Function<Blackboard, DeathLine.Verdict> deathLine =
-            b -> b.fact(BODY_FACT) instanceof DeathLine.Body body ? DeathLine.at(body) : DeathLine.Verdict.NONE;
+    /** Step 6a: blackboard fact, the unknown heart loss verdict (HeartLoss.check, the adapter's each sense). */
+    public static final String HURT_FACT = "judge.hurt";
+    /** The death line's verdict for the facts (the known causes first, then hearts lost with no known cause); a test world sets its own. */
+    public java.util.function.Function<Blackboard, DeathLine.Verdict> deathLine = b -> {
+        DeathLine.Verdict v = b.fact(BODY_FACT) instanceof DeathLine.Body body ? DeathLine.at(body) : DeathLine.Verdict.NONE;
+        if (!v.fires() && b.fact(HURT_FACT) instanceof DeathLine.Verdict h) v = h;
+        return v;
+    };
     private DeathLine.Verdict lastLine = DeathLine.Verdict.NONE;
     private long safeRestUntil = -1;
     /** Review 4: when each kind was last said (the throttle is per kind), and the ways out that ended with the line still on. */
