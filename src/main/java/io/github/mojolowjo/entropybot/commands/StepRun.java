@@ -141,6 +141,7 @@ public final class StepRun {
             String type = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString();
             if (!food.containsKey(type) || !allowed.contains(type)) continue;
             if (io.github.mojolowjo.entropybot.engine.Hostility.protectedMob(e) || e.hasCustomName() || (e instanceof AgeableMob am && am.isBaby())) continue;
+            if (FoodOwnersLive.refuse(mc.level, e.getBlockX(), e.getBlockY(), e.getBlockZ()) != null) continue;   // judgment 8: a pen outside m0j's areas
             out.merge(type.substring(type.indexOf(':') + 1), 1, Integer::sum);
         }
         return out;

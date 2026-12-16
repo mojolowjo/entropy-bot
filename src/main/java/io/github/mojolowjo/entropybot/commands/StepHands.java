@@ -3260,6 +3260,7 @@ public final class StepHands implements Steps.Hands {
             if (!BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString().equals(h.type())) continue;
             if (h.at() != null && Math.hypot(e.getX() - h.at()[0], e.getZ() - h.at()[1]) > atR) continue;
             if (io.github.mojolowjo.entropybot.engine.Hostility.protectedMob(e) || e.hasCustomName() || (e instanceof AgeableMob am && am.isBaby())) continue;
+            if (FoodOwnersLive.refuse(mc.level, e.getBlockX(), e.getBlockY(), e.getBlockZ()) != null) continue;   // judgment 8: a pen outside m0j's areas
             double d = p.distanceTo(e);
             if (d < bestD) { bestD = d; best = e; }
         }

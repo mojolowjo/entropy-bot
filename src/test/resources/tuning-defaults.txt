@@ -453,6 +453,8 @@ judge.keepHp	4.0
 judge.lossHp	3.0
 judge.lossWindowS	6.0
 judge.outRadius	4.0
+judge.penScan	8.0
+judge.penSides	3.0
 judge.safeMaxS	20.0
 judge.safeRetryS	2.0
 judge.safeStallS	5.0

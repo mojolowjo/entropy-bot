@@ -254,6 +254,7 @@ public final class AaRuntime implements JobPort {
         long game = lv.getGameTime() * 50;  // game fact: a game tick is 50 ms
         for (var r : sg.animals(dim, null)) {
             String type = r.id().startsWith("minecraft:") ? r.id().substring(10) : r.id();
+            if (FoodOwnersLive.refuse(lv, r.x(), r.y(), r.z()) != null) continue;   // judgment 8: a herd in a pen outside m0j's areas
             out.add(new io.github.mojolowjo.entropybot.aa.FoodOptions.Herd(type, r.x(), r.y(), r.z(), r.count(),
                     io.github.mojolowjo.entropybot.sense.Sightings.confidence(r, game), Math.sqrt(Jobs.distSq(me, new int[]{r.x(), r.y(), r.z()}))));
         }
@@ -303,6 +304,7 @@ public final class AaRuntime implements JobPort {
         for (var e : lv.getEntitiesOfClass(net.minecraft.world.entity.animal.Animal.class, p.getBoundingBox().inflate(io.github.mojolowjo.entropybot.commands.StepRun.animalRange()))) {
             String type = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath();
             if (!animals.containsKey(type) || e.isBaby() || e.hasCustomName() || io.github.mojolowjo.entropybot.engine.Hostility.protectedMob(e)) continue;
+            if (FoodOwnersLive.refuse(lv, e.getBlockX(), e.getBlockY(), e.getBlockZ()) != null) continue;   // judgment 8: a pen outside m0j's areas
             nearest = Math.min(nearest, p.distanceTo(e));
         }
         if (nearest < Double.MAX_VALUE) huntDist = nearest;
@@ -1295,6 +1297,7 @@ public final class AaRuntime implements JobPort {
             int[] me = Jobs.here(p);
             for (var e : mc.level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, p.getBoundingBox().inflate(io.github.mojolowjo.entropybot.commands.StepRun.animalRange()))) {
                 if (!e.isAlive() || !net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString().equals(type)) continue;
+                if (e.hasCustomName() || FoodOwnersLive.refuse(mc.level, e.getBlockX(), e.getBlockY(), e.getBlockZ()) != null) continue;   // judgment 8: named, or a pen outside m0j's areas
                 out.add(new io.github.mojolowjo.entropybot.aa.NeedChain.Mob(type, e.getBlockX(), e.getBlockY(), e.getBlockZ(), p.distanceTo(e)));
             }
             for (var h : herds(mc.level, me)) {
