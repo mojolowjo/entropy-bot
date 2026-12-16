@@ -1807,6 +1807,46 @@ public final class AaRuntime implements JobPort {
         return notes.isEmpty() ? "no notes" : "notes: " + String.join(" | ", notes);
     }
 
+    /**
+     * Judgment 6d (m0j 2026-12-16): where a finished line comes back to: m0j when seen (within 3 blocks), else the spot m0j
+     * set in this dimension (aa spot here), else the main chest (within 2); null when none is known.
+     */
+    private io.github.mojolowjo.entropybot.aa.AaDesires.BackTo backTo(int[] owner, String dim) {
+        if (owner != null) return new io.github.mojolowjo.entropybot.aa.AaDesires.BackTo(owner[0], owner[1], owner[2], "you", 3);   // structural: stop 3 blocks from m0j
+        var spot = Core.INSTANCE.knowledge.places().get(SPOT);
+        if (spot != null && dim.equals(Jobs.dimOf(spot))) {
+            int[] p = Jobs.pos(spot);
+            return new io.github.mojolowjo.entropybot.aa.AaDesires.BackTo(p[0], p[1], p[2], "the spot", 1);
+        }
+        if (io.github.mojolowjo.entropybot.aa.brain.MainChest.of(bb) instanceof io.github.mojolowjo.entropybot.aa.brain.MainChest.Known k)
+            return new io.github.mojolowjo.entropybot.aa.AaDesires.BackTo(k.x(), k.y(), k.z(), "the main chest", 2);   // structural: next to the chest
+        return null;
+    }
+
+    /** Judgment 6d: the place name of the spot a finished line comes back to when m0j is not seen. */
+    static final String SPOT = "spot";
+
+    /** aa spot here|clear: set or clear where a finished line comes back to when you are not seen (saved with the places). */
+    String spot(String arg) {
+        String a = arg == null ? "" : arg.trim().toLowerCase(java.util.Locale.ROOT);
+        long now = System.currentTimeMillis();
+        if (a.equals("clear")) {
+            Core.INSTANCE.knowledge.put("{\"places\":{\"" + SPOT + "\":null}}", now);
+            return "spot cleared: a finished line comes back to you, else the main chest";
+        }
+        if (!a.equals("here")) {
+            var sp = Core.INSTANCE.knowledge.places().get(SPOT);
+            return sp == null ? "no spot set (aa spot here sets it where I stand)" : "spot: " + Jobs.fmt(Jobs.pos(sp)) + " in " + Jobs.dimOf(sp);
+        }
+        var p = Minecraft.getInstance().player;
+        if (p == null) return "error: not in a world";
+        String dim = p.level().dimension().location().toString();
+        Core.INSTANCE.knowledge.put("{\"places\":{\"" + SPOT + "\":{\"x\":" + p.getBlockX() + ",\"y\":" + p.getBlockY() + ",\"z\":" + p.getBlockZ()
+                + ",\"dim\":\"" + dim + "\"}}}", now);
+        LOG.info("[entropybot] aa: spot set at {} {} {} in {}", p.getBlockX(), p.getBlockY(), p.getBlockZ(), dim);
+        return "spot set here (" + p.getBlockX() + " " + p.getBlockY() + " " + p.getBlockZ() + "): a finished line comes back here when I can't see you";
+    }
+
     String turnOff(String why) {
         lookRestore();
         slow.reset();                        // AA_STEP3 B
@@ -2100,6 +2140,7 @@ public final class AaRuntime implements JobPort {
         in.sightAtMs = io.github.mojolowjo.entropybot.aa.core.Inputs.sightAt(c.nearby.readSince(nowMs), io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE.arrivalsReadAt());
         areaFacts(in, me);                                      // AREAS: the labelled places as facts (the same tick as in.pos)
         in.ownerOnline = s.ownerOnline;
+        bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.BACK_FACT, backTo(s.ownerOnline ? s.ownerPos : null, mc.level.dimension().location().toString()));   // judgment 6d
         in.hungerDrains = mc.level.getDifficulty() != net.minecraft.world.Difficulty.PEACEFUL;
         in.menuOpen = mc.screen != null && !chainRunning() && !c.stepRun.running() && !c.jobs.running();
         in.parked = s.parked;

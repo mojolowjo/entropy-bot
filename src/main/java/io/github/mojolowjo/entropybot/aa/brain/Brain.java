@@ -100,8 +100,11 @@ public final class Brain extends Node {
 
     /** B4 (aa cancel / a goal reached): the desire leaves the list (halted if it runs); false when no such id. */
     public boolean remove(String id, String why) {
+        boolean wasOrder = stack.orders().contains(id);
         stack.remove(id);
         cuts.forget(id);
+        // judgment 6d: the line ends with an order met: come back (a -d line ends at the chest: its deposit was the last; a cancel or skip: stays)
+        if (wasOrder) lineDone = stack.orders().isEmpty() && why != null && (why.contains("reached") || why.startsWith("build done"));
         if (id.equals(warnedFor)) warnedFor = null;
         if (id.equals(warnedHeart)) warnedHeart = null;
         if (id.equals(warnedTool)) warnedTool = null;
@@ -237,6 +240,27 @@ public final class Brain extends Node {
     }
 
     /** Judgment step 2: the stack's orders that can run now (not parked, not cooling, wanted), first given first. */
+    /** Judgment 6d: the helper that brings a finished line back (AaDesires.back). */
+    public static final String BACK_HELPER = "judge.back";
+    /** Judgment 6d: the line ended with an order met; the back helper is pushed once while the line stays empty. */
+    private boolean lineDone;
+
+    /** Judgment 6d: the line ended with an order met and nothing else waits: push the back helper (said once). */
+    private void backCheck(Blackboard bb) {
+        if (!lineDone) return;
+        if (!stack.orders().isEmpty()) { lineDone = false; return; }
+        if (stack.helper() != null || pausedWhy != null) return;
+        lineDone = false;
+        int bi = indexOf(BACK_HELPER);
+        if (bi < 0) return;
+        String cannot = canStart(bb, desires.get(bi));
+        String where = bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.BACK_FACT) instanceof io.github.mojolowjo.entropybot.aa.AaDesires.BackTo t ? t.words() : null;
+        String line = cannot == null ? "orders done: coming back to " + where : "orders done; staying here: " + cannot;
+        bb.port.log("brain: " + line);
+        bb.port.tellOwner(line);
+        if (cannot == null) stack.push(BACK_HELPER, "back: the line is done");
+    }
+
     private void stackOrder(List<Scored> all, Desire not, List<Integer> order, long nowMs) {
         if (pausedWhy != null) {                           // aa pause: only the death line's way out runs
             int si = SAFE_HELPER.equals(stack.helper()) ? indexOf(SAFE_HELPER) : -1;
@@ -249,7 +273,7 @@ public final class Brain extends Node {
             if (s.d().kind == Desire.Kind.OWNER && s.skip() == null && s.d() != not) at.put(s.d().id, i);
         }
         String h = stack.helper();
-        if (h != null && stack.orders().isEmpty() && !h.equals(SAFE_HELPER)) {   // a helper serves an order: none left, none needed (the death line serves the bot)
+        if (h != null && stack.orders().isEmpty() && !h.equals(SAFE_HELPER) && !h.equals(BACK_HELPER)) {   // a helper serves an order: none left, none needed (the death line serves the bot)
             leaveHelper();
             h = null;
         }
@@ -420,8 +444,41 @@ public final class Brain extends Node {
         stack.pop();
     }
 
+    /** 6d (stress test C2): the bag at the last step end it was full, and the order it was full for. */
+    private java.util.Map<String, Integer> fullBag;
+    private String fullFor;
+
+    /**
+     * 6d (stress test C2: "at about 2300 the bag is full ... it mines forever"): a full bag at two step ends in a row with
+     * nothing gained between them holds the order judge.bagRestS seconds, said; the next order runs. Delivering to the
+     * main chest mid-order is not built: it changes how an order counts (the bag vs the chest), m0j's call.
+     */
+    private void bagCheck(Blackboard bb, long now) {
+        Desire r = runningDesire();
+        Desire first = r != null && r.kind == Desire.Kind.OWNER ? r : firstOrder();
+        if (first == null || bb.in.freeSlots > 0) { fullBag = null; fullFor = null; return; }
+        java.util.Map<String, Integer> bag = java.util.Map.copyOf(bb.in.bag);
+        boolean again = first.id.equals(fullFor) && fullBag != null && !io.github.mojolowjo.entropybot.aa.judge.CutCounter.gainedOver(bag, fullBag);
+        fullBag = bag;
+        fullFor = first.id;
+        if (!again) return;
+        fullBag = null;
+        fullFor = null;
+        long restMs = (long) (Tuning.get("judge.bagRestS") * 1000);   // structural: s to ms
+        failures.rest(first.id, restMs, now, "the bag is full");
+        if (first == r) halt("the bag is full");
+        long min = Math.round(restMs / 60000.0);   // structural: ms per minute
+        String line = "order " + first.id + ": my bag is full and nothing more fits; held " + min + " min, the next order runs (empty my bag, or aa skip)";
+        bb.port.log("brain: " + line);
+        bb.port.tellOwner(line);
+    }
+
     /** The helper leaves the stack; it rests the forecast's look-ahead before it can be pushed again (whatever its end). */
     private void popHelper(long now) {
+        if (BACK_HELPER.equals(stack.helper())) {          // 6d: the walk back is no forecast's helper: nothing rests
+            leaveHelper();
+            return;
+        }
         if (SAFE_HELPER.equals(stack.helper())) {          // step 4: a way out that ended with the line still on waits a moment
             stack.pop();
             if (lastLine.fires()) {
@@ -487,6 +544,7 @@ public final class Brain extends Node {
         boolean end = stepEnd.test(bb);
         boolean begins = end && !wasStepEnd;
         wasStepEnd = end;
+        if (begins) bagCheck(bb, now);
         if (!end || firstOrder() == null || now < Math.min(helperRestUntil, Math.min(healRestUntil, toolRestUntil)) && !begins) return false;
         if (!begins && askedAt >= 0 && now - askedAt < probeHoldMs()) return false;     // review 2: not every tick (costOf is a planner price)
         askedAt = now;
@@ -660,6 +718,7 @@ public final class Brain extends Node {
     private Status choose(Blackboard bb, long now, Desire not) {
         deathCheck(bb, now);                              // step 4: the death line first, idle or not
         if (stack.helper() == null) stackHelper(bb, now);  // step 3: a meal before the next order starts
+        backCheck(bb);                                     // 6d: a finished line comes back
         List<Scored> all = scoreAll(bb);
         lastScored = all;
         List<Integer> order = new ArrayList<>();

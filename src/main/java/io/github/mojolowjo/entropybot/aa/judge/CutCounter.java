@@ -68,6 +68,8 @@ public final class CutCounter {
     }
 
     /** More of any item than before (eating and wear only take away: no gain). */
+    public static boolean gainedOver(Map<String, Integer> now, Map<String, Integer> was) { return gained(now, was); }
+
     static boolean gained(Map<String, Integer> now, Map<String, Integer> was) {
         for (var e : now.entrySet()) {
             Integer before = was.get(e.getKey());

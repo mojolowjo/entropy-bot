@@ -179,6 +179,37 @@ public final class AaDesires {
                 .met(bb -> !lineFires(bb));
     }
 
+    /** Judgment 6d: blackboard fact, where a finished line ends ({@link BackTo}); null: nowhere known. */
+    public static final String BACK_FACT = "judge.backTo";
+
+    /** Judgment 6d: the place a finished line comes back to, its words ("you", "the spot", "the main chest"), and how near is there. */
+    public record BackTo(int x, int y, int z, String words, int near) {}
+
+    /**
+     * Judgment 6d (m0j 2026-12-16: "by default lets have it come back to me ... Otherwise, it should go where the main
+     * chest is or a default spot I give it"): when the line of orders ends with an order met, the stack pushes this helper:
+     * walk to m0j (seen online), else the spot m0j set (aa spot here), else the main chest; met within its {@code near}
+     * blocks. A -d line ends at the chest by its own deposit and is not brought back.
+     */
+    public static Desire back() {
+        RunJob job = new RunJob(Brain.BACK_HELPER + ".job", TaskKind.EXPLORE, bb -> {
+            if (!(bb.fact(BACK_FACT) instanceof BackTo t)) return null;
+            bb.port.log("line done: back to " + t.words() + " at " + t.x() + " " + t.y() + " " + t.z());
+            return JobPort.TaskSpec.steps(TaskKind.EXPLORE, List.of(new Step.Walk(t.x(), t.y(), t.z(), t.near())), "back to " + t.words());
+        });
+        return new Desire(Brain.BACK_HELPER, Desire.Kind.UPKEEP, job, bb -> backNear(bb) ? -1 : 1)
+                .infeasible(bb -> bb.fact(BACK_FACT) instanceof BackTo ? null : "nowhere to come back to (you are not seen, no spot set, no main chest known)")
+                .met(AaDesires::backNear);
+    }
+
+    /** At the back-to place (within its near), or none known. */
+    static boolean backNear(Blackboard bb) {
+        if (!(bb.fact(BACK_FACT) instanceof BackTo t) || bb.in.pos == null || bb.in.pos.length < 3) return false;   // structural: x y z
+        int[] p = bb.in.pos;
+        long dx = p[0] - t.x(), dy = p[1] - t.y(), dz = p[2] - t.z();
+        return dx * dx + dy * dy + dz * dz <= (long) t.near() * t.near();
+    }
+
     /**
      * Judgment step 5 (plans/judgment.md build order 5): the heal helper. Runs only when the task stack pushes it at a
      * step end (HeartForecast): eat first when the bar is under 18 (the game heals only at 18 and over), then wait for the
@@ -223,6 +254,7 @@ public final class AaDesires {
         for (Need r : rungs) ds.add(need(r));
         ds.add(safe());             // judgment step 4: the death line's way out
         ds.add(heal());             // judgment step 5: heal at a step end when hearts are low
+        ds.add(back());             // judgment 6d: a finished line comes back to m0j, the spot or the main chest
         Brain brain = new Brain("brain", "the task stack", ds.toArray(new Desire[0]));
         for (Need r : rungs) r.bindFailures(brain.failures);          // the pickers' and the Ways rows' memories
         return brain;
