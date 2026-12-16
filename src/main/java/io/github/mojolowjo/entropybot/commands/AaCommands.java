@@ -65,6 +65,7 @@ final class AaCommands {
         v("skip", (c, aa, vb, a) -> aa.skip(a), f(O, "skip [item]", "drop that order, or the one running now; the next runs"));
         v("pause", (c, aa, vb, a) -> aa.pause(), f(O, "pause", "hold every order where it is (kept) until aa resume"));
         v("resume", (c, aa, vb, a) -> aa.resume(), f(O, "resume", "the held orders run again"));
+        v("stop", (c, aa, vb, a) -> aa.stopAll(), f(O, "stop", "pause's second word: clear every order, then clean up"));
         v("notes", (c, aa, vb, a) -> aa.notesText(a), f(O, "notes [clear]", "what I skipped and why (no material found)"));
         v("spot", (c, aa, vb, a) -> aa.spot(a), f(O, "spot [here|clear]", "where done orders come back to when I can't see you"));
         // kept short: the aa help is at the whisper cap. "all" = the whole bag; a -d order's amount stays (DropPlan)

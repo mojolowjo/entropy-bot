@@ -4477,6 +4477,19 @@ public final class AaRuntime implements JobPort {
         return "paused: every order holds where it is (" + tree.brain.stack().orders().size() + " in line); aa resume runs them again";
     }
 
+    /**
+     * m0j 2026-12-16 (stress-test decision 4: "freeze, keep everything; a second word clears and cleans up"): aa pause is the
+     * freeze; aa stop clears every order (as aa cancel all), lifts the pause and starts the cleanup: the put-back of what
+     * the bot broke within the default radius (aa restore). The ledger itself is kept.
+     */
+    String stopAll() {
+        String cancelled = cancel("all");
+        tree.brain.resume();
+        String clean = order("restore", List.of(new io.github.mojolowjo.entropybot.aa.moves.Step.PutBack(io.github.mojolowjo.entropybot.restore.RestorePlan.nowDefault())));
+        LOG.info("[entropybot] aa: stop: {}; cleanup: {}", cancelled, clean);
+        return "stopped: " + cancelled + "; cleanup: " + clean;
+    }
+
     String resume() {
         if (tree.brain.paused() == null) return "not paused";
         tree.brain.resume();
