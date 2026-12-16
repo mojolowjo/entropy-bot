@@ -435,6 +435,7 @@ judge.airBlindS	8.0
 judge.airMarginS	3.0
 judge.airScan	24.0
 judge.airSpare	0.25
+judge.backMaxS	300.0
 judge.bagRestS	300.0
 judge.burnS	8.0
 judge.cutLimit	3.0

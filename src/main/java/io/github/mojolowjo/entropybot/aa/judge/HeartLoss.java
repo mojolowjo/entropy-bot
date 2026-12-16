@@ -38,6 +38,9 @@ public final class HeartLoss {
     /** When health last fell (ms); -1 never. */
     private long lastDropAt = -1;
     private boolean firing;
+    /** The steady cell the way back was given for this run of losses; reached = the run is over (no walking further back). */
+    private int[] target;
+    static final int JUMP = 8;   // structural: blocks between two senses that are a teleport or a respawn, not a walk
 
     static final int TRAIL = 16;  // structural: steady spots kept (the way back needs only the last few)
 
@@ -48,7 +51,13 @@ public final class HeartLoss {
 
     /** One sense. {@code known}: a known cause (the death line's own, starving, a landed fall) explains a drop now. */
     public void sample(long now, float hp, int x, int y, int z, boolean known) {
+        if (last != null && Math.abs(x - last.x()) + Math.abs(y - last.y()) + Math.abs(z - last.z()) > JUMP) reset();   // review: a teleport
         Sample s = new Sample(now, hp, x, y, z, known);
+        if (target != null && target[0] == x && target[1] == y && target[2] == z) {   // review: back at the steady cell: this run is over
+            window.clear();
+            target = null;
+            firing = false;
+        }
         boolean dropped = last != null && hp < last.hp();
         if (dropped) {
             lastDropAt = now;
@@ -89,13 +98,15 @@ public final class HeartLoss {
         boolean fires = last != null && (lost >= lossHp() || lost > 0 && last.hp() <= DeathLine.keepHp());
         if (!fires) {
             firing = false;
+            target = null;
             return DeathLine.Verdict.NONE;
         }
         if (!firing) {
             firing = true;
             hazards.add(new Hazard(last.x(), last.y(), last.z(), now + (long) (hazardS() * 1000)));   // structural: s to ms
         }
-        int[] back = steadySpot();
+        if (target == null) target = steadySpot();          // review: one way back per run of losses, not a cell further each time
+        int[] back = target == null ? null : target.clone();
         String why = "losing hearts and I don't know why (" + round1(lost) + " health in " + Math.round(lossWindowS())
                 + " s, health " + round1(last.hp()) + ")";
         return new DeathLine.Verdict(DeathLine.Call.HURT, back == null ? DeathLine.Move.NONE : DeathLine.Move.BACK_TO_STEADY,
@@ -111,6 +122,16 @@ public final class HeartLoss {
             if (!(cell[0] == last.x() && cell[1] == last.y() && cell[2] == last.z()) && !hazardAt(cell)) return cell;
         }
         return null;
+    }
+
+    /** Review: a death, a respawn, a new dimension or a teleport: the trail and the losses start again (hazards stay). */
+    public void reset() {
+        window.clear();
+        trail.clear();
+        last = null;
+        lastDropAt = -1;
+        firing = false;
+        target = null;
     }
 
     /** The cells to keep away from (the route search prices them up), newest last. */

@@ -195,7 +195,8 @@ public final class AaDesires {
         RunJob job = new RunJob(Brain.BACK_HELPER + ".job", TaskKind.EXPLORE, bb -> {
             if (!(bb.fact(BACK_FACT) instanceof BackTo t)) return null;
             bb.port.log("line done: back to " + t.words() + " at " + t.x() + " " + t.y() + " " + t.z());
-            return JobPort.TaskSpec.steps(TaskKind.EXPLORE, List.of(new Step.Walk(t.x(), t.y(), t.z(), t.near())), "back to " + t.words());
+            return JobPort.TaskSpec.steps(TaskKind.EXPLORE, List.of(new Step.Walk(t.x(), t.y(), t.z(), t.near())), "back to " + t.words(),
+                    Tuning.l("judge.backMaxS") * 1000L, Tuning.l("judge.safeStallS") * 1000L * 6);   // structural: s to ms; review: never an endless chase
         });
         return new Desire(Brain.BACK_HELPER, Desire.Kind.UPKEEP, job, bb -> backNear(bb) ? -1 : 1)
                 .infeasible(bb -> bb.fact(BACK_FACT) instanceof BackTo ? null : "nowhere to come back to (you are not seen, no spot set, no main chest known)")
@@ -220,12 +221,15 @@ public final class AaDesires {
                 .infeasible(bb -> bb.fact(CLEAN_FACT) instanceof Integer ? null : "nothing of mine to take down or put back here");
     }
 
+    static final int BACK_DY = 4;   // structural: blocks up or down that still count as "back"
+
     /** At the back-to place (within its near), or none known. */
     static boolean backNear(Blackboard bb) {
         if (!(bb.fact(BACK_FACT) instanceof BackTo t) || bb.in.pos == null || bb.in.pos.length < 3) return false;   // structural: x y z
         int[] p = bb.in.pos;
-        long dx = p[0] - t.x(), dy = p[1] - t.y(), dz = p[2] - t.z();
-        return dx * dx + dy * dy + dz * dz <= (long) t.near() * t.near();
+        long dx = p[0] - t.x(), dz = p[2] - t.z();
+        // review: flat distance (the walk's near is flat) with a few blocks up or down (m0j on a step, in a hole)
+        return dx * dx + dz * dz <= (long) (t.near() + 1) * (t.near() + 1) && Math.abs(p[1] - t.y()) <= BACK_DY;
     }
 
     /**

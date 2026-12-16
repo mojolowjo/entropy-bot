@@ -1739,6 +1739,7 @@ public final class AaRuntime implements JobPort {
     /** Step 6a: unknown heart loss (fed each sense) and the fall distance of the last sense (a landed fall is a known cause). */
     private final io.github.mojolowjo.entropybot.aa.judge.HeartLoss heartLoss = new io.github.mojolowjo.entropybot.aa.judge.HeartLoss();
     private float lastFallDistance;
+    private String heartLossDim;
 
     /** Step 6a: the walk back to the newest steady spot on the trail; null when none. */
     private List<io.github.mojolowjo.entropybot.aa.moves.Step> backToSteady() {
@@ -1826,6 +1827,14 @@ public final class AaRuntime implements JobPort {
         return null;
     }
 
+    /** Review (6d): m0j's cell only when m0j stands in this level (not the last fix, not another dimension); else null. */
+    private int[] ownerHere(Minecraft mc) {
+        String owner = c.owner();
+        for (net.minecraft.world.entity.player.Player o : mc.level.players())
+            if (owner != null && o.getGameProfile().getName().equalsIgnoreCase(owner) && !o.isRemoved()) return new int[]{o.getBlockX(), o.getBlockY(), o.getBlockZ()};
+        return null;
+    }
+
     /** Judgment 6d: the place name of the spot a finished line comes back to when m0j is not seen. */
     static final String SPOT = "spot";
 
@@ -1866,7 +1875,9 @@ public final class AaRuntime implements JobPort {
                 : tree.brain.stack().orders().isEmpty() ? null : tree.brain.stack().orders().get(0);
         var src = p.getLastDamageSource();
         String cause = src == null ? null : src.getMsgId();
-        death = new Death(Jobs.here(p), io.github.mojolowjo.entropybot.guard.Guard.dimOf(p.level()), Map.copyOf(bb.in.bag), order, cause, now);
+        heartLoss.reset();                                  // review: the trail and the losses end with the life
+        Map<String, Integer> bag = death != null ? death.bag() : Map.copyOf(bb.in.bag);   // review: a second death before the first was judged keeps the first bag
+        death = new Death(Jobs.here(p), io.github.mojolowjo.entropybot.guard.Guard.dimOf(p.level()), bag, order, cause, now);
         respawnAsked = false;
         aliveSinceMs = -1;
         LOG.info("[entropybot] aa: died at {} in {} ({}) on order {}", Jobs.fmt(death.at()), death.dim(), cause, order);
@@ -2039,7 +2050,7 @@ public final class AaRuntime implements JobPort {
             }
             bb.fact(io.github.mojolowjo.entropybot.aa.brain.BatchWay.RUN_FACT, tripRun());     // 0.39.z77 trip: the running step, for the trip's hold
             Status s = tree.tick(bb);
-            missingMaterialTick();
+            if (tick % 20 == 0) missingMaterialTick();   // structural: once a second (20 client ticks)
             laps.lap("tree");
             swimTick(p, now);
             laps.lap("swim");
@@ -2131,8 +2142,11 @@ public final class AaRuntime implements JobPort {
             var v = io.github.mojolowjo.entropybot.aa.judge.DeathLine.at(body);
             // step 6a: hearts lost with no known cause (the death line's own, starving, a fall that just landed)
             boolean known = v.fires() || body.inLava() || body.onFire() || body.inFireBlock() || body.air() <= 0
-                    || in.food <= 0 || lastFallDistance > 3;   // game fact: falls of 3 blocks and less do no damage
+                    || in.food <= 0 || lastFallDistance > 3   // game fact: falls of 3 blocks and less do no damage
+                    || p.getLastDamageSource() != null && p.getLastDamageSource().getEntity() != null;   // review: a hit by a mob or a player is a known cause (the danger step's), not a hazard
             lastFallDistance = p.fallDistance;
+            String hlDim = io.github.mojolowjo.entropybot.guard.Guard.dimOf(p.level());
+            if (!hlDim.equals(heartLossDim)) { heartLoss.reset(); heartLossDim = hlDim; }   // review: the trail is one dimension's
             heartLoss.sample(bb.clock.now(), p.getHealth(), p.getBlockX(), p.getBlockY(), p.getBlockZ(), known);
             var hurt = heartLoss.check(bb.clock.now());
             io.github.mojolowjo.entropybot.aa.judge.HazardCells.set(heartLoss.hazards());
@@ -2200,7 +2214,7 @@ public final class AaRuntime implements JobPort {
         in.sightAtMs = io.github.mojolowjo.entropybot.aa.core.Inputs.sightAt(c.nearby.readSince(nowMs), io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE.arrivalsReadAt());
         areaFacts(in, me);                                      // AREAS: the labelled places as facts (the same tick as in.pos)
         in.ownerOnline = s.ownerOnline;
-        bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.BACK_FACT, backTo(s.ownerOnline ? s.ownerPos : null, mc.level.dimension().location().toString()));   // judgment 6d
+        bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.BACK_FACT, backTo(ownerHere(mc), mc.level.dimension().location().toString()));   // judgment 6d
         {                                                                   // judgment 7: something of mine to clean up within the restore radius
             int cleanR = io.github.mojolowjo.entropybot.restore.RestorePlan.nowDefault();
             var rl = RestoreLive.INSTANCE;

@@ -154,6 +154,7 @@ final class TuningDefs {
         Tuning.def("judge.deathFarBlocks", 256, "judgment 9 (m0j 2026-12-16 decision 6: ask when the walk back is long)", "blocks from the respawn point to the death spot that make the bot ask before going back");
         Tuning.def("judge.deathGear", 1, "judgment 9 (m0j 2026-12-16 decision 6: ask when the bag was valuable)", "gear pieces (tools, weapons, armour) lost in a death that make the bot ask");
         Tuning.def("judge.respawnS", 2, "judgment 9 (m0j Q6: respawn and tell)", "seconds on the death screen before the bot respawns");
+        Tuning.def("judge.backMaxS", 300, "judgment 6d review (Sonnet 2026-12-16: an owner who keeps moving was chased forever)", "the longest the walk back to m0j, the spot or the main chest runs");
         Tuning.def("judge.keepHp", 4, "judgment step 4 (m0j 2026-12-05, question 5: the death line, falls exact)", "health a planned drop or a burn must leave (4 = 2 hearts: one more hit)");
         Tuning.def("judge.airMarginS", 3, "judgment step 4 (m0j 2026-12-05, question 5: air)", "seconds of air kept on top of the swim up before the death line sends the bot up");
         Tuning.def("judge.airSpare", 0.25, "judgment step 4 (m0j 2026-12-05, question 3's overshoot for air)", "the share added to the swim-up time (currents, a block in the way)");

@@ -465,7 +465,7 @@ public final class Brain extends Node {
 
     /**
      * 6d (stress test C2: "at about 2300 the bag is full ... it mines forever"): a full bag at two step ends in a row with
-     * nothing gained between them holds the order judge.bagRestS seconds, said; the next order runs. Delivering to the
+     * the bag unchanged between them holds the order judge.bagRestS seconds, said; the next order runs. Delivering to the
      * main chest mid-order is not built: it changes how an order counts (the bag vs the chest), m0j's call.
      */
     private void bagCheck(Blackboard bb, long now) {
@@ -473,7 +473,7 @@ public final class Brain extends Node {
         Desire first = r != null && r.kind == Desire.Kind.OWNER ? r : firstOrder();
         if (first == null || bb.in.freeSlots > 0) { fullBag = null; fullFor = null; return; }
         java.util.Map<String, Integer> bag = java.util.Map.copyOf(bb.in.bag);
-        boolean again = first.id.equals(fullFor) && fullBag != null && !io.github.mojolowjo.entropybot.aa.judge.CutCounter.gainedOver(bag, fullBag);
+        boolean again = first.id.equals(fullFor) && bag.equals(fullBag);   // review: any bag change (a craft, a place) is work, not a full bag
         fullBag = bag;
         fullFor = first.id;
         if (!again) return;

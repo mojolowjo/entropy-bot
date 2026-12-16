@@ -83,4 +83,18 @@ class HeartLossTest {
         h.sample(t, 16, 5, 64, 0, false);
         assertTrue(h.hazards().isEmpty());
     }
+
+    @Test
+    void review_oneWayBackPerRun_andATeleportStartsTheTrailAgain() {
+        walk(0, 20, 20);
+        h.sample(t, 18, 21, 64, 0, false); t += 500;
+        h.sample(t, 16, 21, 64, 0, false);
+        DeathLine.Verdict v = h.check(t);
+        assertTrue(v.why().endsWith("back to 14 64 0"), v.why());
+        for (int x = 20; x >= 14; x--) { t += 500; h.sample(t, 16, x, 64, 0, false); assertTrue(x == 14 || h.check(t).fires()); }
+        assertFalse(h.check(t).fires(), "at the steady cell the run is over: no walking further back");
+        t += 500;
+        h.sample(t, 16, 500, 64, 500, false);              // a teleport (or a respawn)
+        assertNull(h.steadySpot());
+    }
 }
