@@ -61,6 +61,10 @@ final class AaCommands {
                 f(O, "want strip <ore[ amount]>[,...] [<feet y>] [<heading>]", "dig a strip mine for those ores (at that feet height, that way)"));
         // owner 2026-11-13: "drop" throws items on the floor; "cancel" is what drop was (the order leaves the list)
         v("cancel", (c, aa, vb, a) -> aa.cancel(a), f(O, "cancel <item>|all", "cancel that order, or every order"));
+        // m0j 2026-12-16: pause holds the whole line of orders; skip drops one order (the running or first by default)
+        v("skip", (c, aa, vb, a) -> aa.skip(a), f(O, "skip [item]", "drop that order, or the one running now; the next runs"));
+        v("pause", (c, aa, vb, a) -> aa.pause(), f(O, "pause", "hold every order where it is (kept) until aa resume"));
+        v("resume", (c, aa, vb, a) -> aa.resume(), f(O, "resume", "the held orders run again"));
         // kept short: the aa help is at the whisper cap. "all" = the whole bag; a -d order's amount stays (DropPlan)
         v("drop", (c, aa, vb, a) -> aa.dropItems(a), f(O, "drop <item|all> [n]", "throw it on the floor (-d items stay)"));
         v("goals", (c, aa, vb, a) -> aa.goalsText(), f(O, "goals", "the orders waiting, in turn"));

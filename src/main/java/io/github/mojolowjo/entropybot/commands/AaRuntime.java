@@ -4320,6 +4320,44 @@ public final class AaRuntime implements JobPort {
         return r;
     }
 
+    /**
+     * m0j 2026-12-16 ("a better replacement would be a skip order if i dont want it to happen and i change my mind"):
+     * aa skip drops the order running now (else the first in line), aa skip &lt;item&gt; that order; the next in line
+     * runs. The same removal as aa cancel.
+     */
+    String skip(String arg) {
+        if (arg != null && !arg.isBlank()) return cancel(arg).replaceFirst("^cancel", "skip");
+        String head = tree.brain.headOrder();
+        if (head == null) return "no order in line to skip";
+        for (var g : io.github.mojolowjo.entropybot.aa.brain.Goals.of(bb))
+            if (g.id().equals(head)) {
+                if (g.depositGoal) return "the line's deposit is first: aa cancel all ends the line";
+                LOG.info("[entropybot] aa: skip {}", g.r.key());
+                return cancel(g.r.key());
+            }
+        for (var b : io.github.mojolowjo.entropybot.aa.brain.Blueprint.of(bb))
+            if (b.id().equals(head)) {
+                LOG.info("[entropybot] aa: skip build {}", b.name);
+                return cancel(b.name);
+            }
+        return "the first order in line (" + head + ") is not an order I can skip";
+    }
+
+    /** m0j 2026-12-16 ("a pause should pause the whole chain of orders"): every order held, kept in line (Brain.pause). */
+    String pause() {
+        if (tree.brain.paused() != null) return "already paused: aa resume runs the orders again";
+        tree.brain.pause("aa pause");
+        LOG.info("[entropybot] aa: paused, {} order(s) held", tree.brain.stack().orders().size());
+        return "paused: every order holds where it is (" + tree.brain.stack().orders().size() + " in line); aa resume runs them again";
+    }
+
+    String resume() {
+        if (tree.brain.paused() == null) return "not paused";
+        tree.brain.resume();
+        LOG.info("[entropybot] aa: resumed");
+        return "resumed: the orders run again from the first in line";
+    }
+
     String cancel(String arg) {
         var goals = io.github.mojolowjo.entropybot.aa.brain.Goals.of(bb);
         String w = arg == null ? "" : arg.trim().toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", "_");

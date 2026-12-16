@@ -235,6 +235,11 @@ public final class Brain extends Node {
 
     /** Judgment step 2: the stack's orders that can run now (not parked, not cooling, wanted), first given first. */
     private void stackOrder(List<Scored> all, Desire not, List<Integer> order, long nowMs) {
+        if (pausedWhy != null) {                           // aa pause: only the death line's way out runs
+            int si = SAFE_HELPER.equals(stack.helper()) ? indexOf(SAFE_HELPER) : -1;
+            if (si >= 0 && helperRunnable(all.get(si))) order.add(si);
+            return;
+        }
         java.util.Map<String, Integer> at = new java.util.HashMap<>();
         for (int i = 0; i < all.size(); i++) {
             Scored s = all.get(i);
@@ -252,6 +257,34 @@ public final class Brain extends Node {
             else popHelper(nowMs);                            // gone, parked or cooling: the order runs on (and it rests)
         }
         for (String id : stack.tryOrder(at::containsKey)) order.add(at.get(id));
+    }
+
+    /**
+     * m0j 2026-12-16 ("a pause should pause the whole chain of orders"): aa pause holds every order and the helpers that
+     * serve them; nothing in the line runs until aa resume. The death line's way out still runs (it serves the bot, not an
+     * order). Pausing halts what runs now; the order keeps its place and starts again from where it is on resume.
+     * Not saved: a restart comes back unpaused.
+     */
+    public void pause(String why) {
+        pausedWhy = why;
+        Desire r = runningDesire();
+        if (r != null && !SAFE_HELPER.equals(r.id)) halt("paused: " + why);
+    }
+
+    /** aa resume: the line runs again from its first order. */
+    public void resume() { pausedWhy = null; }
+
+    /** Why the line is held (aa pause), or null. */
+    public String paused() { return pausedWhy; }
+
+    private String pausedWhy;
+
+    /** The order aa skip drops when no name is given: the one running, else the first in line; null when none. */
+    public String headOrder() {
+        Desire r = runningDesire();
+        if (r != null && r.kind == Desire.Kind.OWNER) return r.id;
+        List<String> line = stack.orders();
+        return line.isEmpty() ? null : line.get(0);
     }
 
     private int indexOf(String id) {
@@ -624,6 +657,7 @@ public final class Brain extends Node {
         }
         bb.pickNote(null);
         if (order.isEmpty()) {
+            if (pausedWhy != null) return fail("paused (" + pausedWhy + "): aa resume runs the orders again");
             probe(bb, "nothing", "no order can run");
             return fail("no order can run");
         }

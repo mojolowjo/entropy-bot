@@ -52,6 +52,34 @@ class AaBrainTest {
     }
 
     @Test
+    void pauseHoldsTheWholeLineAndResumeRunsItAgain() {
+        // m0j 2026-12-16: "a pause should pause the whole chain of orders"; aa skip drops one (the running one by default)
+        Brain br = new Brain("brain", "t", d(0, "a", Desire.Kind.OWNER), d(1, "b", Desire.Kind.OWNER));
+        s[0] = 40;
+        s[1] = 40;
+        br.tick(bb);
+        assertEquals("obtain 1 do a", last());
+        assertEquals("a", br.headOrder());
+        br.pause("aa pause");
+        int started = port.started.size();
+        for (int i = 0; i < 5; i++) {
+            clock.advance(1000);
+            br.tick(bb);
+        }
+        assertEquals(started, port.started.size(), "nothing starts while paused");
+        assertTrue(br.reason().startsWith("paused"), br.reason());
+        assertEquals(java.util.List.of("a", "b"), br.stack().orders(), "the orders keep their places");
+        br.resume();
+        clock.advance(1000);
+        br.tick(bb);
+        assertEquals("obtain 1 do a", last(), "a runs again first");
+        assertTrue(br.remove(br.headOrder(), "aa skip"));
+        clock.advance(1000);
+        br.tick(bb);
+        assertEquals("obtain 1 do b", last(), "skipped: b runs");
+    }
+
+    @Test
     void progressKeepsTheWatchdogQuiet() {
         Brain br = new Brain("brain", "t", d(0, "a", Desire.Kind.OWNER));
         s[0] = 40;
