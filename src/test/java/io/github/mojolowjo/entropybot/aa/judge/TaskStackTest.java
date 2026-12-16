@@ -70,12 +70,11 @@ class TaskStackTest {
     /** A later order with a higher score (the old picker's priority) does not cut the running one on the stack. */
     @Test
     void onTheStackAHigherScoredLaterOrderWaits() {
-        Tuning.set("judge.stack", 1);
         double[] sc = {70, 95};
         Brain br = new Brain("brain", "t");
         br.add(order("goal.a", sc, 0));
         br.tick(bb);
-        br.add(order("goal.b", sc, 1).fresh(clock.now() + 600_000));
+        br.add(order("goal.b", sc, 1));
         for (int i = 0; i < 400; i++) {                     // 100 s: past the old 60 s minimum run
             clock.advance(250);
             port.step(1);
@@ -93,26 +92,9 @@ class TaskStackTest {
         assertEquals("goal.b", br.runningDesire().id);
     }
 
-    /** The same case on the scored brain: the higher fresh order interrupts (the old behaviour, for contrast). */
-    @Test
-    void offTheStackTheHigherFreshOrderInterrupts() {
-        double[] sc = {70, 95};
-        Brain br = new Brain("brain", "t");
-        br.add(order("goal.a", sc, 0));
-        br.tick(bb);
-        br.add(order("goal.b", sc, 1).fresh(clock.now() + 600_000));
-        for (int i = 0; i < 400; i++) {
-            clock.advance(250);
-            port.step(port.started.size());
-            br.tick(bb);
-        }
-        assertEquals("goal.b", br.runningDesire().id);
-    }
-
     /** Only orders run on the stack: an upkeep desire scoring 100 never starts; cancelling an order takes it off the line. */
     @Test
     void onTheStackOnlyOrdersRunAndACancelLeavesTheLine() {
-        Tuning.set("judge.stack", 1);
         double[] sc = {70, 100};
         Brain br = new Brain("brain", "t", new Desire("needs.food", Desire.Kind.UPKEEP,
                 RunJob.of("eat.job", TaskKind.FOOD, List.of(new Step.Obtain("do eat", 1)), "brain"), b -> sc[1]));
@@ -133,7 +115,6 @@ class TaskStackTest {
     /** Review 2: a food helper that ends at once (met without eating) rests the look-ahead; it does not loop every tick. */
     @Test
     void aHelperThatEndsAtOnceRestsInsteadOfLooping() {
-        Tuning.set("judge.stack", 1);
         double[] sc = {70, 50};
         Brain br = new Brain("brain", "t", new Desire("needs.food", Desire.Kind.UPKEEP,
                 RunJob.of("eat.job", TaskKind.FOOD, List.of(new Step.Obtain("do eat", 1)), "brain"), b -> sc[1]));
@@ -154,7 +135,6 @@ class TaskStackTest {
     /** Step 5: low hearts at a step end: the heal helper runs on top, ends at judge.healTo, the order goes on. */
     @Test
     void lowHeartsHealAtAStepEndThenTheOrderGoesOn() {
-        Tuning.set("judge.stack", 1);
         double[] sc = {70};
         Brain br = new Brain("brain", "t", io.github.mojolowjo.entropybot.aa.AaDesires.heal());
         bb.in.health = 8;
@@ -175,7 +155,6 @@ class TaskStackTest {
     /** Step 5: the pickaxe would break in the next stretch: the tool helper (a small order) runs on top, then leaves the list. */
     @Test
     void aWornPickaxeGetsANewOneOnTopAndTheHelperLeaves() {
-        Tuning.set("judge.stack", 1);
         double[] sc = {70, 70};
         Brain br = new Brain("brain", "t");
         int[] left = {30};
@@ -200,7 +179,6 @@ class TaskStackTest {
     /** Review: a new-pickaxe helper that keeps failing is tried judge.toolTries (2) times per order, then only said. */
     @Test
     void aFailingPickaxeHelperIsTriedTwiceThenSaid() {
-        Tuning.set("judge.stack", 1);
         double[] sc = {70, 70};
         Brain br = new Brain("brain", "t");
         br.judgeFacts = b -> new JudgeFacts(clock.now(), 20, 5f, 20, 10, 600, false, false, false, 0.01, true, 30, 0.5);
@@ -222,7 +200,6 @@ class TaskStackTest {
     /** Review: a heal that gains nothing (no regeneration) is not tried again for that order; it is said once. */
     @Test
     void aHealThatGainsNothingIsNotRepeated() {
-        Tuning.set("judge.stack", 1);
         double[] sc = {70};
         Brain br = new Brain("brain", "t", io.github.mojolowjo.entropybot.aa.AaDesires.heal());
         bb.in.health = 8;
@@ -244,7 +221,6 @@ class TaskStackTest {
     /** Review lead: a food helper that cannot start (no food, no source) must not keep the pickaxe check resting. */
     @Test
     void noFoodSourceDoesNotBlockTheNewPickaxe() {
-        Tuning.set("judge.stack", 1);
         double[] sc = {70, 70};
         Brain br = new Brain("brain", "t", new Desire("needs.food", Desire.Kind.UPKEEP,
                 RunJob.of("eat.job", TaskKind.FOOD, List.of(new Step.Obtain("do eat", 1)), "brain"), b -> 50)

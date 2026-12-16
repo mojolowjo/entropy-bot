@@ -10,8 +10,8 @@ import java.util.function.Supplier;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Judgment step 1 (m0j 2026-12-05, plans/judgment.md 6.1): the flip-flop cases as scenarios, run on today's scored
- * brain ({@link BrainJudge}) as the baseline. Each scenario is a small world ({@link JudgeSim}); the counts that
+ * Judgment step 1 (m0j 2026-12-05, plans/judgment.md 6.1): the flip-flop cases as scenarios, run on the brain's
+ * task stack ({@link BrainJudge}; the scored baseline went with the old brain, m0j 2026-12-16). Each scenario is a small world ({@link JudgeSim}); the counts that
  * matter are switches and CUT-OFFS (something left half done). The task stack (step 2 on) must pass {@link #calm} on
  * every scenario it covers.
  */
@@ -151,59 +151,6 @@ class JudgeScenariosTest {
         assertEquals(List.of("order:iron by eat at 60.0 s"), r.cutOffs(), r.text());
     }
 
-    // ---- today's brain: the baseline (what it does now, measured; the stack must do better where it says so) ----
-
-    /** Danger and the night shelter, both at 99: the shelter takes over 2 s in and the danger desire is left half done. */
-    @Test
-    void oldBrainDangerVsNightHide() {
-        var r = run(JudgeScenariosTest::dangerVsNightHide, new BrainJudge(false), 4 * MIN);
-        assertEquals(List.of("safe by hide at 2.0 s"), r.cutOffs(), r.text());
-        assertEquals(1, r.switches(), r.text());         // the brakes hold it at one switch now (it was every ~3 s)
-    }
-
-    /** The night flicker: the 5 s zero-end brake keeps the shelter (it was cancelled half a second in). */
-    @Test
-    void oldBrainNightFlicker() {
-        var r = run(JudgeScenariosTest::nightFlicker, new BrainJudge(false), 2 * MIN);
-        assertEquals(List.of(), r.cutOffs(), r.text());
-        assertEquals(1, r.switches(), r.text());
-    }
-
-    /** Hunger while mining: food crosses the worry line (60) three times and each time the order is cut mid-step for one bread. */
-    @Test
-    void oldBrainHungerWhileMining() {
-        var r = run(JudgeScenariosTest::hungerWhileMining, new BrainJudge(false), 20 * MIN);
-        assertEquals(3, r.cutOffs().size(), r.text());
-        assertTrue(r.cutOffs().stream().allMatch(c -> c.startsWith("order:iron by eat")), r.text());
-        assertEquals(3, r.eats(), r.text());
-        assertEquals(List.of("iron"), r.ordersDone(), r.text());
-    }
-
-    /** No food and no source: the food desire is parked; the order runs on and nothing is said (m0j wants one warning). */
-    @Test
-    void oldBrainHungryWithNoFood() {
-        var r = run(JudgeScenariosTest::hungryWithNoFood, new BrainJudge(false), 10 * MIN);
-        assertEquals(List.of(), r.cutOffs(), r.text());
-        assertEquals(List.of(), r.told(), r.text());
-        assertEquals(List.of("stone"), r.ordersDone(), r.text());
-    }
-
-    /** Orders in the order given: the old brain does it too (both score 70, the running one keeps the margin). */
-    @Test
-    void oldBrainSecondOrderWaits() {
-        var r = run(JudgeScenariosTest::secondOrderWaits, new BrainJudge(false), 5 * MIN);
-        calm(r, List.of("logs", "coal"));
-        assertEquals(1, r.switches(), r.text());
-    }
-
-    /** A hostile passing by for 5 s at full health cuts the order (danger 99 trumps); the stack only stops for the death line. */
-    @Test
-    void oldBrainPassingHostile() {
-        var r = run(JudgeScenariosTest::passingHostile, new BrainJudge(false), 5 * MIN);
-        assertEquals(List.of("order:sand by safe at 40.0 s"), r.cutOffs(), r.text());
-        assertEquals(List.of("sand"), r.ordersDone(), r.text());
-    }
-
     // ---- the task stack (step 2: orders only; step 3: meals at step ends; the death line comes in step 4) ----
 
     /**
@@ -212,21 +159,21 @@ class JudgeScenariosTest {
      */
     @Test
     void stackDangerVsNightHideStaysIdle() {
-        var r = run(JudgeScenariosTest::dangerVsNightHide, new BrainJudge(true), 4 * MIN);
+        var r = run(JudgeScenariosTest::dangerVsNightHide, new BrainJudge(), 4 * MIN);
         assertEquals(List.of(), r.cutOffs(), r.text());
         assertEquals(0, r.switches(), r.text());
     }
 
     @Test
     void stackNightFlickerStaysIdle() {
-        var r = run(JudgeScenariosTest::nightFlicker, new BrainJudge(true), 2 * MIN);
+        var r = run(JudgeScenariosTest::nightFlicker, new BrainJudge(), 2 * MIN);
         assertEquals(0, r.switches(), r.text());
     }
 
     /** The passing hostile no longer cuts the order (the old brain cut it at 40 s). */
     @Test
     void stackPassingHostileKeepsTheOrder() {
-        var r = run(JudgeScenariosTest::passingHostile, new BrainJudge(true), 5 * MIN);
+        var r = run(JudgeScenariosTest::passingHostile, new BrainJudge(), 5 * MIN);
         calm(r, List.of("sand"));
         assertEquals(0, r.switches(), r.text());
         assertEquals(120, r.endMs() / 1000, r.text());
@@ -234,7 +181,7 @@ class JudgeScenariosTest {
 
     @Test
     void stackSecondOrderWaitsItsTurn() {
-        var r = run(JudgeScenariosTest::secondOrderWaits, new BrainJudge(true), 5 * MIN);
+        var r = run(JudgeScenariosTest::secondOrderWaits, new BrainJudge(), 5 * MIN);
         calm(r, List.of("logs", "coal"));
         assertEquals("order:logs", r.runs().get(0).what(), r.text());
         assertEquals("order:coal", r.runs().get(r.runs().size() - 1).what(), r.text());
@@ -247,7 +194,7 @@ class JudgeScenariosTest {
      */
     @Test
     void stackHungerWhileMiningEatsOnlyAtStepEnds() {
-        var r = run(JudgeScenariosTest::hungerWhileMining, new BrainJudge(true), 20 * MIN);
+        var r = run(JudgeScenariosTest::hungerWhileMining, new BrainJudge(), 20 * MIN);
         calm(r, List.of("iron"));
         assertEquals(3, r.eats(), r.text());
         assertTrue(r.runs().stream().filter(x -> x.what().equals("order:iron")).allMatch(x -> x.end().equals("done") || x.end().startsWith("paused at a step end")), r.text());
@@ -259,7 +206,7 @@ class JudgeScenariosTest {
     /** Step 3: no food and no source: one warning (m0j question 4), the order runs on uncut. */
     @Test
     void stackHungryWithNoFoodSaysSoOnce() {
-        var r = run(JudgeScenariosTest::hungryWithNoFood, new BrainJudge(true), 10 * MIN);
+        var r = run(JudgeScenariosTest::hungryWithNoFood, new BrainJudge(), 10 * MIN);
         calm(r, List.of("stone"));
         assertEquals(1, r.told().size(), r.text());
         assertTrue(r.told().get(0).contains("cannot get food: no food in the bag"), r.text());
@@ -271,7 +218,7 @@ class JudgeScenariosTest {
         JudgeSim s = new JudgeSim().order("iron", 300);
         s.food = 6;
         s.bread = 3;
-        var r = run(() -> s, new BrainJudge(true), 10 * MIN);
+        var r = run(() -> s, new BrainJudge(), 10 * MIN);
         calm(r, List.of("iron"));
         assertEquals(0, r.eats(), r.text());
         assertEquals(List.of(), r.told(), r.text());
@@ -281,7 +228,7 @@ class JudgeScenariosTest {
     @Test
     void stackRunsThreeOrdersInTheOrderGiven() {
         JudgeSim s = new JudgeSim().order("a", 30).order("b", 30).order("c", 30);
-        var r = s.run(new BrainJudge(true), 5 * MIN);
+        var r = s.run(new BrainJudge(), 5 * MIN);
         calm(r, List.of("a", "b", "c"));
         assertEquals(List.of("a", "b", "c"), r.ordersDone(), r.text());
     }

@@ -1,7 +1,6 @@
 package io.github.mojolowjo.entropybot.aa;
 
 import io.github.mojolowjo.entropybot.aa.brain.Goals;
-import io.github.mojolowjo.entropybot.aa.brain.Only;
 import io.github.mojolowjo.entropybot.aa.brain.TestData;
 import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 import io.github.mojolowjo.entropybot.aa.moves.FactChange;
@@ -22,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.*;
 class W004StandTest {
     @AfterEach
     void clear() {
-        Only.set("off");
         FactChange.clear();
         TestData.clear();
         Tuning.reset();

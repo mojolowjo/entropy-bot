@@ -9,8 +9,8 @@ import java.util.Map;
  * AA_CLEANUP 4: the threat model as facts for AA's danger desire (it was FightOrFlee's hand verdicts). What is near
  * (each foe's kind, distance, how it moves, its damage per second after the bot's armour from {@link MobDamage} when
  * measured, else the vanilla table), the bot (health, armour, weapon, food) and which ways out exist here (a flee
- * heading, the base, a cover cell, a dig-down or wall niche, a pillar). No decisions: {@code aa.DangerOptions} prices
- * the ways. Creepers are kept out (the creeper flee is a reflex). Pure; loader notes: none (the game side fills it,
+ * heading, the base, a cover cell, a dig-down or wall niche, a pillar). No decisions (the danger desire that priced
+ * the ways went with the old brain, m0j 2026-12-16; the death line and DangerMoves read these facts). Creepers are kept out (the creeper flee is a reflex). Pure; loader notes: none (the game side fills it,
  * {@code engine.DangerMoves#facts}).
  */
 public record ThreatFacts(Me me, List<Foe> foes, Ways ways) {

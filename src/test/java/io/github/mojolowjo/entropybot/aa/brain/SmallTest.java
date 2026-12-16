@@ -22,7 +22,7 @@ class SmallTest {
 
     @Test
     void movingOrBaggingWorkKeepsTheShortClockQuiet() {
-        Brain br = new Brain("brain", "t", new Desire("a", Desire.Kind.PROGRESS, RunJob.of("a.job", TaskKind.WAIT, java.util.List.of(new io.github.mojolowjo.entropybot.aa.moves.Step.Obtain("do a", 1)), "brain"), b -> 40).cost(0));
+        Brain br = new Brain("brain", "t", new Desire("a", Desire.Kind.OWNER, RunJob.of("a.job", TaskKind.WAIT, java.util.List.of(new io.github.mojolowjo.entropybot.aa.moves.Step.Obtain("do a", 1)), "brain"), b -> 40).cost(0));
         br.tick(bb);
         for (int i = 0; i < 100; i++) {
             clock.advance(1000);
@@ -30,21 +30,6 @@ class SmallTest {
             assertEquals(Status.RUNNING, br.tick(bb), "t=" + i);
         }
         assertEquals(0, br.stuck);
-    }
-
-    @Test
-    void waitEndsWithTheNextHold() {
-        assertEquals(60, Brain.waitSeconds(1000, 0));
-        assertEquals(60, Brain.waitSeconds(1000, 500));
-        assertEquals(60, Brain.waitSeconds(1000, 1000 + 600_000));
-        assertEquals(12, Brain.waitSeconds(1000, 1000 + 11_500));
-        assertEquals(3, Brain.waitSeconds(1000, 1000 + 400), "never under 3 s");
-        Failures f = new Failures();
-        assertEquals(0, f.nextLapse(1000));
-        f.rest("a", 30_000, 1000, "rest");
-        f.rest("b", 10_000, 1000, "rest");
-        assertEquals(11_000, f.nextLapse(1000));
-        assertEquals(31_000, f.nextLapse(12_000), "the lapsed hold is not counted");
     }
 
     @Test

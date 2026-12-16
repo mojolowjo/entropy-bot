@@ -72,7 +72,7 @@ class BlueprintTest {
         assertEquals("build schematic house 10 64 -5", text(Blueprint.step(bb, b)));   // some in the bag: place it first
         String line = Blueprint.line(bb, b, "score 70");
         assertTrue(line.startsWith("house: layer 1/6, 0/150 placed, missing 100 oak_planks, 45 cobblestone"), line);
-        assertEquals(70, Blueprint.score(bb, b));
+        assertEquals(1, Blueprint.score(bb, b), "wanted (the stack runs orders in the order given, m0j 2026-12-16)");
     }
 
     @Test

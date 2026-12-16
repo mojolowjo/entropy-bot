@@ -29,7 +29,7 @@ public final class FoodModel {
     public static double horizonMin() { return Tuning.get("foodModel.horizonMin"); }
     public static double minStock() { return Tuning.get("foodModel.minStock"); }
     public static double maxStock() { return Tuning.get("foodModel.maxStock"); }
-    /** At or below this the bar is urgent: eat at once (any food), the food desire ranks over the night (Curves.food). */
+    /** At or below this the bar is urgent: eat at once (any food). */
     public static int urgentFood() { return Tuning.i("foodModel.urgentFood"); }
     public static double stockBase() { return Tuning.get("foodModel.stockBase"); }
     public static double stockW() { return Tuning.get("foodModel.stockW"); }
@@ -88,13 +88,6 @@ public final class FoodModel {
     public static double target(double ratePerMin, int food, double saturation) {
         double body = Math.max(0, food + saturation - urgentFood());
         return Math.max(minStock(), Math.min(maxStock(), need(ratePerMin) - body));
-    }
-
-    /** Below the target: 25 + 35 x shortfall^2 (25..60, never urgent); at or over it -1. */
-    public static double stockScore(double bagEnergy, double target) {
-        if (target <= 0 || bagEnergy >= target) return -1;
-        double s = (target - bagEnergy) / target;
-        return stockBase() + stockW() * s * s;
     }
 
     /** How many of a food bring the bag to the target (at least 1, at most 16). */

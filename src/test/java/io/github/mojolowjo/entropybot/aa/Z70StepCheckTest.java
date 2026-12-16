@@ -322,7 +322,6 @@ class Z70StepCheckTest {
         run.tick(1);
         assertEquals(List.of("re-plan 1: kept 2, changed 1 (removed: none; added: explore 5 until minecraft:iron_ore)"), h.logged);
         assertTrue(run.why().contains("re-plan 1: kept 2, changed 1"), run.why());
-        assertEquals("iron_ingot: re-plans 1 (0 re-priced), steps changed per re-plan 1.0", Goals.stabilityLine(g));
     }
 
     // ---- owner's ruling R1 = c: an honest-loop park tries once more when a fact it parked on changes ----

@@ -15,7 +15,6 @@ import static org.junit.jupiter.api.Assertions.*;
 class SimKeptCraftsTest {
     @AfterEach
     void clear() {
-        io.github.mojolowjo.entropybot.aa.brain.Only.set("off");
         io.github.mojolowjo.entropybot.aa.brain.BatchWay.clear();
         io.github.mojolowjo.entropybot.aa.moves.FactChange.clear();
         TestData.clear();

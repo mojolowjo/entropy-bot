@@ -2,7 +2,6 @@ package io.github.mojolowjo.entropybot.aa;
 
 import io.github.mojolowjo.entropybot.aa.NeedChain.Chain;
 import io.github.mojolowjo.entropybot.aa.NeedChain.Spot;
-import io.github.mojolowjo.entropybot.aa.brain.Personality;
 import io.github.mojolowjo.entropybot.aa.brain.TestData;
 import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 import io.github.mojolowjo.entropybot.aa.moves.Car;
@@ -108,14 +107,4 @@ class Z42ReplanFactsTest {
         assertTrue(again.steps().stream().noneMatch(s -> s instanceof Step.ToBand), "overland: " + again.steps());
     }
 
-    /** aa status on a fresh world: a saved file's stale "tools" key is dropped, not an error line. */
-    @Test
-    void theRetiredToolsKeyIsDroppedNotAnError() {
-        Personality p = Personality.of(Map.of("tools", 1.0, "build", 30.0));
-        assertTrue(p.errors.isEmpty(), p.errors.toString());
-        assertEquals(1, p.retired.size());
-        assertTrue(p.retired.get(0).startsWith("tools: the tools need went in 0.39.y1"), p.retired.toString());
-        assertEquals(30, p.get("build"));
-        assertFalse(p.toJson().contains("tools"));
-    }
 }

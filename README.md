@@ -15,8 +15,8 @@ cheapest and re-plans when a step fails. No AI model is needed to run it.
 - **Respect for builds.** A fail-closed guard checks every block click and Baritone's own path costs: structure
   blocks outside the owner's areas are never broken, keep-out areas never entered, what the bot placed it may take
   back. Areas are drawn in game (`area ...`).
-- **Survival reflexes** (air, lava, fire, creepers, eating from the bag) are always on; with `aa needs on` the bot
-  also looks after food, torches and stock by itself.
+- **Survival reflexes** (air, lava, fire, creepers, eating from the bag) are always on; during an order the bot eats,
+  heals or makes a new pickaxe at a step end when the forecast says so.
 - **Owner tools**: a watch camera, a flight recorder, a local dashboard, a config screen and a PowerShell bridge.
 
 ## Building

@@ -141,19 +141,7 @@ class MergeReviewToolsTest {
     @Test
     void f13_theBagsOtherReaders_readAModdedItemByItsOneKey() {
         Map<String, Integer> bag = Map.of(Thing.path("modx:rotten_bark"), 10, Thing.path("modx:slate_bricks"), 50, "oak_planks", 2);
-        io.github.mojolowjo.entropybot.aa.core.Inputs in = new io.github.mojolowjo.entropybot.aa.core.Inputs();
-        in.bag = bag;
-        var facts = io.github.mojolowjo.entropybot.commands.NeedFacts.bag(in, bag, List.of("modx:rotten_bark"), 0);
-        assertEquals(1, facts.junkSlots(), "the modded junk is counted: " + facts.junkDrops());
-        assertEquals(List.of(new Step.DropJunk("modx:rotten_bark", 10)), facts.junkDrops());
-        in.ownerOnline = true;
-        in.ownerDist = 4;
-        in.ownerAct = "building";
-        in.ownerPlaced = "modx:slate_bricks";
-        var p = io.github.mojolowjo.entropybot.aa.brain.Help.pick(in, 20);
-        assertNotNull(p);
-        assertEquals("give", p.what(), p.steps().toString());
-        assertEquals(new Step.Give("modx:slate_bricks", 32), p.steps().get(0));
+        // m0j 2026-12-16: the bag need's facts and the help desire went with the old brain; the bag lookup stays
         assertTrue(io.github.mojolowjo.entropybot.aa.core.Inputs.has(bag, "modx:slate_bricks"));
         assertFalse(io.github.mojolowjo.entropybot.aa.core.Inputs.has(bag, "othermod:slate_bricks"), "another mod's item of the same path is another item");
     }

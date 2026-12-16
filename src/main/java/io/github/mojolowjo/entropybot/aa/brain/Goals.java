@@ -12,17 +12,13 @@ import java.util.Map;
  * BRAIN_PLAN 2.5 (B4): the owner's goals ({@code aa want/drop/goals}). Kept on the blackboard ({@link #FACT}); each is
  * one OWNER desire (built in {@code AaDesires.ownerGoal}). Pure: words, scores, counts, the blocked reason, done.
  *
- * <p>Score (Q1): the personality's ownerBase (70), high +20, low -20; below urgent upkeep by the brain's rank rule.
- * Done when the bag holds {@code n} (ore: the ore blocks plus their drops). Memory only (gone with a restart).
+ * <p>Score: 1 (wanted) until done (m0j 2026-12-16: the task stack runs the orders in the order given). Done when the bag holds {@code n} (ore: the ore blocks plus their drops). Memory only (gone with a restart).
  */
 public final class Goals {
     private Goals() {}
 
     public static final String FACT = "aa.ownerGoals";
-    public static int high() { return Tuning.i("goals.high"); }
     public static int oreDefault() { return Tuning.i("goals.oreDefault"); }
-    /** A fresh goal may interrupt the running task (once) within this time. */
-    public static long freshMs() { return Tuning.l("goals.freshMs"); }
 
     public static final class Goal {
         public final Thing.Result r;
@@ -769,12 +765,6 @@ public final class Goals {
         return "no way left: " + (d.isEmpty() ? "no source dropped" : String.join("; ", d)) + " (chain: " + chainWhy + ")";
     }
 
-    /** 0.39.z70 (D2 3.1, aa status): "iron_pickaxe: re-plans 3 (1 re-priced), steps changed per re-plan 2.3". Pure. */
-    public static String stabilityLine(Goal g) {
-        double per = g.switches == 0 ? 0 : (double) g.stepsChanged / g.switches;
-        return g.r.key() + ": re-plans " + g.switches + " (" + g.repriceSwitches + " re-priced), steps changed per re-plan " + String.format(Locale.ROOT, "%.1f", per);
-    }
-
     /** 0.39.z33: a dropped source is held for the order's life (a new aa want makes a new goal). */
     static final long ORDER_LIFE_MS = Long.MAX_VALUE / 4; // structural: no lapse within an order
 
@@ -1483,12 +1473,12 @@ public final class Goals {
         return s;
     }
 
-    /** The goal's own score: ownerBase +/- HIGH; -1 once done. */
+    /** The goal's own score: 1 (wanted) until done, then -1 (m0j 2026-12-16: the task stack runs orders in the order given; the old ownerBase +/- high went with the old brain). */
     public static double score(Blackboard bb, Goal g) {
         // 0.39.z77 answers (1): a met order whose desire runs its batch's playbook keeps its score until that run ends (no
         // interrupt by the batch's next order at a step boundary)
         if (have(free(bb, g), g) >= g.n && !g.playbookRun) return -1;
-        return Math.max(1, Personality.of(bb).get("ownerBase") + g.prio * high());
+        return 1;
     }
 
     /** Why it cannot go on now (another dimension, a diamond pickaxe), else null: parked, said in aa goals (Q6). */
@@ -1532,9 +1522,6 @@ public final class Goals {
         long left = endedMs + retryS * 1000L - nowMs;          // structural: milliseconds per second
         return left <= 0 ? 0 : (left + 999) / 1000;          // structural: whole seconds, rounded up
     }
-
-    /** one-planner: no prerequisite desire: the chain makes the pickaxe a dig asks for (the lowest tier that does it). */
-    public static String prereq(Blackboard bb, Goal g) { return null; }
 
     /** 0.39.z36 (rule 15): the adapter's Supplier&lt;String&gt; of what is not ready while {@link #world} is null. */
     public static final String NOT_READY_FACT = "aa.notReady";
@@ -2095,20 +2082,6 @@ public final class Goals {
             WorldFacts.of(bb).learned(e.getKey(), e.getValue(), g.r.key(), bb.in);     // 0.39.z77 world: unreachable for every order
         }
         return ch;
-    }
-
-    /**
-     * aa-costs (was: 4 coal kept back while a coal goal is open): the open coal goal's score and size, {score, n}
-     * ({0, 0} none); torches weigh their gain per coal against score / n (Costs.torchCoal).
-     */
-    public static double[] coalGoal(Blackboard bb) {
-        if (!(bb.fact(FACT) instanceof List<?>)) return new double[]{0, 0};
-        for (Goal g : of(bb)) {
-            boolean coal = false;
-            for (String id : g.r.ids()) coal |= ItemWorth.hasTag(id, "minecraft:coals");       // the game's coals tag, not a name
-            if (coal && have(free(bb, g), g) < g.n) return new double[]{score(bb, g), g.n};
-        }
-        return new double[]{0, 0};
     }
 
     /**

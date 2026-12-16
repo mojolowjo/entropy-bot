@@ -7,23 +7,13 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Round 4A T: every moved hand constant is a Tuning entry with its old default; aa tune lists it; the legacy names agree. */
+/** Round 4A T: every moved hand constant is a Tuning entry with its old default; aa tune lists it (the old brain's entries went with it, m0j 2026-12-16). */
 class ConstantsTest {
     private static final Map<String, Double> OLD = Map.ofEntries(
-            Map.entry("urgent", 75.0), Map.entry("margin", 15.0), Map.entry("capExempt", 90.0), Map.entry("trumpFood", 4.0),
-            Map.entry("shelterMax", 99.0), Map.entry("shelterAt1", 85.0), Map.entry("torchCut", 0.05), Map.entry("lightFloor", 0.7),
-            Map.entry("stashMax", 74.0), Map.entry("diedS", 60.0), Map.entry("dawnClimb", 45.0),
-            Map.entry("respawnS", 5.0), Map.entry("healTo", 16.0), Map.entry("hideDayUnder", 10.0), Map.entry("pointS", 6.0),
-            Map.entry("sourceFactor", 0.2), Map.entry("flow", 0.9), Map.entry("stationBase", 40.0), Map.entry("stationShare", 40.0),
-            Map.entry("chestMin", 35.0), Map.entry("hidePerHp", 7.0), Map.entry("slowPauseS", 20.0),
-            Map.entry("bag.enter", 3.0), Map.entry("bag.leave", 10.0), Map.entry("band.torchOn", 8.0), Map.entry("band.torchOff", 16.0),
-            Map.entry("band.foodOn", 10.0), Map.entry("band.foodOff", 18.0), Map.entry("torch.target", 16.0),
-            Map.entry("torch.base", 30.0), Map.entry("torch.span", 30.0),
-            Map.entry("bag.base", 20.0), Map.entry("bag.span", 60.0), Map.entry("cost.station", 60.0), Map.entry("cost.spareTable", 10.0),
-            Map.entry("cost.base", 240.0), Map.entry("cost.bed", 120.0), Map.entry("cost.iron", 600.0), Map.entry("need.defaultScore", 30.0),
-            Map.entry("sprint.drainFloor", 0.25), Map.entry("quarry.radius", 48.0), Map.entry("quarry.cacheMs", 10000.0),
-            Map.entry("quarry.digK", 1.5), Map.entry("run.weight", 2.0),
-            Map.entry("mine.maxMin", 20.0), Map.entry("mine.stallS", 60.0));
+            Map.entry("pointS", 6.0), Map.entry("sourceFactor", 0.2), Map.entry("slowPauseS", 20.0),
+            Map.entry("band.foodOn", 10.0), Map.entry("band.foodOff", 18.0), Map.entry("sprint.drainFloor", 0.25),
+            Map.entry("quarry.radius", 48.0), Map.entry("quarry.cacheMs", 10000.0), Map.entry("quarry.digK", 1.5),
+            Map.entry("run.weight", 2.0), Map.entry("mine.maxMin", 20.0), Map.entry("mine.stallS", 60.0));
 
     @Test void everyMovedConstantIsRegisteredWithItsOldDefault() {
         Tuning.reset();
@@ -55,26 +45,13 @@ class ConstantsTest {
         assertTrue(missing.isEmpty(), "not registered in Tuning: " + missing);
     }
 
-    @Test void legacyNamesAgreeWithTuning() {
-        assertEquals(75, Brain.urgentV(), 0);
-        assertEquals(15, Brain.bonus(), 0);
-        assertEquals(90, Brain.capExempt(), 0);
-        assertEquals(4, Brain.trumpFood());
-        assertEquals(99, Costs.shelterMax(), 0);
-        assertEquals(85, Costs.shelterAt1(), 0);
-        assertEquals(60, Kit.diedS(), 0);
-        assertEquals(74, Kit.stashMax(), 0);
-        assertEquals(0.9, Curves.flow(), 0);
-    }
-
     @Test void tuningReachesTheCode() {
+        int def = FoodModel.urgentFood();
         try {
-            Tuning.set("stationBase", 10);
-            assertEquals(10 + 40, Worth.table(null, null), 1e-9);
-            Tuning.set("shelterMax", 50);
-            assertEquals(50, Costs.shelterScore(5), 1e-9);
+            Tuning.set("foodModel.urgentFood", def + 3);
+            assertEquals(def + 3, FoodModel.urgentFood());
         } finally { Tuning.reset(); }
-        assertEquals(80, Worth.table(null, null), 1e-9);
+        assertEquals(def, FoodModel.urgentFood());
     }
 
     // ---- rm-constants (0.39.u2): the sources are scanned, not listed ------------------------------------------------------
@@ -253,8 +230,8 @@ class ConstantsTest {
         assertEquals(Tuning.names().size(), count, "every entry is listed once");
         for (int i = 1; i < headers.size(); i++) assertTrue(headers.get(i - 1).compareTo(headers.get(i)) < 0, "groups are in order");
         assertEquals(headers, Tuning.groups(), "aa tune alone lists the groups");
-        assertTrue(Tuning.lines("danger").size() >= 10 && Tuning.lines("danger").stream().allMatch(l -> l.startsWith("danger.")), "aa tune danger lists the group");
-        assertEquals(1, Tuning.lines("urgent").size(), "aa tune <name> lists one number");
+        assertTrue(!Tuning.lines("danger").isEmpty() && Tuning.lines("danger").stream().allMatch(l -> l.startsWith("danger.")), "aa tune danger lists the group");
+        assertEquals(1, Tuning.lines("run.weight").size(), "aa tune <name> lists one number");
         assertTrue(Tuning.lines("no.such").isEmpty(), "nothing matches");
     }
 }

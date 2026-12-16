@@ -17,15 +17,6 @@ class CostsTest {
     }
 
     @Test
-    void coalGoesWhereItIsWorthMore() {
-        assertTrue(Costs.torchCoal(0, 0, 0, 0), "no coal goal: torches as before");
-        assertTrue(Costs.torchCoal(4, 0, 50, 16), "no torches: 4 torches beat 1/16 of the goal");
-        assertFalse(Costs.torchCoal(4, 14, 50, 16), "14 torches: the coal goes to the goal");
-        assertFalse(Costs.torchCoal(4, 4, 70, 4), "a small coal goal near its end: each coal is dear");
-        assertTrue(Costs.coalTerms(4, 14, 50, 16).endsWith("keep coal"), Costs.coalTerms(4, 14, 50, 16));
-    }
-
-    @Test
     void sprintWeighsHungerAgainstTime() {
         assertFalse(Costs.sprint(true, false, 5, 30, 1).conserve(), "a food source known: sprint");
         assertTrue(Costs.sprint(true, true, 0, 30, 1).conserve(), "no source, empty bag: walk");
@@ -44,19 +35,6 @@ class CostsTest {
         assertEquals(2, s.update(0, 1000));
         assertEquals(0, s.update(0, 1000 + Costs.ToolSmoother.holdMs()), "held: real");
         assertEquals(3, s.update(3, 6000), "a rise counts at once");
-    }
-
-    @Test
-    void nightDangerFromTheFacts() {
-        double early = Costs.nightDanger(2, 0, 20, 20, 0, 0);
-        assertTrue(Costs.shelterScore(early) >= Brain.urgentV(), "early game, Normal: shelter");
-        assertEquals(0, Costs.nightDanger(0, 0, 20, 20, 0, 5), 1e-9, "Peaceful");
-        assertTrue(Costs.nightDanger(3, 0, 20, 20, 0, 0) > early, "Hard");
-        assertTrue(Costs.shelterScore(Costs.nightDanger(2, 15, 20, 20, 0, 0)) < Brain.urgentV(), "iron armour: work on");
-        assertTrue(Costs.nightDanger(2, 0, 8, 20, 0, 0) > early, "hurt");
-        assertTrue(Costs.nightDanger(2, 0, 20, 20, 3, 0) < early, "torches near");
-        assertTrue(Costs.nightDanger(2, 0, 20, 20, 0, 4) > early, "hostiles near");
-        assertTrue(Costs.shelterScore(10) <= Costs.shelterMax());
     }
 
 }

@@ -12,8 +12,8 @@ import java.util.function.Predicate;
  * then the next order in line is tried. With no order the bot stands idle (decided 2026-11-28).
  *
  * <p>The ids are the brain's desire ids (an order is {@code goal.<item>} today); the stack keeps only ids and order,
- * the desires and their nodes stay where they are (Brain), so the switch {@code judge.stack} flips between the two
- * pickers without touching a job.
+ * the desires and their nodes stay where they are (Brain). m0j 2026-12-16: the stack is the one picker (the switch
+ * {@code judge.stack} and the old scored picking are gone).
  *
  * <p>Pure (JUnit: TaskStackTest, JudgeScenariosTest). Loader notes: none.
  */

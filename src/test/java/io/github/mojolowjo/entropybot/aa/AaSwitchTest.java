@@ -30,18 +30,14 @@ class AaSwitchTest {
         assertFalse(AaSwitch.on(AaSwitch.of(s.data())), "world a starts off");
 
         AaSwitch.turnOn(AaSwitch.of(s.data()), 100);
-        AaSwitch.only(AaSwitch.of(s.data()), "torches");
-        AaSwitch.shelterBuilt(AaSwitch.of(s.data()), true);
         assertTrue(s.flush().startsWith("ok"));
         assertFalse(Files.readString(root.resolve("commands.json")).contains(AaSwitch.KEY), "the switch is not in the root file");
 
-        // a fresh world b: off, no only, no shelter
+        // a fresh world b: off
         f.setWorld(root.resolve("worlds/b"));
         s.loadWorldPart(f);
         JsonObject b = AaSwitch.of(s.data());
         assertFalse(AaSwitch.on(b));
-        assertNull(AaSwitch.only(b));
-        assertFalse(AaSwitch.shelterBuilt(b));
         AaSwitch.hold(b, 77);
         assertTrue(s.flush().startsWith("ok"));
 
@@ -50,8 +46,6 @@ class AaSwitchTest {
         s.loadWorldPart(f);
         JsonObject a = AaSwitch.of(s.data());
         assertTrue(AaSwitch.on(a));
-        assertEquals("torches", AaSwitch.only(a));
-        assertTrue(AaSwitch.shelterBuilt(a));
         assertEquals(0, AaSwitch.heldUntil(a), "b's hold stays in b");
 
         // and b still off, held

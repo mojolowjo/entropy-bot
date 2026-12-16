@@ -25,8 +25,8 @@ Design docs live there under `docs/`; this file links them by relative path. Thi
 | Package | Responsibility | Key classes |
 |---|---|---|
 | root | mod entry and wiring | `EntropyBot` (NeoForge events), `Core` (everything, ticked once per client tick), `JarPacks` (the client's jars as data packs), `Quiet` (no silent catch) |
-| `aa/` | the brain's needs and ways | `NeedChain` (THE planner: "I need N of X"), `Need`, `Ways`, `Options` (ranking), `Nearby` (what is near), `FoodOptions`, `IronOptions`, `DangerOptions`, `Replan`, `AaDesires` |
-| `aa/brain/` | scoring, values, game knowledge | `Brain` (scored desires), `Desire`, `Goals` (`aa want`), `Failures`, `ItemWorth`, `TechTree`, `LootBook`, `OreBand`, `FoodModel`, `Costs`, `Tuning` + `TuningDefs` (every hand number) |
+| `aa/` | the brain's needs and ways | `NeedChain` (THE planner: "I need N of X"), `Need`, `Ways`, `Options` (ranking), `Nearby` (what is near), `FoodOptions`, `IronOptions`, `Replan`, `AaDesires` (orders, the food need, the safe and heal helpers) |
+| `aa/brain/` | scoring, values, game knowledge | `Brain` (the task stack), `Desire`, `Goals` (`aa want`), `Failures`, `ItemWorth`, `TechTree`, `LootBook`, `OreBand`, `FoodModel`, `Costs`, `Tuning` + `TuningDefs` (every hand number) |
 | `aa/moves/` | typed steps and the hands | `Step` (sealed), `Steps` (the step machine), `StepNeeds`, `BaritoneCar` (goals to Baritone), `JobHands` (fork BurrowProcess jobs) |
 | `aa/core/` | blackboard plumbing | `Blackboard`, `Inputs`, `JobPort`, `Node`, `Cooldown` |
 | `craft/` | crafting and smelting | `CraftPlanner`, `CraftJob` (grid clicks), `FurnaceJobs`, `McRecipes` (client recipe manager), `FuelWood`, `Upgrade` |
@@ -55,8 +55,9 @@ pass, recorder, threat search, policy snapshot. Full order and the fact sources:
    stations, paths), food facts and goals. Game data comes from the client's jars and the server sync (`JarPacks`,
    `McRecipes`, `LootBook`, `WorldGenFiles`, `ItemWorth.fuels`). A fact is loaded, empty or NOT LOADED (rule 15):
    never treat "not loaded" as "none".
-2. **Desire.** `Brain` scores every `Desire` 0..100 (owner goals from `aa want`, upkeep, progress) and runs the best;
-   with `aa needs off` (the default) only orders and reflexes act.
+2. **Desire.** `Brain` runs the owner's orders (`aa want`, `aa build`) on the task stack in the order given; at a step
+   end the food, heal and pickaxe forecasts push a helper, and the death line (lava, fire, water) cuts in at once. With no
+   order nothing runs but the reflexes (the old scored brain went, m0j 2026-12-16).
 3. **Plan.** The desire's `Need` asks `NeedChain.resolve(item, n, world)`: have it; craft it (recipes, tags kept as
    tags until a leaf); smelt it (furnace + the fuel table, fuel priced by wood consumed); dig it (loot data + the
    mining-tier data pulls in the pickaxe); hunt it; else explore until a source is known. Each way is priced in rough
@@ -70,7 +71,7 @@ pass, recorder, threat search, policy snapshot. Full order and the fact sources:
 
 **Eating.** Two layers. The reflex (`engine/Reflexes`) eats from the bag when the bar is low, always on. The food
 need (`FoodModel`: energy = nutrition + saturation, a stock target; `FoodOptions`: eat, cook, hunt, farm, or a chain
-through `NeedChain`) runs only with `aa needs on`.
+through `NeedChain`) runs as the stack's helper at a step end when the forecast says so.
 
 **Crafting.** `NeedChain` plans; `craft/CraftPlanner` + `CraftJob` execute with exact grid clicks from the client's
 synced recipes; the table or furnace is a known station by priced path or a new one placed by Baritone. Values and

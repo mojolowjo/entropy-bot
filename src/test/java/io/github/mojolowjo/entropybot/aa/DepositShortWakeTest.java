@@ -2,7 +2,6 @@ package io.github.mojolowjo.entropybot.aa;
 
 import io.github.mojolowjo.entropybot.aa.brain.Goals;
 import io.github.mojolowjo.entropybot.aa.brain.LineDeposits;
-import io.github.mojolowjo.entropybot.aa.brain.Only;
 import io.github.mojolowjo.entropybot.aa.brain.TestData;
 import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 import org.junit.jupiter.api.AfterEach;
@@ -28,7 +27,6 @@ class DepositShortWakeTest {
 
     @AfterEach
     void clear() {
-        Only.set("off");
         io.github.mojolowjo.entropybot.aa.moves.FactChange.clear();
         TestData.clear();
         Tuning.reset();

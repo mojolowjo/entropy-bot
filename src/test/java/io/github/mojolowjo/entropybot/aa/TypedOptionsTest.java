@@ -56,35 +56,9 @@ class TypedOptionsTest {
     }
 
     @Test
-    void bedBaseBagRowsAreTyped() {
-        Options.Choice base = BaseOptions.choose(new BaseOptions.BaseFacts("home", null, 20, true, 1, true, 5, true), new Options.OptionMemory(), 0);
-        allTyped(base);
-        Options.Option burrow = base.ranked().stream().filter(o -> o.id().equals("burrow")).findFirst().orElseThrow();
-        assertEquals(List.of(new Step.Burrow(), new Step.Wait(120)), burrow.steps(), "no 'burrow then wait 120' text: two typed steps, the wait from Tuning");
-        Options.Option house = base.ranked().stream().filter(o -> o.id().startsWith("house")).findFirst().orElseThrow();
-        assertEquals(List.of(new Step.Climb(), new Step.House("home")), house.steps(), "under ground the climb comes first");
-        allTyped(BagOptions.choose(new BagOptions.BagFacts(0, 1, true, 5, ME, false, 8, 0, ME, 1, List.of(new Step.DropJunk("dirt", 3))), new Options.OptionMemory(), 0));
-        Options.Choice chest = BagOptions.choose(new BagOptions.BagFacts(0, 1, false, -1, null, false, 8, 0, ME, 0, List.of()), new Options.OptionMemory(), 0);
-        allTyped(chest);
-        assertEquals(List.of(new Step.Craft("chest", 1), new Step.PlaceNear("chest"), new Step.MarkBase(0, 64, 0), new Step.Scan(true), new Step.Deposit()), chest.best().steps());
-    }
-
-    @Test
     void wayUpRowsAreTyped() {
         var f = new RungOptions.SurfaceFacts(10, ME, true, 20, true, true, new int[]{20, 70, 5}, 25, false);
         allTyped(WayUp.choose(f, new Options.OptionMemory(), 0));
-    }
-
-    @Test
-    void dangerWaysAreTypedNoWaitTextAfterAMove() {
-        for (DangerOptions.Way w : DangerOptions.Way.values()) {
-            if (w == DangerOptions.Way.STAY || w == DangerOptions.Way.SHORE) continue;
-            List<Step> s = DangerOptions.stepsOf(new DangerOptions.Priced(w, true, 0, 6, 0, "t"));
-            assertNotNull(s, w.name());
-            for (Step x : s) runnable(x);
-        }
-        assertEquals(List.of(new Step.Burrow(), new Step.Wait(120)), DangerOptions.stepsOf(new DangerOptions.Priced(DangerOptions.Way.BURROW, true, 0, 6, 0, "t")));
-        assertEquals(List.of(new Step.Flee(), new Step.Wait(6)), DangerOptions.stepsOf(new DangerOptions.Priced(DangerOptions.Way.FLEE, true, 0, 6, 0, "t")));
     }
 
     @Test
@@ -103,17 +77,6 @@ class TypedOptionsTest {
         assertEquals(24, leg.levels());
         assertInstanceOf(Step.MarkMine.class, leg.parts().get(leg.parts().size() - 1), "the mine is marked at the bottom");
         assertTrue(opts.stream().anyMatch(o -> o.steps().get(0) instanceof Step.ClearChunk), "clear chunk for the owner's goal");
-    }
-
-    @Test
-    void desiresEmitTypedSteps() {
-        var in = new io.github.mojolowjo.entropybot.aa.core.Inputs();
-        in.bag = Map.of("raw_iron", 5);
-        in.furnaceInBag = true;
-        assertEquals(List.of(new Step.Smelt("iron_ingot", 5, true)), io.github.mojolowjo.entropybot.aa.brain.NightWork.steps(in, io.github.mojolowjo.entropybot.aa.brain.NightWork.Work.SMELT, 0, 64, 0, 1, 0));
-        for (Step s : io.github.mojolowjo.entropybot.aa.brain.NightWork.stairs(0, 64, 0, 1, 0)) runnable(s);
-        var d = new io.github.mojolowjo.entropybot.aa.brain.Kit.Death("minecraft:overworld", 5, 60, 5, Map.of(), 0);
-        assertEquals(List.of(new Step.Walk(5, 60, 5, 0), new Step.Wait(3)), io.github.mojolowjo.entropybot.aa.brain.Kit.recoverSteps(d));
     }
 
     @Test

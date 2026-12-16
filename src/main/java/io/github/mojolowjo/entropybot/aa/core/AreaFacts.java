@@ -61,16 +61,6 @@ public final class AreaFacts {
         return base == null ? -1 : Math.hypot(base[0] - x, base[1] - z);
     }
 
-    /**
-     * The soft cost (seconds) of ending at {@code dest} instead of {@code me}, given the nearest base: the extra way
-     * back later, weighted. 0 with no base, when dest is nearer the base, or when either spot is unknown.
-     */
-    public static double awayS(int[] me, int[] dest, int[] base) {
-        if (me == null || dest == null || base == null || me.length < 3 || dest.length < 3) return 0;  // structural: a position has 3 coordinates
-        double now = baseDist(base, me[0], me[2]), then = baseDist(base, dest[0], dest[2]);
-        return Math.max(0, then - now) / SPEED * awayWeight();
-    }
-
     /** The meanings at the cell contain this one ("base" in "base,work"). */
     public static boolean in(String here, AreaType t) {
         if (here == null || here.isEmpty() || t == null) return false;

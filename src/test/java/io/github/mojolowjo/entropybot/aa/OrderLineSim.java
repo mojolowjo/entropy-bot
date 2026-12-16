@@ -6,7 +6,6 @@ import io.github.mojolowjo.entropybot.aa.brain.Brain;
 import io.github.mojolowjo.entropybot.aa.brain.Goals;
 import io.github.mojolowjo.entropybot.aa.brain.LineDeposits;
 import io.github.mojolowjo.entropybot.aa.brain.OrderEnds;
-import io.github.mojolowjo.entropybot.aa.brain.Only;
 import io.github.mojolowjo.entropybot.aa.brain.Thing;
 import io.github.mojolowjo.entropybot.aa.core.Blackboard;
 import io.github.mojolowjo.entropybot.aa.core.Clock;
@@ -60,7 +59,6 @@ final class OrderLineSim {
             i -> i.equals("minecraft:cobblestone") ? List.of("minecraft:stone") : List.of());
 
     OrderLineSim() {
-        Only.set(Only.ORDERS);
         io.github.mojolowjo.entropybot.aa.brain.BatchWay.clear();      // the trips and own chains kept by an earlier test
         ScenariosTest.toolWorld();
         bb.fact(NeedChain.WORLD_FACT, (Supplier<World>) this::world);

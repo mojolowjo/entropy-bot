@@ -47,7 +47,6 @@ class DeathLineBrainTest {
 
     @Test
     void lavaCutsTheOrderTheWayOutRunsThenTheOrderGoesOn() {
-        Tuning.set("judge.stack", 1);
         Brain br = new Brain("brain", "t", AaDesires.safe());
         br.add(order("goal.a"));
         ticks(br, 2);
@@ -71,7 +70,6 @@ class DeathLineBrainTest {
 
     @Test
     void withNoWayOutTheOrderRunsOnAndTheDangerIsSaidOnce() {
-        Tuning.set("judge.stack", 1);
         Brain br = new Brain("brain", "t", AaDesires.safe());
         br.add(order("goal.a"));
         ticks(br, 2);
@@ -84,7 +82,6 @@ class DeathLineBrainTest {
 
     @Test
     void theLineGuardsTheBotWithNoOrderToo() {
-        Tuning.set("judge.stack", 1);
         Brain br = new Brain("brain", "t", AaDesires.safe());
         ticks(br, 2);
         assertNull(br.runningDesire());
@@ -97,7 +94,6 @@ class DeathLineBrainTest {
 
     @Test
     void aWayOutThatEndsWithTheDangerStillThereWaitsBeforeTheNextTry() {
-        Tuning.set("judge.stack", 1);
         Brain br = new Brain("brain", "t", AaDesires.safe());
         br.add(order("goal.a"));
         ticks(br, 2);
@@ -112,23 +108,9 @@ class DeathLineBrainTest {
         assertEquals(2, starts("goto"));
     }
 
-    @Test
-    void offTheStackTheLineDoesNothing() {
-        Brain br = new Brain("brain", "t", AaDesires.safe());
-        br.add(order("goal.a"));
-        ticks(br, 2);
-        bb.fact(Brain.BODY_FACT, LAVA);
-        bb.fact(AaDesires.SAFE_WAY_FACT, OUT);
-        ticks(br, 20);
-        assertEquals("goal.a", br.runningDesire().id);
-        assertEquals(0, starts("goto"));
-        assertTrue(port.told.isEmpty());
-    }
-
     /** Review 4: after judge.safeTries ways out that did not help, the order runs on (said once) until the danger ends. */
     @Test
     void afterThreeWaysOutThatDidNotHelpTheOrderRunsOn() {
-        Tuning.set("judge.stack", 1);
         Brain br = new Brain("brain", "t", AaDesires.safe());
         br.add(order("goal.a"));
         ticks(br, 2);

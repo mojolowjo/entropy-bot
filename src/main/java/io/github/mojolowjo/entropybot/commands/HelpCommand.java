@@ -74,7 +74,7 @@ public final class HelpCommand {
             "follow", "flee", "climb", "burrow", "build", "light", "compact", "restock", "restore", "repeat", "wait", "sleep", "eat",
             "attack", "upgrade", "pots", "rs", "goal", "plan", "need", "surface", "assist", "open", "close", "stop", "ai",
             // 0.39.z54 A7 (run M's help dump): the old brain's pages; each answers removedVerb in Commands, no live verb
-            // behind it (aa needs on|off is the aa row's form and stays)
+            // behind it (m0j 2026-12-16: aa needs went with the old brain too)
             "needs", "brain", "idle", "dayplan");
 
     static boolean deleted(VerbTable.Verb v) {

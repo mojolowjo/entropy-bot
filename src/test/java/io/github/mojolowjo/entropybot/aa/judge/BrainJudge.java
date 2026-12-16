@@ -1,10 +1,7 @@
 package io.github.mojolowjo.entropybot.aa.judge;
 
 import io.github.mojolowjo.entropybot.aa.brain.Brain;
-import io.github.mojolowjo.entropybot.aa.brain.Curves;
 import io.github.mojolowjo.entropybot.aa.brain.Desire;
-import io.github.mojolowjo.entropybot.aa.brain.Goals;
-import io.github.mojolowjo.entropybot.aa.brain.Personality;
 import io.github.mojolowjo.entropybot.aa.core.Blackboard;
 import io.github.mojolowjo.entropybot.aa.core.Clock;
 import io.github.mojolowjo.entropybot.aa.core.FakePort;
@@ -18,17 +15,12 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Judgment step 1: the real {@link Brain} behind the {@link Judge} face: with {@code stack} false today's scored
- * picking with its real brakes (the baseline), with {@code stack} true the same brain on the task stack (judge.stack 1,
- * step 2), so the scenarios measure both on the same desires. The desires are the ones that act while
- * an order runs (AaDesires, needs-ruling 0.39.z32): the owner's order (ownerBase 70, fresh for Goals.freshMs), the food
- * need (the bar's curve {@link Curves#food}, at least 1, preempts an order over needs.worryFood; the stock part of
- * AaDesires.foodScore is left out; with no food carried it is parked, as FoodOptions.noSource parks it), the danger desire (99 with a hostile close, trumps everything, preempts over
- * needs.worryDanger), the night shelter (99 at night at the surface, trumps) and the idle wait (aaScorer.waitScore 10).
+ * Judgment step 1: the real {@link Brain} behind the {@link Judge} face, on the task stack (stack always on since m0j
+ * 2026-12-16: "We are rebuilding it. so anything old can just get thrown out"; the scored baseline is gone). The
+ * desires are the owner's orders (wanted until met) and the food need (wanted while the test world has facts; with no
+ * food carried it is parked, as FoodOptions.noSource parks it), which the stack runs as a helper at step ends.
  */
 final class BrainJudge implements Judge {
-    /** true: the brain picks by the task stack (judge.stack 1, judgment step 2); false: the scored brain. */
-    final boolean stack;
     final Clock.Fake clock = new Clock.Fake(JudgeSim.START);
     final FakePort port = new FakePort();
     final Tracer tracer = new Tracer();
@@ -37,16 +29,10 @@ final class BrainJudge implements Judge {
     private JudgeFacts f;
     private final Set<String> met = new HashSet<>();
 
-    BrainJudge(boolean stack) {
-        this.stack = stack;
-        brain = new Brain("brain", "old",
-                new Desire("needs.food", Desire.Kind.UPKEEP, job(EAT), b -> f == null ? -1 : Math.max(1, Curves.food(f.food())))
-                        .preemptsOrder("needs.worryFood")
-                        .infeasible(b -> f != null && f.foodCarried() == 0 ? "no food in the bag and no source known" : null),
-                new Desire("danger", Desire.Kind.UPKEEP, job(SAFE), b -> f != null && f.threat() ? 99 : -1)
-                        .trumps().overTrumps().preemptsOrder("needs.worryDanger"),
-                new Desire("night.hide", Desire.Kind.UPKEEP, job(HIDE), b -> f != null && f.night() && f.surface() ? 99 : -1).trumps(),
-                new Desire("idle.wait", Desire.Kind.UPKEEP, job(IDLE), b -> 10));
+    BrainJudge() {
+        brain = new Brain("brain", "stack",
+                new Desire("needs.food", Desire.Kind.UPKEEP, job(EAT), b -> f == null ? -1 : 1)
+                        .infeasible(b -> f != null && f.foodCarried() == 0 ? "no food in the bag and no source known" : null));
         brain.judgeFacts = b -> f;                         // the forecast reads the test world's facts
         brain.stepEnd = b -> f != null && f.atStepEnd();   // step ends come from the test world too
     }
@@ -58,7 +44,7 @@ final class BrainJudge implements Judge {
     @Override public void order(String id) {
         String what = Judge.orderId(id);
         brain.add(new Desire("order." + id, Desire.Kind.OWNER, job(what),
-                b -> met.contains(id) ? -1 : Personality.of(b).get("ownerBase")).fresh(clock.now() + Goals.freshMs()));
+                b -> met.contains(id) ? -1 : 1));
     }
 
     @Override public void done(String what) {
@@ -88,16 +74,12 @@ final class BrainJudge implements Judge {
         f = facts;
         clock.t = facts.ms();
         bb.in.food = facts.food();
-        io.github.mojolowjo.entropybot.aa.brain.Tuning.set("judge.stack", stack ? 1 : 0);
         if (!port.started.isEmpty()) port.step(port.started.size());    // the world moves on: the stuck watchdog sees progress
         brain.tick(bb);
         Desire d = brain.runningDesire();
         if (d == null) return IDLE;
         return switch (d.id) {
             case "needs.food" -> EAT;
-            case "danger" -> SAFE;
-            case "night.hide" -> HIDE;
-            case "idle.wait" -> IDLE;
             default -> Judge.orderId(d.id.substring("order.".length()));
         };
     }

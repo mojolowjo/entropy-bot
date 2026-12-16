@@ -5,7 +5,6 @@ import io.github.mojolowjo.entropybot.aa.NeedChain.Spot;
 import io.github.mojolowjo.entropybot.aa.brain.BatchWay;
 import io.github.mojolowjo.entropybot.aa.brain.Goals;
 import io.github.mojolowjo.entropybot.aa.brain.LineDeposits;
-import io.github.mojolowjo.entropybot.aa.brain.Only;
 import io.github.mojolowjo.entropybot.aa.moves.DryRun;
 import io.github.mojolowjo.entropybot.aa.moves.Step;
 import io.github.mojolowjo.entropybot.aa.moves.StepNeeds;
@@ -31,7 +30,6 @@ import static org.junit.jupiter.api.Assertions.*;
 class KeptCraftsTest {
     @AfterEach
     void clear() {
-        Only.set("off");
         BatchWay.clear();
     }
 

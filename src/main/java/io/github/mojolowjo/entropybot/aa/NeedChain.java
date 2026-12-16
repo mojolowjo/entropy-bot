@@ -4,7 +4,6 @@ import io.github.mojolowjo.entropybot.aa.brain.GameTimes;
 import io.github.mojolowjo.entropybot.aa.brain.ItemWorth;
 import io.github.mojolowjo.entropybot.aa.brain.LootBook;
 import io.github.mojolowjo.entropybot.aa.brain.MiningTiers;
-import io.github.mojolowjo.entropybot.aa.brain.Sequencer;
 import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 import io.github.mojolowjo.entropybot.aa.brain.Unit;
 import io.github.mojolowjo.entropybot.aa.moves.Step;
@@ -696,7 +695,7 @@ public final class NeedChain {
             Map<String, Integer> fl = new java.util.TreeMap<>();
             if (fills != null) for (var e : fills.entrySet()) if (e.getValue() != null && e.getValue() > 0) fl.merge(io.github.mojolowjo.entropybot.aa.brain.Thing.path(e.getKey()), e.getValue(), Integer::sum);
             fills = Map.copyOf(fl);
-            if (horizonBlocks <= 0) horizonBlocks = Unit.blocks(Sequencer.defaultHorizonS());
+            if (horizonBlocks <= 0) horizonBlocks = Unit.blocks(Tuning.i("sequencer.defaultHorizonS"));     // the planner's default horizon (the sequencer itself went with the old brain, m0j 2026-12-16)
         }
 
         /** A world of blocks only (tests and the simple callers): the nearest source per item. */

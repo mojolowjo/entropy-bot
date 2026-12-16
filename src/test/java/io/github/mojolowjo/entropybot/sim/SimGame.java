@@ -10,7 +10,6 @@ import io.github.mojolowjo.entropybot.aa.brain.Brain;
 import io.github.mojolowjo.entropybot.aa.brain.Goals;
 import io.github.mojolowjo.entropybot.aa.brain.ItemWorth;
 import io.github.mojolowjo.entropybot.aa.brain.LineDeposits;
-import io.github.mojolowjo.entropybot.aa.brain.Only;
 import io.github.mojolowjo.entropybot.aa.brain.OrderEnds;
 import io.github.mojolowjo.entropybot.aa.brain.TestData;
 import io.github.mojolowjo.entropybot.aa.brain.Thing;
@@ -120,7 +119,6 @@ final class SimGame {
     SimGame(SimWorld world, int[] feet) {
         this.world = world;
         this.feet = feet.clone();
-        Only.set(Only.ORDERS);
         BatchWay.clear();
         io.github.mojolowjo.entropybot.aa.brain.StationHolds.INSTANCE.reset();      // a new world: its held stations go (as AaRuntime's)
         data = TestData.planner();

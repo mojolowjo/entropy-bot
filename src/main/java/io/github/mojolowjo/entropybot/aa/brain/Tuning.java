@@ -7,7 +7,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * AA_ROUND4 B3: the hand numbers of the brain, the night and the danger desire in one place, each with its name, its
+ * AA_ROUND4 B3: the hand numbers of the brain, the planner and the hands in one place, each with its name, its
  * default, the run that set it and why. {@code aa tune <name> <value>} changes one for this world (the adapter saves the
  * changed ones as {@code aa-tuning.json} in the world's folder) so a three-game round can try a number without a build;
  * {@code aa tune} lists them. Only the numbers listed here are read through it (the code reads {@link #get} where the
@@ -59,44 +59,14 @@ public final class Tuning {
         def("tech.keyWeight", 3, "rm-names", "a recipe result that is gear (tool, armour, shield, bow: damageable) or a workstation (opens a menu) weighs this in the tech tree, any other result 1");
         def("tools.unknownNeedTier", 3, "rm-names", "the pickaxe tier asked for a mining need the block data cannot read (iron: what the old default 4 on the clear scale meant)");
         def("junk.maxWorth", 0.015, "rm-names", "an item worth less than this (soft blocks: dirt, gravel, sand, leaves) is junk; stone-like blocks are junk by tag; an unknown worth is never junk");
-        def("urgent", 75, "aa-brain 1", "the score from which an upkeep may interrupt the running desire (food near empty)");
-        def("margin", 15, "aa-brain 1", "the commitment bonus: a challenger must beat the running desire by this much");
-        def("capExempt", 90, "director 2026-10-19", "upkeep at this score (starving) is not capped by the night");
-        def("trumpFood", 4, "aa-night2 P0 1", "food under this stops a trumping desire from cutting the food need");
-        def("shelterMax", 99, "aa-costs", "the most any shelter or hide scores");
-        def("stashMax", 74, "aa-kit camp", "the most the stash desire scores");
-        def("diedS", 60, "aa-kit camp", "seconds a death at the spot is worth in the recovery cost");
         def("debug.logMaxMb", 5, "0.39.z29 owner 2026-10-23", "aa-debug.log at this many MB is renamed to aa-debug.1.log and a fresh file starts");
-        def("dawnClimb", 45, "aa-night3", "the dawn climb to the surface scores this");
-        def("respawnS", 5, "AA_STEP3 A", "seconds a respawn takes in the death cost");
-        def("healTo", 16, "aa-night2 P0 1", "health the hide keeps going until");
-        def("hideDayUnder", 10, "aa-night2 P0 1", "health under which a day hide starts with hostiles near");
         def("pointS", 6, "aa-costs 4", "seconds of work one food point is worth when food is fully scarce");
         def("sourceFactor", 0.2, "aa-costs 4", "with a food source known, scarcity counts this much");
-        def("stationBase", 40, "AA_ROUND2 4", "a station (table, furnace) is worth this much before its share of what it unlocks");
-        def("stationShare", 40, "AA_ROUND2 4", "a station adds this x the tech tree share of what it unlocks");
-        def("flow", 0.9, "AA_ROUND2 4", "a prerequisite is worth at least this share of what it unlocks");
-        def("shelterAt1", 85, "aa-costs", "the full-night shelter's score at night danger 1 (the one anchor)");
-        def("torchCut", 0.05, "AA_ROUND4 B2", "each torch within 16 cuts the night danger by this share");
-        def("lightFloor", 0.7, "AA_ROUND4 B2", "the most the torches may cut the night danger to");
-        def("chestMin", 35, "aa-kit camp", "the camp chest's least worth");
-        def("hidePerHp", 7, "aa-night2 P0 1", "the hide's score per missing health point x the night danger");
         def("danger.hpS", 6, "AA_CLEANUP 4", "seconds one health point is worth at full health (regen + food), the cost_of_hp curve's low end");
         def("danger.deathS", 300, "AA_CLEANUP 4", "seconds a death costs when the facts (kit, walk back, respawn, night) are not at hand (the foes-only pricing)");
-        def("danger.horizonS", 10, "AA_CLEANUP 4", "the seconds of staying put the danger desire looks at");
-        def("danger.fleeBack", 0.6, "AA_CLEANUP 4", "the share of the staying damage a flee still takes later (they follow)");
-        def("danger.minS", 30, "AA_CLEANUP 4", "seconds a way must save over staying before the danger desire wants it");
-        def("danger.holdS", 30, "AA_CLEANUP 4", "seconds a dug-in or pillared bot waits before it works again");
-        def("danger.perS", 0.25, "AA_CLEANUP 4", "the danger desire's score per second the best way saves (300 s = urgent 75)");
         // AA_STEP2 1: the night ways (round 5: night.hide and night.shelter cancelled each other; one danger desire now)
         def("danger.fightHit", 4,"AA_STEP2 1", "the least weapon hit the fight way needs (a wooden sword 4)");
-        def("danger.boxBlocks", 12, "AA_STEP2 1", "blocks the built shell (box) needs in the bag (ShelterPlan: 12 cells)");
-        def("danger.boxS", 20, "AA_STEP2 1", "seconds to build the box (12 blocks, the torch inside)");
-        def("danger.burrowS", 6, "AA_STEP2 1", "seconds to dig down two and seal over the head");
-        def("danger.bedS", 20, "AA_STEP2 1", "seconds to reach a known bed and lie down (no bed distance in the facts)");
-        def("danger.nightHpS", 0.05, "AA_STEP2 1", "health per second the open night costs at night danger 1 (fresh spawns, while a way is set up)");
         def("slowPauseS", 20, "AA_STEP3 B", "seconds slow mode waits for go (PM or the dashboard) before it goes on by itself");
-        def("danger.openS", 60, "AA_STEP2 1", "seconds a pillar top stays open to arrows and phantoms at night");
         // AA_STEP3 A (TIME_MODEL loss terms): only the curve's shape is a hand number; its ends are the facts (hpS, the death cost)
         def("danger.hpCurve", 3, "AA_STEP3 A1", "the cost_of_hp curve's power: hpS at full health rising to the death cost at 1 hp");
         // round 4A N: the needs' ways (Need, Ways): the chain as a priced row, the facts wait after a prerequisite
@@ -104,31 +74,10 @@ public final class Tuning {
         // AA_ROUND4A O: the station, base and bag option sets (TIME_MODEL craft 0.5 s, place 0.25 s)
         def("station.craftS", 0.3, "AA_ROUND4A O", "seconds one craft takes (TIME_MODEL)");
         def("station.placeS", 0.15, "AA_ROUND4A O", "seconds one place takes (TIME_MODEL)");
-        def("station.near", 48, "AA_ROUND4A O", "blocks within which a known station is walked to instead of made");
-        def("base.distGuess", 16, "AA_ROUND4A O", "blocks a base is priced at when its distance is not sensed");
         def("climbPerBlockS", 1.5, "AA_ROUND4A O", "seconds per block of a climb out from under ground (dig + step)");
-        def("base.houseS", 300, "AA_ROUND4A O", "seconds BuilderProcess takes to build the house in an area");
-        def("base.nightW", 1, "AA_ROUND4A O", "weight of the open-night cost while a base way is set up");
-        def("bag.depositS", 5, "AA_ROUND4A O", "seconds to put the bag into the base chests once there");
-        def("bag.dropS", 2, "AA_ROUND4A O", "seconds to throw the junk out");
         // aa-cleanup C (RULES 1): hand numbers that sat in code, moved here with their old values
-        def("bag.enter", 3, "aa-brain 1", "the bag need switches on under this many free slots");
-        def("bag.leave", 10, "aa-brain 1", "the bag need switches off at this many free slots (the slots the deposit keeps free)");
-        def("band.torchOn", 8, "aa-brain 1", "the torches need switches on under this many torches");
-        def("band.torchOff", 16, "aa-brain 1", "the torches need switches off at this many torches");
         def("band.foodOn", 10, "aa-brain 1", "the food need switches on under this much food energy");
         def("band.foodOff", 18, "aa-brain 1", "the food need switches off at this much food energy");
-        def("torch.target", 16, "aa-night2 P0 1", "torches the coal and craft rows stock up to");
-        def("torch.base", 30, "aa-costs", "the torches need's score floor before its upkeep curve");
-        def("torch.span", 30, "aa-costs", "the torches need's upkeep curve span (empty bag adds this)");
-        def("bag.base", 20, "aa-costs", "the bag need's score floor before its upkeep curve");
-        def("bag.span", 60, "aa-costs", "the bag need's upkeep curve span (no free slot adds this)");
-        def("cost.station", 60, "AA_ROUND4 A", "seconds the station need (table, furnace) is priced at before its own facts");
-        def("cost.spareTable", 10, "AA_ROUND4 A", "seconds the spare table need is priced at");
-        def("cost.base", 240, "AA_ROUND4 A", "seconds the base need is priced at before its own facts");
-        def("cost.bed", 120, "AA_ROUND4 A", "seconds the bed need is priced at before its own facts");
-        def("cost.iron", 600, "AA_ROUND4 A", "seconds the iron need is priced at before its own facts");
-        def("need.defaultScore", 30, "AA_ROUND4 A", "the score of a need that has no formula of its own");
         def("sprint.drainFloor", 0.25, "aa-costs 4", "the least measured-drain scale the sprint price trusts (a low reading cannot make sprinting free)");
         def("quarry.radius", 48, "AA_ROUND4 C", "blocks around the bot the quarry scan looks at");
         def("quarry.cacheMs", 10000, "AA_ROUND4 C", "milliseconds the quarry scan is reused while the bot stays near");
@@ -141,9 +90,6 @@ public final class Tuning {
         def("moves.walkS", 30, "backbone step 2", "seconds a walk / cover leg may take");
         def("job.bagCheckTicks", 20, "0.39.z34 (S39, owner 2026-10-23: more bag checks during a job)", "game ticks between a running tool step's bag looks (its tool gone ends the step with the fact and the order re-plans)");
         def("steps.stepMaxS", 600, "rm-execution (was the hunt's 10 min cap)", "seconds one typed step of an option (walk, cut, hunt, mine, craft...) may run before the option fails 'timed out'");
-        def("steps.burrowWaitS", 120, "rm-execution2 (was the chain text 'burrow, wait 120')", "seconds the bot waits sealed in after a night burrow (base and danger ways) before the need picks again");
-        def("steps.calmWaitS", 60, "rm-execution2 (was the chain text 'wait 60')", "seconds the danger desire's wait and pillar-out ways hold still");
-        def("steps.recoverWaitS", 3, "rm-execution2 (was Kit.recoverChain's 'wait 3')", "seconds the kit recovery waits on its death spot for the drops to come in");
         def("steps.fishMin", 5, "rm-execution2 (was the food way's 'fish 4')", "minutes the food set's fishing way fishes for");
         def("steps.kelpN", 8, "rm-execution2 (was the food way's 'gather kelp 8 cook')", "kelp the food set's kelp way cuts and smelts");
         def("steps.walkNear", 2, "rm-execution", "blocks from a seen tree or herd at which the walk before the work ends (Baritone GoalNear)");
@@ -156,7 +102,6 @@ public final class Tuning {
         def("danger.burrowDepth", 3, "rm-threat (was CornerEscape.burrowDepth's 2 or 3)", "cells the danger burrow asks the fork to dig down: at 3 the seal is the cell under the old feet, ground on its sides even on open flat land (at 2 the seal is the feet cell, nothing beside it in a field: the watch-s7 'no ground' night)");
         def("danger.pillarUp", 3, "rm-threat (was CornerEscape.UP / DangerOptions.PILLAR_UP)", "blocks the danger pillar climbs: 3 puts the feet out of a zombie's reach");
         def("danger.pillarMinUp", 2, "rm-threat (was CornerEscape.MIN_UP)", "the least head room / blocks for which the pillar verb still pillars (lower: no pillar)");
-        def("danger.waitS", 60, "rm-threat (was DangerOptions.OPEN_WAIT_S)", "seconds of the open-air fallback wait; its exposure (night danger x these seconds) is priced against a shelter's set-up over the same span");
         def("reflex.air.pullUp", 24, "reflex choosers", "blocks over the feet the swim-up goal's heuristic pulls toward (Baritone's search tries up first; the goal itself is any cell with the head in air)");
         def("game.lavaHpPerS", 8, "0.39.s6 review (vanilla Entity.lavaHurt)", "health a player loses in lava per second: 4 a hit, a hit every 10 ticks (the invulnerability time); LavaPrice prices the reflex's lava wade from it");
         def("moves.ownerStaleS", 2, "0.39.s6 review", "seconds after its last status tick a reflex car stops owning Baritone's breaking/placing (a car dropped without stop: the SafetyNet puts them back)");

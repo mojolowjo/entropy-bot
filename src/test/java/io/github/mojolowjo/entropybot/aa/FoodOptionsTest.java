@@ -104,17 +104,12 @@ class FoodOptionsTest {
     final Blackboard bb = new Blackboard(clock, new FakePort(), new Tracer());
 
     @Test
-    void desireUrgentAtSixAndStocksUpBeforeHunger() {
+    void theNeedStocksUpBeforeHunger() {
         bb.in.hungerDrains = true;
-        bb.in.food = 6;
-        bb.in.saturation = 0;
-        assertTrue(AaDesires.foodScore(bb) >= 75, "aaep1: urgent without aa like: " + AaDesires.foodScore(bb));
         bb.in.food = 20;
         bb.in.saturation = 5;
         bb.in.bag = Map.of();
         assertTrue(AaDesires.foodStockLow(bb), "empty bag under the 8-point minimum");
-        double s = AaDesires.foodScore(bb);
-        assertTrue(s >= 25 && s < 75, "a stock-up, never urgent: " + s);
         bb.in.bag = Map.of("cooked_beef", 2);
         assertFalse(AaDesires.foodStockLow(bb));
         Need food = AaDesires.needs().stream().filter(r -> r.id.equals("needs.food")).findFirst().orElseThrow();
