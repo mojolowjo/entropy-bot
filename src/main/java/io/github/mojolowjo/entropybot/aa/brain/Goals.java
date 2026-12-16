@@ -1249,7 +1249,10 @@ public final class Goals {
      * brain never starts it again (it is infeasible while parked). {@code aa want} again makes a fresh goal; {@code aa cancel}
      * removes it. False when it was already parked.
      */
-    public static boolean park(Blackboard bb, Goal g, String why) {
+    public static boolean park(Blackboard bb, Goal g, String why) { return park(bb, g, why, true); }
+
+    /** As {@link #park(Blackboard, Goal, String)}; {@code tell} false: the log only (judgment 6c: the skips go to the notes, said once together). */
+    public static boolean park(Blackboard bb, Goal g, String why, boolean tell) {
         if (g.parked != null) return false;
         g.parked = why == null || why.isBlank() ? "no reason given" : why;
         g.parkedAtMs = bb.clock == null ? 0 : bb.clock.now();          // job-hold-sight: the sight fact is compared with it
@@ -1288,7 +1291,7 @@ public final class Goals {
                 ? "the line's deposit stopped: " + g.parked + " (the items stay kept and owed: " + Step.Deposit.onlyText(owed(bb)) + again + ")"
                 : "order " + g.r.key() + " stopped: " + g.parked + " (aa want " + g.r.word().trim() + " to try again, aa cancel " + g.r.key() + " to clear it" + again + ")";
         bb.port.log(line);
-        bb.port.tellOwner(line);
+        if (tell) bb.port.tellOwner(line);
         return true;
     }
 

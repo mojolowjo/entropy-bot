@@ -1743,6 +1743,70 @@ public final class AaRuntime implements JobPort {
         return c == null ? null : List.of(new io.github.mojolowjo.entropybot.aa.moves.Step.Walk(c[0], c[1], c[2], 0));
     }
 
+    /** Judgment 6c: the orders already looked at for a missing material (by goal id), and the notes for m0j. */
+    private final java.util.Set<String> materialSeen = new java.util.HashSet<>();
+    final List<String> notes = new ArrayList<>();
+
+    /**
+     * Judgment 6c (m0j 2026-12-16): an order that stopped for want of a source of a raw material skips every later order
+     * that crafts with it (MissingMaterial.craftsWith on the recipe map's best ways); they are stopped quietly with the
+     * reason, written to the notes (aa notes) and said in one line. A later order that only gets the material stays.
+     */
+    private void missingMaterialTick() {
+        var goals = io.github.mojolowjo.entropybot.aa.brain.Goals.of(bb);
+        materialSeen.removeIf(id -> goals.stream().noneMatch(g -> g.id().equals(id) && g.parked != null));
+        var rt = io.github.mojolowjo.entropybot.craft.map.RecipeMaps.runtime();
+        var map = rt == null ? null : rt.map();
+        for (var x : goals) {
+            if (x.parked == null || x.helper || x.depositGoal || !materialSeen.add(x.id())) continue;
+            String m = io.github.mojolowjo.entropybot.aa.judge.MissingMaterial.of(x.parked);
+            if (m == null) continue;
+            if (map == null) {                               // rule 15: not loaded is not "none": said, nothing skipped
+                LOG.info("[entropybot] aa: order {} stopped for want of {}; the recipe map is not loaded, so no order is skipped for it", x.r.key(), m);
+                continue;
+            }
+            java.util.Set<String> material = materialOf(m);
+            List<String> skipped = new ArrayList<>();
+            for (var y : goals) {
+                if (y == x || y.given < x.given || y.parked != null || y.helper || y.depositGoal || y.strip != null) continue;
+                boolean uses = false;
+                for (String id : y.r.ids()) uses |= io.github.mojolowjo.entropybot.aa.judge.MissingMaterial.craftsWith(map, id, material);
+                if (!uses) continue;
+                String why = "skipped: it crafts with " + m + ", and order " + x.r.key() + " found none";
+                if (io.github.mojolowjo.entropybot.aa.brain.Goals.park(bb, y, why, false)) {
+                    materialSeen.add(y.id());
+                    skipped.add(y.r.key());
+                }
+            }
+            if (skipped.isEmpty()) continue;
+            String note = "no " + m + " found (order " + x.r.key() + "): skipped " + String.join(", ", skipped)
+                    + " (they craft with it; aa want again to retry)";
+            notes.add(note);
+            LOG.info("[entropybot] aa: note: {}", note);
+            bb.port.tellOwner("note: " + note + "; aa notes lists them");
+        }
+    }
+
+    /** The material as a set: the item or tag, the tag's items, and what each of those blocks drops (the loot data). */
+    private java.util.Set<String> materialOf(String m) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        if (m.startsWith("#")) out.addAll(io.github.mojolowjo.entropybot.aa.brain.ItemWorth.withTag(m.substring(1)));
+        else out.add(m.indexOf(':') < 0 ? "minecraft:" + m : m);
+        var book = currentLootBook();
+        if (book != null) for (String b : List.copyOf(out)) for (var src : book.blockDrops(b)) out.add(src.item());
+        return out;
+    }
+
+    /** aa notes [clear]: what the bot skipped and why (judgment 6c). Not saved: a restart starts empty. */
+    String notesText(String arg) {
+        if (arg != null && arg.trim().equalsIgnoreCase("clear")) {
+            int n = notes.size();
+            notes.clear();
+            return "notes cleared (" + n + ")";
+        }
+        return notes.isEmpty() ? "no notes" : "notes: " + String.join(" | ", notes);
+    }
+
     String turnOff(String why) {
         lookRestore();
         slow.reset();                        // AA_STEP3 B
@@ -1875,6 +1939,7 @@ public final class AaRuntime implements JobPort {
             }
             bb.fact(io.github.mojolowjo.entropybot.aa.brain.BatchWay.RUN_FACT, tripRun());     // 0.39.z77 trip: the running step, for the trip's hold
             Status s = tree.tick(bb);
+            missingMaterialTick();
             laps.lap("tree");
             swimTick(p, now);
             laps.lap("swim");
