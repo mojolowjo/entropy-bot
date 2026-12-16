@@ -145,6 +145,8 @@ final class TuningDefs {
         Tuning.def("judge.steadyS", 3, "judgment 6a (stress test B1)", "seconds health must hold before and after a cell for it to count as a steady spot to go back to");
         Tuning.def("judge.hazardS", 600, "judgment 6a (stress test B1: mark the spot as a hazard for nav)", "seconds a cell where hearts went with no known cause stays a hazard for the route search");
         Tuning.def("judge.hazardCost", 10, "judgment 6a (stress test B1)", "cost factor the route search puts on a hazard cell and its neighbours");
+        Tuning.def("judge.cutLimit", 3, "judgment 6b (stress test finding A: the third mark of one kind escalates)", "cuts of one kind on an order with nothing gained before the order is held");
+        Tuning.def("judge.cutRestS", 600, "judgment 6b (stress test finding A)", "seconds an order cut judge.cutLimit times with nothing gained is held before it is tried again");
         Tuning.def("judge.keepHp", 4, "judgment step 4 (m0j 2026-12-05, question 5: the death line, falls exact)", "health a planned drop or a burn must leave (4 = 2 hearts: one more hit)");
         Tuning.def("judge.airMarginS", 3, "judgment step 4 (m0j 2026-12-05, question 5: air)", "seconds of air kept on top of the swim up before the death line sends the bot up");
         Tuning.def("judge.airSpare", 0.25, "judgment step 4 (m0j 2026-12-05, question 3's overshoot for air)", "the share added to the swim-up time (currents, a block in the way)");

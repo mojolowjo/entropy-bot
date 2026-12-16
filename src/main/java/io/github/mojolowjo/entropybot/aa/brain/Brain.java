@@ -101,6 +101,7 @@ public final class Brain extends Node {
     /** B4 (aa cancel / a goal reached): the desire leaves the list (halted if it runs); false when no such id. */
     public boolean remove(String id, String why) {
         stack.remove(id);
+        cuts.forget(id);
         if (id.equals(warnedFor)) warnedFor = null;
         if (id.equals(warnedHeart)) warnedHeart = null;
         if (id.equals(warnedTool)) warnedTool = null;
@@ -190,6 +191,8 @@ public final class Brain extends Node {
         boolean gap = lastTickAt >= 0 && now - lastTickAt > gapMs();
         long prevTick = lastTickAt;
         lastTickAt = now;
+        if (running >= 0 && stack.helper() == null && desires.get(running).kind == Desire.Kind.OWNER)
+            cuts.orderRuns(desires.get(running).id, bb.in.bag, stepEnd.test(bb));   // step 6b: what the order starts again from after a cut
         if (running >= 0) {
             Desire cur = desires.get(running);
             if (gap) {                                 // the slot was paused (held): that time is no stall
@@ -295,6 +298,37 @@ public final class Brain extends Node {
     /** Judgment step 3: a helper runs on the stack's word, whatever its own score; never parked or cooling. */
     private static boolean helperRunnable(Scored s) { return s.skip() == null || s.skip().startsWith("not wanted"); }
 
+    // ---- judgment step 6b: every cut leaves a mark on the order ----
+
+    /** Step 6b: the marks helpers leave on the orders they cut (aa why). */
+    final io.github.mojolowjo.entropybot.aa.judge.CutCounter cuts = new io.github.mojolowjo.entropybot.aa.judge.CutCounter();
+
+    public io.github.mojolowjo.entropybot.aa.judge.CutCounter cuts() { return cuts; }
+
+    /**
+     * Step 6b (stress test finding A): a helper of {@code kind} is about to cut the order that runs (or the first in line).
+     * The judge.cutLimit-th cut of one kind with nothing gained holds the order judge.cutRestS seconds, said; the next
+     * order runs after the helper. The helper itself still runs (it serves the bot).
+     */
+    private void cutOrder(Blackboard bb, String kind, long now) {
+        Desire r = runningDesire();
+        String order = r != null && r.kind == Desire.Kind.OWNER ? r.id : null;
+        if (order == null) {
+            Desire first = firstOrder();
+            order = first == null ? null : first.id;
+        }
+        if (order == null) return;
+        int n = cuts.cut(order, kind, bb.in.bag);
+        if (n < io.github.mojolowjo.entropybot.aa.judge.CutCounter.limit()) return;
+        cuts.forget(order);
+        long restMs = (long) (io.github.mojolowjo.entropybot.aa.judge.CutCounter.restS() * 1000);   // structural: s to ms
+        String why = "cut " + n + " times by " + kind + " with nothing gained";
+        failures.rest(order, restMs, now, why);
+        String line = "order " + order + ": " + why + "; held " + Math.round(restMs / 60000.0) + " min, the next order runs (aa skip drops it)";   // structural: ms per minute
+        bb.port.log("brain: " + line);
+        bb.port.tellOwner(line);
+    }
+
     // ---- judgment step 4: the death line on the stack ----
 
     /** The helper that takes the smallest safe move (AaDesires.safe: the adapter's way out). */
@@ -352,6 +386,8 @@ public final class Brain extends Node {
         }
         if (!can || SAFE_HELPER.equals(stack.helper())) return false;
         if (stack.helper() != null) leaveHelper();       // a meal waits: the food helper is asked again at the next step end
+        // step 6b: one mark per danger episode (a way out that ended with the line still on is the same episode: safeFails)
+        if (safeFails == 0) cutOrder(bb, v.call().name().toLowerCase(java.util.Locale.ROOT), now);
         stack.push(SAFE_HELPER, v.call().name().toLowerCase(java.util.Locale.ROOT) + ": " + v.why());
         return true;
     }
@@ -470,6 +506,7 @@ public final class Brain extends Node {
             int hi = indexOf(FOOD_HELPER);
             String cannot = hi < 0 ? "no food need in this brain" : canStart(bb, desires.get(hi));
             if (cannot == null) {
+                cutOrder(bb, "food", now);
                 stack.push(FOOD_HELPER, (v.call() == io.github.mojolowjo.entropybot.aa.judge.FoodForecast.Call.EAT ? "eat: " : "get food: ") + v.why());
                 return true;
             }
@@ -522,6 +559,7 @@ public final class Brain extends Node {
             String cannot = hi < 0 ? "no heal helper in this brain" : canStart(bb, desires.get(hi));
             if (cannot == null) {
                 healFrom = f.health();
+                cutOrder(bb, "heal", now);
                 stack.push(HEAL_HELPER, "heal: " + h.why());
                 return true;
             }
@@ -547,6 +585,7 @@ public final class Brain extends Node {
                 addHelper(d);
                 toolTries++;                                   // review: a helper that fails or parks is not tried forever
                 toolHelperId = d.id;
+                cutOrder(bb, "pickaxe", now);
                 stack.push(d.id, "new pickaxe: " + t.why());
                 return true;
             }

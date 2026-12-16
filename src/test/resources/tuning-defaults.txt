@@ -436,6 +436,8 @@ judge.airMarginS	3.0
 judge.airScan	24.0
 judge.airSpare	0.25
 judge.burnS	8.0
+judge.cutLimit	3.0
+judge.cutRestS	600.0
 judge.eatBelow	15.0
 judge.fallScan	64.0
 judge.foodFloor	7.0
