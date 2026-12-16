@@ -142,6 +142,8 @@ public final class Goals {
          * order); a try seen again parks the run. Emptied by the one more try (R1) and by aa want again.
          */
         public final java.util.Set<String> tries = new java.util.HashSet<>();
+        /** todo 7 (d): the planner answer each of {@link #tries} first failed on (Steps' fresh-answer rule across this order's runs). */
+        public final java.util.Map<String, Long> triedOn = new java.util.HashMap<>();
 
         /**
          * 0.39.z77 J2: the batch this order came in with (one {@code aa want a, b, c} line: AaRuntime names it), null: an
@@ -393,7 +395,8 @@ public final class Goals {
                 g.parked = null;
                 g.loopPark = null;
                 g.park = null;
-                g.tries.clear();                 // the try asks its questions afresh (as the R1 try)
+                g.tries.clear();
+            g.triedOn.clear();     // todo 7 (d)                 // the try asks its questions afresh (as the R1 try)
                 if (brainHolds != null) brainHolds.forget(g.id(), null);
                 bb.port.log(line);
                 bb.port.tellOwner(line);
@@ -438,6 +441,7 @@ public final class Goals {
                 g.loopPark = null;
                 g.park = null;
                 g.tries.clear();
+            g.triedOn.clear();     // todo 7 (d)
                 if (brainHolds != null) brainHolds.forget(g.id(), null);
                 bb.port.log(line);
                 bb.port.tellOwner(line);
@@ -691,7 +695,8 @@ public final class Goals {
             g.wakeSaid = null;
             g.looked = false;
             g.climbRetried = false;
-            g.tries.clear();                 // 0.39.z76 sb4 review 2: the one more try asks its questions afresh
+            g.tries.clear();
+            g.triedOn.clear();     // todo 7 (d)                 // 0.39.z76 sb4 review 2: the one more try asks its questions afresh
             if (brainHolds != null) brainHolds.forget(g.id(), null);   // job-lookup: re-armed at once, not after the brain's hold
             bb.port.log(line);
             bb.port.tellOwner(line);
@@ -710,7 +715,10 @@ public final class Goals {
     /** todo 7 (d): the routine named as the answer {@code p} served while it was made (none served: as it is, a fresh answer of its own). */
     static io.github.mojolowjo.entropybot.aa.moves.Steps.Routine named(io.github.mojolowjo.entropybot.aa.moves.Steps.Routine r, BatchWay.Planner p) {
         var a = p == null ? null : p.takeServed();
-        return r == null || a == null ? r : r.withAnswer(a);
+        if (r == null) return null;
+        // review 2: a planner is installed but served nothing for this routine (kept from the run before): the running answer stays
+        if (a == null) return p == null ? r : r.withAnswer(io.github.mojolowjo.entropybot.aa.moves.Steps.Answer.KEEP);
+        return r.withAnswer(a);
     }
 
     public static io.github.mojolowjo.entropybot.aa.moves.Steps.Replanner replanner(Blackboard bb, Goal g) {
@@ -746,6 +754,8 @@ public final class Goals {
             @Override public void parked(io.github.mojolowjo.entropybot.aa.moves.Steps.Attempt a) { g.loopAttempt = a; }
 
             @Override public java.util.Set<String> tries() { return g.tries; }
+
+            @Override public java.util.Map<String, Long> triedOn() { return g.triedOn; }
 
             // 0.39.z77 J2 (owner via the manager: the watcher sees each leg): "playbook leg 2/3: descent to y 16 for ..." in
             // the log and the whisper, once, when its first step starts
@@ -2182,6 +2192,7 @@ public final class Goals {
         g.climbRetried = false;
         g.awayLeg = null;
         g.tries.clear();
+            g.triedOn.clear();     // todo 7 (d)
         finished(bb).removeIf(x -> x.key.equals(g.r.key()));
         of(bb).add(g);
         return true;

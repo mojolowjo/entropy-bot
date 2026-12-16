@@ -77,6 +77,7 @@ public final class PlannerPort implements BatchWay.Planner {
             s.sameDropsInRow = 0;
             s.dropReason = null;
         }
+        served = null;                                  // review 7: a forgotten answer is never served again
         log.accept("planner: " + n + " kept answer" + (n == 1 ? "" : "s") + " forgotten, a fresh answer is asked (" + why + ")");
     }
 

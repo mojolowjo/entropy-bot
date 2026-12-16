@@ -119,6 +119,7 @@ public final class OrderEnds {
             g.loopPark = null;
             g.wakeSaid = null;
             g.tries.clear();
+            g.triedOn.clear();     // todo 7 (d)
             brain.failures.forget(g.id());           // the chest's held keys of the failed puts go with the hold
             bb.port.log(line);
             bb.port.tellOwner(line);

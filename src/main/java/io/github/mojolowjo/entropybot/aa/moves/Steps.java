@@ -270,6 +270,11 @@ public final class Steps {
             return first != null && fresh && first.fresh && serial != first.serial;
         }
 
+        /** todo 7 (d) review 1: this try counted as honest (its answer stale after a fresh ask), with why. */
+        public Attempt honest(String why) {
+            return new Attempt(id, factKey, feet, needs, end, detail, wanted, kind, reason, serial, true, (answer == null ? "answer " + serial : answer) + " (" + why + ")");
+        }
+
         /** todo 7 (a): "stood 1 2 3, wanted 4 5 6, no route, planner answer 17" for the log (parts not known are left out). */
         public String record() {
             List<String> p = new java.util.ArrayList<>();
@@ -511,6 +516,9 @@ public final class Steps {
          */
         default java.util.Set<String> tries() { return null; }
 
+        /** todo 7 (d): the planner answer each of the order's tries first failed on; null: the run keeps its own. */
+        default java.util.Map<String, Long> triedOn() { return null; }
+
         /** 0.39.z77 J2: step {@code s} of the run starts now (the order says a playbook leg's start to the watcher). */
         default void started(Step s) {}
 
@@ -545,6 +553,7 @@ public final class Steps {
                 @Override public void switched(PlanDiff d, boolean reprice) { planner.switched(d, reprice); }
                 @Override public void parked(Attempt a) { planner.parked(a); }
                 @Override public java.util.Set<String> tries() { return planner.tries(); }
+                @Override public java.util.Map<String, Long> triedOn() { return planner.triedOn(); }
                 @Override public void started(Step s) { planner.started(s); }
                 @Override public void wantFresh(String why) { planner.wantFresh(why); }
             };
@@ -612,6 +621,9 @@ public final class Steps {
      */
     public record Answer(long serial, boolean fresh, String words) {
         public String text() { return words == null ? "planner answer " + serial : words; }
+
+        /** Review 2: a routine the planner served no answer for while a planner is installed - the running answer stays. */
+        public static final Answer KEEP = new Answer(Long.MIN_VALUE, false, "the running answer kept");
     }
 
     /** At most this many expansions (a plan in a plan) per run: a routine that names itself ends FAILED, never loops. */
@@ -670,7 +682,8 @@ public final class Steps {
         switches = 0;
         droppedHere.clear();
         runTries.clear();
-        triedOn.clear();
+        runTriedOn.clear();
+        askedFresh.clear();
         replanFact = null;
         seenWait = null;                         // 0.39.z77 seen: an ask is the run's
         seenRan = null;
@@ -1354,6 +1367,7 @@ public final class Steps {
         Step failed = steps.get(idx);
         String clean = reason.replaceFirst("^error: ", "");
         failReason = clean;
+        approachMark = null;
         // todo 7 (c) (coal game 2026-12-16: 149 veins dropped on the first walk that ended near them): patch first. A walk's
         // FIRST failure towards a source keeps the source - the order re-plans from the feet of now (rung 1 the repair, rung 2
         // another approach); only its next walk failure there in this order drops it (rung 3). Setting steps.patchFirst 0: off.
@@ -1386,6 +1400,12 @@ public final class Steps {
         // it re-plans, and never counts toward "the same way failed twice" nor the order's tries
         boolean reprice = fact.price() || fact.notKnown();
         if (fact.notKnown()) hands.log("step " + failed.text() + " ended not known (" + fact.text() + "): re-planned, not counted as a failure (rule 15)");
+        // todo 7 (d) review 1 (a planner that cannot settle answers stale again and again): a stale answer after a fresh one
+        // was asked for this try counts as an honest one - the planner had its chance, said
+        String freshKey = failed.text() + " | " + fact.key();
+        if (!reprice && !now.fresh() && askedFresh.contains(freshKey)) {
+            now = now.honest("stale again after a fresh answer was asked: counted");
+        }
         if (!reprice) hands.log("step " + failed.text() + " failed: " + fact.text() + " [" + now.record() + "]");     // todo 7 (a)
         // todo 7 (d) (iron game 10:11:22.283-.294): a second strike counts only when it ran on another FRESH planner answer
         // than the first; the same answer again or a stale one asks the planner for a fresh answer instead (said)
@@ -1396,7 +1416,10 @@ public final class Steps {
                     + " (" + orderState() + ")");
             return;
         }
-        if (!reprice && !counts) askFresh(failed, now, same ? "the same planner answer as its last failure (" + now.record() + ")" : "a planner answer that was not fresh (" + now.record() + ")");
+        if (!reprice && !counts) {
+            askedFresh.add(freshKey);
+            askFresh(failed, now, same ? "the same planner answer as its last failure (" + now.record() + ")" : "a planner answer that was not fresh (" + now.record() + ")");
+        }
         // 0.39.z76 sb4 review 2 (with no count cap, a fact the order holds nothing for - "bag X", "place X", "threw at ..." -
         // alternating A/B, or the same try from a new cell each time, never met the one-slot park above): the order's set of
         // tries without the cell and the order of tries, for the facts the order holds nothing for. A try seen before in this
@@ -1406,6 +1429,7 @@ public final class Steps {
         if (tk != null && !reprice && counts && !fact.key().startsWith("source ")) {
             java.util.Set<String> tries = orderTries();
             // todo 7 (d): this run keeps the planner answer each try ran on; seen again on that same answer is not a second strike
+            java.util.Map<String, Long> triedOn = orderTriedOn();
             Long on = triedOn.get(tk);
             if (Tuning.i("steps.parkNeedsFresh") != 0 && on != null && on == now.serial()) askFresh(failed, now, "the same planner answer as an earlier failure of this try (" + now.record() + ")");
             else if (!tries.add(tk)) {
@@ -1421,6 +1445,8 @@ public final class Steps {
         String released = release();             // 0.39.z61 (D1 3.4): the re-plan sees the bag without the failed chain's claims
         Routine r;
         try {
+            if (approachMark != null) orderTries().add(approachMark);     // todo 7 (c): rung 2 is spent now, with the re-plan asked
+            approachMark = null;
             r = replanner.replan(failed, fact, clean, remaining());     // 0.39.z73: what was left, for a priced repair
         } catch (RuntimeException e) {
             r = new Routine(null, "the re-plan: " + e);
@@ -1490,6 +1516,7 @@ public final class Steps {
     private long localSerials;
 
     private void adopt(Answer a) {
+        if (a == Answer.KEEP) return;            // review 2: no new answer - the steps from here run on the one before
         if (a == null) {
             answerSerial = --localSerials;
             answerFresh = true;
@@ -1504,8 +1531,26 @@ public final class Steps {
     /** todo 7 (d): the planner answer the running steps came from ({@code aa why}, tests). */
     public Answer answer() { return new Answer(answerSerial, answerFresh, answerWords); }
 
-    /** todo 7 (d): this run's tries (Attempt#tryKey) and the planner answer each first failed on. */
-    private final java.util.Map<String, Long> triedOn = new java.util.HashMap<>();
+    /** todo 7 (c): the approach mark of this failure's rung 2, added to the order's tries when the re-plan is asked; null: none. */
+    private String approachMark;
+
+    /** todo 7 (d): the tries (step | fact) this run asked a fresh answer for; a stale answer after that counts (review 1: no endless loop). */
+    private final java.util.Set<String> askedFresh = new java.util.HashSet<>();
+
+    /** todo 7 (d): this run's tries (Attempt#tryKey) and the planner answer each first failed on, when the order keeps none. */
+    private final java.util.Map<String, Long> runTriedOn = new java.util.HashMap<>();
+
+    /** todo 7 (d) review 4: the order's map (it spans the order's runs, as its tries do), else this run's own. */
+    private java.util.Map<String, Long> orderTriedOn() {
+        java.util.Map<String, Long> m;
+        try {
+            m = replanner.triedOn();
+        } catch (RuntimeException e) {
+            m = null;
+            why = stage() + ": the order's tried answers could not be read, this run's are used: " + e;
+        }
+        return m != null ? m : runTriedOn;
+    }
 
     /** todo 7 (c): the order's try marks of a source's first walk failure (rung 2 used: the next walk failure there drops it). */
     static final String APPROACH = "approach ";
@@ -1536,7 +1581,7 @@ public final class Steps {
 
     /** todo 7 (d): a failure that does not count as a strike - said, and the planner is asked for a fresh answer. */
     private void askFresh(Step failed, Attempt now, String why) {
-        hands.log("step " + failed.text() + " failed on " + why + ": not counted as a second strike; a fresh planner answer is asked (steps.parkNeedsFresh)");
+        hands.log("step " + failed.text() + " failed on " + why + ": not counted as a strike; a fresh planner answer is asked (steps.parkNeedsFresh)");
         try {
             replanner.wantFresh(failed.text() + ": " + why);
         } catch (RuntimeException e) {
@@ -1553,7 +1598,8 @@ public final class Steps {
         if (Tuning.i("steps.patchFirst") == 0 || !(failed instanceof Step.Walk w) || fact == null || !fact.key().startsWith("source ")) return fact;
         String src = fact.key().substring("source ".length());
         java.util.Set<String> tries = orderTries();
-        if (tries.add(APPROACH + src)) {
+        if (!tries.contains(APPROACH + src)) {
+            approachMark = APPROACH + src;           // review 5: spent only when the re-plan is asked (failOrReplan)
             FactChange.Fact kept = new FactChange.Fact(FactChange.walkShortFact(new int[]{w.x(), w.y(), w.z()}, feetNow(), why).key(),
                     fact.text() + " (its first walk failure in this order: " + src + " kept, another approach from here)");
             hands.log("step " + failed.text() + " failed (" + why + "): rung 2 - another approach; " + src + " kept (its first walk failure in this order)");

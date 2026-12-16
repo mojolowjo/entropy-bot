@@ -80,7 +80,7 @@ class FailedStepsTest {
         assertTrue(run.running(), "the same answer is no second strike: " + run.why());
         assertEquals(1, p.fresh.size(), p.fresh.toString());
         assertTrue(p.fresh.get(0).contains("the same planner answer as its last failure"), p.fresh.toString());
-        assertTrue(h.logged.stream().anyMatch(l -> l.contains("not counted as a second strike; a fresh planner answer is asked")), h.logged.toString());
+        assertTrue(h.logged.stream().anyMatch(l -> l.contains("not counted as a strike; a fresh planner answer is asked")), h.logged.toString());
         run.tick(3);                                  // answer 18 (fresh): strike 2 of the same try - answer 17 vs 17? no: re-planned to 18 first
         // tick 2 re-planned to answer 17 (the 2nd entry); tick 3 fails on it again, not counted; the re-plan gives 18
         run.tick(4);                                  // fails on answer 18: the second honest strike
@@ -90,27 +90,30 @@ class FailedStepsTest {
         assertTrue(run.why().contains("; in the bag: "), run.why());
     }
 
-    /** (d): an answer taken stale by rule 7 never counts as a strike; two fresh answers then do. */
+    /**
+     * (d): an answer taken stale by rule 7 is no strike - a fresh answer is asked. If the planner still answers stale for
+     * that try (it cannot settle), that failure counts (review 1: no endless loop), and the next honest one parks.
+     */
     @Test
-    void aStaleAnswerNeverCounts() {
+    void aStaleAnswerCountsOnlyAfterAFreshAsk() {
         Z70StepCheckTest.Hands h = failingStrip();
-        List<Steps.Answer> seq = List.of(stale(18), fresh(19), fresh(20));
+        List<Steps.Answer> seq = List.of(stale(18), fresh(19));
         int[] i = {0};
         Planner p = new Planner(() -> seq.get(Math.min(i[0]++, seq.size() - 1)));
         Steps run = new Steps(h);
         run.start("goal.iron", List.of(STRIP_K1), null, 0, p, stale(17));
-        run.tick(1);                                  // on stale 17: not counted
-        run.tick(2);                                  // on stale 18: not counted
+        run.tick(1);                                  // on stale 17: not counted, a fresh answer asked
         assertTrue(run.running(), run.why());
-        assertEquals(2, p.fresh.size(), p.fresh.toString());
+        assertEquals(1, p.fresh.size(), p.fresh.toString());
         assertTrue(p.fresh.get(0).contains("not fresh"), p.fresh.toString());
         assertNull(run.lastFailed(), "no strike kept on a stale answer");
-        run.tick(3);                                  // fresh 19: strike 1
+        run.tick(2);                                  // stale 18 after the fresh ask: counted (strike 1)
         assertTrue(run.running(), run.why());
-        assertEquals(19, run.lastFailed().serial());
-        run.tick(4);                                  // fresh 20: strike 2
+        assertEquals(18, run.lastFailed().serial());
+        assertTrue(h.logged.stream().anyMatch(l -> l.contains("stale again after a fresh answer was asked: counted")), h.logged.toString());
+        run.tick(3);                                  // fresh 19: strike 2
         assertEquals(Steps.Phase.FAILED, run.phase(), run.why());
-        assertTrue(run.why().contains("planner answer 19") && run.why().contains("planner answer 20"), run.why());
+        assertTrue(run.why().contains("planner answer 18") && run.why().contains("planner answer 19"), run.why());
     }
 
     /** steps.parkNeedsFresh 0 restores today's rule: the same answer twice parks at once. */
