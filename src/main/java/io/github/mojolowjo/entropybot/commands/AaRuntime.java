@@ -1850,6 +1850,60 @@ public final class AaRuntime implements JobPort {
         return "spot set here (" + p.getBlockX() + " " + p.getBlockY() + " " + p.getBlockZ() + "): a finished line comes back here when I can't see you";
     }
 
+    // ---- judgment 9: deaths ----
+
+    private final io.github.mojolowjo.entropybot.aa.judge.Deaths deaths = new io.github.mojolowjo.entropybot.aa.judge.Deaths();
+    /** The death being handled: where, in which dimension, the bag then, the order, the cause, when; null: none. */
+    private record Death(int[] at, String dim, Map<String, Integer> bag, String order, String cause, long atMs) {}
+    private Death death;
+    private long aliveSinceMs = -1;
+    private boolean respawnAsked;
+
+    /** The first dead tick: what is needed to judge the death after the respawn. */
+    private void deathSeen(LocalPlayer p, long now) {
+        var r = tree.brain.runningDesire();
+        String order = r != null && r.kind == io.github.mojolowjo.entropybot.aa.brain.Desire.Kind.OWNER ? r.id
+                : tree.brain.stack().orders().isEmpty() ? null : tree.brain.stack().orders().get(0);
+        var src = p.getLastDamageSource();
+        String cause = src == null ? null : src.getMsgId();
+        death = new Death(Jobs.here(p), io.github.mojolowjo.entropybot.guard.Guard.dimOf(p.level()), Map.copyOf(bb.in.bag), order, cause, now);
+        respawnAsked = false;
+        aliveSinceMs = -1;
+        LOG.info("[entropybot] aa: died at {} in {} ({}) on order {}", Jobs.fmt(death.at()), death.dim(), cause, order);
+    }
+
+    /** m0j Q6 "respawn and tell": after judge.respawnS on the death screen, respawn (once; the game's own button does the same). */
+    private void respawnTick(LocalPlayer p, Minecraft mc, long now) {
+        if (death == null || respawnAsked || now - death.atMs() < (long) (Tuning.get("judge.respawnS") * 1000)) return;   // structural: s to ms
+        respawnAsked = true;
+        LOG.info("[entropybot] aa: respawning");
+        p.respawn();
+        if (mc.screen instanceof net.minecraft.client.gui.screens.DeathScreen) mc.setScreen(null);
+    }
+
+    /** Alive again (1 s, so the bag has synced): what the death cost, and the verdict acted on. */
+    private void afterDeath(long now) {
+        deaths.retain(tree.brain.stack().orders());
+        if (death == null) return;
+        if (aliveSinceMs < 0) { aliveSinceMs = now; return; }
+        if (now - aliveSinceMs < 1000) return;              // structural: 1 s for the bag to sync after a respawn
+        Death d = death;
+        death = null;
+        int[] me = bb.in.pos;
+        double walk = me == null || !d.dim().equals(io.github.mojolowjo.entropybot.guard.Guard.dimOf(Minecraft.getInstance().level)) ? -1
+                : Math.sqrt(Jobs.distSq(me, d.at()));
+        int gearLost = 0;
+        for (var e : d.bag().entrySet())
+            if (io.github.mojolowjo.entropybot.aa.brain.ItemWorth.gear(e.getKey()) > 0)
+                gearLost += Math.max(0, e.getValue() - bb.in.bag.getOrDefault(e.getKey(), 0));
+        boolean ordersLeft = d.order() != null && tree.brain.stack().orders().contains(d.order());
+        var v = deaths.died(ordersLeft ? d.order() : null, walk, gearLost, d.cause());
+        String line = v.why() + " (at " + Jobs.fmt(d.at()) + ")";
+        LOG.info("[entropybot] aa: {} - {}", v.call(), line);
+        if (v.call() != io.github.mojolowjo.entropybot.aa.judge.Deaths.Call.CARRY_ON) tree.brain.pause(v.call() == io.github.mojolowjo.entropybot.aa.judge.Deaths.Call.STOP ? "deaths" : "asked after a death");
+        bb.port.tellOwner(line);
+    }
+
     String turnOff(String why) {
         lookRestore();
         slow.reset();                        // AA_STEP3 B
@@ -1926,7 +1980,9 @@ public final class AaRuntime implements JobPort {
                 if (!runDead) {
                     runDead = true;
                     runDeaths++;
+                    deathSeen(p, now);                  // judgment 9: what the death cost is read after the respawn
                 }
+                respawnTick(p, mc, now);
                 if (bb.task() != null) {
                     tree.root.halt("died");
                     c.chains.clear();
@@ -1947,6 +2003,7 @@ public final class AaRuntime implements JobPort {
             if (bagTicks++ % 4 == 0) io.github.mojolowjo.entropybot.engine.RunThrowaway.holdBag(p);    // structural: every 4th AA tick (4 Hz) = once a second
             laps.lap("escape");
             fill(bb.in, sensed, p, mc);
+            afterDeath(now);                    // judgment 9: once back, carry on, ask or stop
             stoodTick(p, mc);
             laps.lap("fill");
             runDead = false;
@@ -4489,7 +4546,7 @@ public final class AaRuntime implements JobPort {
 
     /**
      * m0j 2026-12-16 (stress-test decision 4: "freeze, keep everything; a second word clears and cleans up"): aa pause is the
-     * freeze; aa stop clears every order (as aa cancel all), lifts the pause and starts the cleanup: the put-back of what
+     * freeze; aa clear clears every order (as aa cancel all), lifts the pause and starts the cleanup: the put-back of what
      * the bot broke within the default radius (aa restore). The ledger itself is kept.
      */
     String stopAll() {
