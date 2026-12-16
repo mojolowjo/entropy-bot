@@ -671,6 +671,8 @@ final class TuningDefs {
         Tuning.def("stepRun.animalRange", 32, "rm-constants 0.39.u2 (was StepRun.ANIMAL_RANGE)", "Blocks round me the food facts count animals in");
         // stepTimes
         // steps
+        Tuning.def("steps.parkNeedsFresh", 1, "todo 7 d (iron game 2026-12-16 10:11:22: parked 11 ms after the first failure, on the same stale answer)", "1: a second failure of the same try counts toward the park only when it ran on another fresh planner answer (the same or a stale answer asks a fresh one); 0: every repeat counts, as before");
+        Tuning.def("steps.patchFirst", 1, "todo 7 c (coal game 2026-12-16: veins dropped on their first walk failure)", "1: a walk's first failure towards a source keeps the source and re-plans from the feet of now; the next one drops it; 0: the first failure drops it, as before");
         Tuning.def("steps.maxExpansions", 16, "rm-constants 0.39.u2 (was Steps.MAX_EXPANSIONS)", "At most this many expansions (a plan in a plan) per run");
         // storage
         Tuning.def("storage.guiSettle", 8, "rm-constants 0.39.u2 (was Storage.GUI_SETTLE)", "the gui settle of Storage");
@@ -735,6 +737,7 @@ final class TuningDefs {
         Tuning.def("walkEnd.xzTolerance", 5, "rm-constants 0.39.u2 (was WalkEnd.XZ_TOLERANCE)", "0.33.1: a two-number goto may end on top of a wall column or drift in a water column");
         Tuning.def("walkEnd.freeUp", 4, "rm-constants 0.39.u2 (was WalkEnd.FREE_UP)", "0.31.0 (5): how far up the same column, and how far around, a goto into a solid block looks for a free spot");
         Tuning.def("walkEnd.freeAround", 3, "rm-constants 0.39.u2 (was WalkEnd.FREE_AROUND)", "0.31.0 (5): how far up the same column, and how far around, a goto into a solid block looks for a free spot");
+        Tuning.def("walkEnd.nearCounts", 1, "todo 7 (coal game 2026-12-16: 149 'goal is inside coal_ore; stopped 10 blocks away' on walks asked near 10)", "1: a near walk that ends within its asked distance of a goal inside a block (or walled in) has arrived; 0: only within walkEnd.atGoal, as before");
         Tuning.def("walkEnd.atGoal", 1.0, "rm-constants 0.39.u2 (was WalkEnd.AT_GOAL)", "Within this straight distance of the goal the walk counts as at it, whatever the goal cell is");
         // watchCamera
         Tuning.def("watchCamera.pitch", 25f, "rm-constants 0.39.u2 (was WatchCamera.PITCH)", "Camera pitch (degrees, positive = looking down) and the cap while watching");

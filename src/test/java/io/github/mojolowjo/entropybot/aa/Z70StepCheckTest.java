@@ -125,7 +125,8 @@ class Z70StepCheckTest {
         assertEquals(Steps.Phase.FAILED, run.phase());
         assertEquals(1, asked[0], "the second try is not asked again");
         assertEquals("stopped at step 1 (to y 16 (priced path)): the same way failed twice from the same place with the same bag: to y 16 (priced path) - "
-                + "walk ended at y 70 short of y 16 (re-plans this run: 1; dropped: strip iron_ore|16|west)", run.why());
+                + "walk ended at y 70 short of y 16 [first try on answer resolved at once: walk ended at y 70; second try on answer resolved at once: walk ended at y 70; "
+                + "in the bag: nothing this step needs] (re-plans this run: 1; dropped: strip iron_ore|16|west)", run.why());     // todo 7 (d): both tries said
     }
 
     /** job-dig2 (run JAU 05:38:44): two NOT KNOWN ends of the same step from the same cell and bag never park (rule 15). */
@@ -320,7 +321,8 @@ class Z70StepCheckTest {
             @Override public void switched(PlanDiff d, boolean reprice) { order.switched(d, reprice); }
         });
         run.tick(1);
-        assertEquals(List.of("re-plan 1: kept 2, changed 1 (removed: none; added: explore 5 until minecraft:iron_ore)"), h.logged);
+        assertEquals(List.of("step to y 16 (priced path) failed: walk ended at y 70 short of y 16 [stood -55 70 -60, wanted -72 16 -99, other, answer resolved at once]",
+                "re-plan 1: kept 2, changed 1 (removed: none; added: explore 5 until minecraft:iron_ore)"), h.logged);     // todo 7 (a): the failure record first
         assertTrue(run.why().contains("re-plan 1: kept 2, changed 1"), run.why());
     }
 

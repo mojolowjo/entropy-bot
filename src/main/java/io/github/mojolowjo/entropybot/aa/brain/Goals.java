@@ -704,17 +704,35 @@ public final class Goals {
      * 0.39.z70: the order's re-planner for its run - {@link #replan}, its count and dropped sources for the park line, the
      * plan diffs counted for aa status, and the honest-loop park's try kept for R1.
      */
+    /** todo 7 (d): the planner worker the adapter installed, null: none (the chain is resolved at once). */
+    static BatchWay.Planner planner(Blackboard bb) { return bb.fact(BatchWay.PLANNER_FACT) instanceof BatchWay.Planner p ? p : null; }
+
+    /** todo 7 (d): the routine named as the answer {@code p} served while it was made (none served: as it is, a fresh answer of its own). */
+    static io.github.mojolowjo.entropybot.aa.moves.Steps.Routine named(io.github.mojolowjo.entropybot.aa.moves.Steps.Routine r, BatchWay.Planner p) {
+        var a = p == null ? null : p.takeServed();
+        return r == null || a == null ? r : r.withAnswer(a);
+    }
+
     public static io.github.mojolowjo.entropybot.aa.moves.Steps.Replanner replanner(Blackboard bb, Goal g) {
         return new io.github.mojolowjo.entropybot.aa.moves.Steps.Replanner() {
             @Override public io.github.mojolowjo.entropybot.aa.moves.Steps.Routine replan(Step failed, io.github.mojolowjo.entropybot.aa.moves.FactChange.Fact fact, String why) {
-                return Goals.replan(bb, g, failed, fact, why);
+                BatchWay.Planner p = planner(bb);
+                if (p != null) p.takeServed();
+                return named(Goals.replan(bb, g, failed, fact, why), p);
             }
 
             @Override public io.github.mojolowjo.entropybot.aa.moves.Steps.Routine replan(Step failed, io.github.mojolowjo.entropybot.aa.moves.FactChange.Fact fact, String why,
                                                                                   io.github.mojolowjo.entropybot.aa.moves.Steps.Remaining left) {
                 // review 4 (point 1): a put refused by a full or gone chest is the held fact before the re-plan reads the chest
                 if (g.depositGoal && failed instanceof Step.Deposit) chestRefused(bb, why);
-                return Goals.replan(bb, g, failed, fact, why, left);
+                BatchWay.Planner p = planner(bb);
+                if (p != null) p.takeServed();
+                return named(Goals.replan(bb, g, failed, fact, why, left), p);
+            }
+
+            @Override public void wantFresh(String why) {
+                BatchWay.Planner p = planner(bb);
+                if (p != null) p.forgetAnswers(g.r.key() + ": " + why);
             }
 
             @Override public String orderState() { return Goals.orderState(g); }

@@ -28,6 +28,13 @@ import static org.junit.jupiter.api.Assertions.*;
  * the next way runs. Plus the manager's log-only addition: the "trip bN" line only when the trip changes.
  */
 class Z77WalkShortTest {
+    /** todo 7 c: these walk tests read the fact a walk failure gives at once; the patch-first rung (first failure keeps the source) is FailedStepsTest's. */
+    @org.junit.jupiter.api.BeforeEach
+    void todo7PatchFirstOff() { io.github.mojolowjo.entropybot.aa.brain.Tuning.set("steps.patchFirst", 0); }
+
+    @org.junit.jupiter.api.AfterEach
+    void todo7Reset() { io.github.mojolowjo.entropybot.aa.brain.Tuning.reset(); }
+
     @AfterEach
     void clear() {
         TestData.clear();

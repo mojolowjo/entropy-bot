@@ -789,6 +789,8 @@ steps.huntAtR	16.0
 steps.huntReach	20.0
 steps.kelpN	8.0
 steps.maxExpansions	16.0
+steps.parkNeedsFresh	1.0
+steps.patchFirst	1.0
 steps.placeNearR	3.0
 steps.stepMaxS	600.0
 steps.walkNear	2.0
@@ -876,6 +878,7 @@ walk.stuckS	30.0
 walkEnd.atGoal	1.0
 walkEnd.freeAround	3.0
 walkEnd.freeUp	4.0
+walkEnd.nearCounts	1.0
 walkEnd.tolerance	3.0
 walkEnd.xzTolerance	5.0
 watchCamera.ease	0.11999999731779099

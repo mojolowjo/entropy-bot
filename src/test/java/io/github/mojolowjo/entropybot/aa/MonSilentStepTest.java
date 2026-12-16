@@ -22,6 +22,13 @@ import static org.junit.jupiter.api.Assertions.*;
  * each second. The signals hold the stall clock (a search running, nothing executing), so only the silent rule can end.
  */
 class MonSilentStepTest {
+    /** todo 7 c: these walk tests read the fact a walk failure gives at once; the patch-first rung (first failure keeps the source) is FailedStepsTest's. */
+    @org.junit.jupiter.api.BeforeEach
+    void todo7PatchFirstOff() { io.github.mojolowjo.entropybot.aa.brain.Tuning.set("steps.patchFirst", 0); }
+
+    @org.junit.jupiter.api.AfterEach
+    void todo7Reset() { io.github.mojolowjo.entropybot.aa.brain.Tuning.reset(); }
+
     @AfterEach
     void clear() {
         TestData.clear();

@@ -54,13 +54,16 @@ public final class StepRun {
     String start(String key, List<Step> s, String label, Steps.Replanner replan) { return start(key, s, label, replan, null); }
 
     /** 0.39.z61: as above, with the plan's own counts per step (Chain#uses; null: none known). */
-    String start(String key, List<Step> s, String label, Steps.Replanner replan, List<java.util.Map<String, Integer>> uses) {
+    String start(String key, List<Step> s, String label, Steps.Replanner replan, List<java.util.Map<String, Integer>> uses) { return start(key, s, label, replan, uses, null); }
+
+    /** todo 7 (d): as above, the steps named as the planner answer {@code answer} (null: a fresh answer of their own). */
+    String start(String key, List<Step> s, String label, Steps.Replanner replan, List<java.util.Map<String, Integer>> uses, Steps.Answer answer) {
         if (steps.running()) return "busy: " + status();
         this.label = label;
         driver = io.github.mojolowjo.entropybot.aa.door.Door.current();
         req = null;
         reportTo = null;
-        Steps.Phase ph = steps.start(key, s, uses, Core.INSTANCE.tick(), replan);
+        Steps.Phase ph = steps.start(key, s, uses, Core.INSTANCE.tick(), replan, answer);
         LOG.info("[entropybot] steps: {} - {}", label, Step.label(s));
         return ph == Steps.Phase.FAILED ? "error: " + steps.why() : null;
     }

@@ -86,6 +86,21 @@ public final class BatchWay {
          * taken yet - its answer is still to come. False by default: a planner that answers at once has nothing in flight.
          */
         default boolean asking(String key) { return false; }
+
+        /**
+         * todo 7 (d): the answer this planner served last (its serial, fresh or not) and clears it; null: none served since
+         * the last call (a planner that answers at once serves none: its routines are fresh answers of their own).
+         */
+        default io.github.mojolowjo.entropybot.aa.moves.Steps.Answer takeServed() { return null; }
+
+        /** todo 7 (d): the answer last served if it was served on client tick {@code tick}, else null (not cleared). */
+        default io.github.mojolowjo.entropybot.aa.moves.Steps.Answer servedAt(long tick) { return null; }
+
+        /**
+         * todo 7 (d): a step failed on an answer that cannot count as a strike - the kept and taken answers are forgotten, so
+         * the next ask of every trip goes to the planner on the facts of now ({@code why} for the log).
+         */
+        default void forgetAnswers(String why) {}
     }
 
     /**

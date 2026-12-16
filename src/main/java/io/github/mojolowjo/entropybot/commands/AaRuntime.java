@@ -2663,7 +2663,8 @@ public final class AaRuntime implements JobPort {
         String r;
         taskStarting = true;             // merge review 2026-11-23: the first step's free bag is the task's (keptFromOthers), before the runner is marked
         try {
-            r = c.stepRun.start(key, steps, label, replan, uses);
+            // todo 7 (d): the steps are named as the planner answer served on this tick (none: a fresh answer of their own)
+            r = c.stepRun.start(key, steps, label, replan, uses, planner.servedAt(aaTick));
         } finally {
             taskStarting = false;
         }

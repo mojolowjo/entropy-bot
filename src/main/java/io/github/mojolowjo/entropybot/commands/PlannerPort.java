@@ -42,6 +42,44 @@ public final class PlannerPort implements BatchWay.Planner {
     private PlanNodes.Stats lastStats = PlanNodes.Stats.NONE;
     private long lastResolveNs, lastApplyNs, lastSnapNs, resolves, drops, fetches, caps, kepts, takes;
 
+    /** todo 7 (d): the answer served last (its serial, fresh or not) and the client tick it was served on; null: none. */
+    private io.github.mojolowjo.entropybot.aa.moves.Steps.Answer served;
+    private long servedTick = -1;
+
+    private void served(long serial, boolean fresh, String words) {
+        served = new io.github.mojolowjo.entropybot.aa.moves.Steps.Answer(serial, fresh, words);
+        servedTick = tick.getAsLong();
+    }
+
+    @Override
+    public io.github.mojolowjo.entropybot.aa.moves.Steps.Answer takeServed() {
+        var a = served;
+        served = null;
+        return a;
+    }
+
+    @Override
+    public io.github.mojolowjo.entropybot.aa.moves.Steps.Answer servedAt(long t) { return servedTick == t ? served : null; }
+
+    /**
+     * todo 7 (d) (iron game 10:11:22: the same taken answer came back 11 ms after the step failed on it): every kept and taken
+     * answer is forgotten - the next ask of each trip is a new request on the facts of now. Said once per call.
+     */
+    @Override
+    public void forgetAnswers(String why) {
+        int n = 0;
+        for (State s : states.values()) {
+            if (s.applied != null) n++;
+            s.applied = null;
+            s.appliedLive = null;
+            s.appliedBag = null;
+            s.version = -1;
+            s.sameDropsInRow = 0;
+            s.dropReason = null;
+        }
+        log.accept("planner: " + n + " kept answer" + (n == 1 ? "" : "s") + " forgotten, a fresh answer is asked (" + why + ")");
+    }
+
     /** One trip's request and its last result's facts. */
     private static final class State {
         Playbook pb;
@@ -161,6 +199,8 @@ public final class PlannerPort implements BatchWay.Planner {
         }
         s.applied.read().runEffects(w.path());
         kepts++;
+        long v = s.applied.job().version();
+        served(v, false, "planner answer " + v + " taken stale (rule 7), standing in");
         return NeedChain.fresh(s.applied.legs());
     }
 
@@ -179,7 +219,9 @@ public final class PlannerPort implements BatchWay.Planner {
                 if (r.error() instanceof RuntimeException) {
                     // rule 7: the worker could not resolve it - said, and resolved here as before D6
                     log.accept("planner: the trip " + key + " could not be resolved off the render thread (" + r.error() + "): resolved on the client tick");
-                    return here(pb, kept, own, w);
+                    NeedChain.Legs h = here(pb, kept, own, w);
+                    served(++version, true, "an answer resolved on the client tick (" + version + ")");
+                    return h;
                 }
                 // review: a stack overflow or out of memory is not tried again on the render thread (its stack is the smaller):
                 // the trip fails with the reason, said loud; a new request (a changed fact) asks the worker again
@@ -228,6 +270,8 @@ public final class PlannerPort implements BatchWay.Planner {
                 s.version = -1;                                  // applied: the next ask is a new request
                 s.dropsInRow = 0;
                 if (!take) { s.dropReason = null; s.sameDropsInRow = 0; }
+                long v = r.job().version();
+                served(v, !take, take ? "planner answer " + v + " taken stale (rule 7)" : "planner answer " + v);
                 return r.legs();
             }
             String said = null;
@@ -271,6 +315,8 @@ public final class PlannerPort implements BatchWay.Planner {
                     s.applied.read().runEffects(w.path());
                     io.github.mojolowjo.entropybot.aa.core.TickLaps.AA.split("apply", System.nanoTime() - a0);
                     kepts++;
+                    long v = s.applied.job().version();
+                    served(v, true, "planner answer " + v + " (kept: its facts hold)");
                     return NeedChain.fresh(s.applied.legs());
                 }
                 s.keys = s.applied.read().facts().keySet();

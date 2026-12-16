@@ -62,4 +62,22 @@ class WalkEndTest {
         assertTrue(io.github.mojolowjo.entropybot.restore.RestoreRules.underground(false, 78, 75));
     }
 
+
+    /** todo 7 (coal game 2026-12-16 10:56:02: "goal is inside coal_ore at -74 46 68; stopped 10 blocks away" on a walk near 10). */
+    @Test
+    void aNearWalkThatEndedWithinItsDistanceArrived() {
+        int[] me = {-71, 44, 59}, goal = {-74, 46, 68};
+        WalkEnd.GoalCell coal = new WalkEnd.GoalCell("coal_ore", false, null);
+        assertEquals("ok: arrived near -74 46 68 (10 blocks away, asked near 10; the spot is inside coal_ore)", WalkEnd.goalVerdict(me, goal, coal, 10));
+        assertEquals("error: couldn't get there (goal is inside coal_ore at -74 46 68; stopped 10 blocks away)", WalkEnd.goalVerdict(me, goal, coal, 2));
+        assertEquals("error: couldn't get there (goal is inside coal_ore at -74 46 68; stopped 10 blocks away)", WalkEnd.goalVerdict(me, goal, coal, 0));
+        assertNull(WalkEnd.goalVerdict(me, goal, WalkEnd.GoalCell.OPEN, 10), "an open goal: judged as before");
+        assertTrue(WalkEnd.goalVerdict(me, goal, new WalkEnd.GoalCell(null, true, null), 10).startsWith("ok: arrived near"));
+        io.github.mojolowjo.entropybot.aa.brain.Tuning.set("walkEnd.nearCounts", 0);
+        try {
+            assertEquals("error: couldn't get there (goal is inside coal_ore at -74 46 68; stopped 10 blocks away)", WalkEnd.goalVerdict(me, goal, coal, 10));
+        } finally {
+            io.github.mojolowjo.entropybot.aa.brain.Tuning.reset();
+        }
+    }
 }
