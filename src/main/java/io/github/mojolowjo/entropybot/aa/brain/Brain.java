@@ -245,12 +245,27 @@ public final class Brain extends Node {
     /** Judgment 6d: the line ended with an order met; the back helper is pushed once while the line stays empty. */
     private boolean lineDone;
 
-    /** Judgment 6d: the line ended with an order met and nothing else waits: push the back helper (said once). */
+    /** Judgment 7: the helper that cleans up at a line's end (AaDesires.clean), before the walk back. */
+    public static final String CLEAN_HELPER = "judge.clean";
+    private boolean cleaned;
+
+    /** Judgment 6d + 7: the line ended with an order met and nothing else waits: clean up, then come back (each said once). */
     private void backCheck(Blackboard bb) {
         if (!lineDone) return;
-        if (!stack.orders().isEmpty()) { lineDone = false; return; }
+        if (!stack.orders().isEmpty()) { lineDone = false; cleaned = false; return; }
         if (stack.helper() != null || pausedWhy != null) return;
+        if (!cleaned) {
+            cleaned = true;
+            int ci = indexOf(CLEAN_HELPER);
+            if (ci >= 0 && canStart(bb, desires.get(ci)) == null) {
+                bb.port.log("brain: orders done: cleaning up first");
+                bb.port.tellOwner("orders done: cleaning up first");
+                stack.push(CLEAN_HELPER, "clean: the line is done");
+                return;
+            }
+        }
         lineDone = false;
+        cleaned = false;
         int bi = indexOf(BACK_HELPER);
         if (bi < 0) return;
         String cannot = canStart(bb, desires.get(bi));
@@ -273,7 +288,7 @@ public final class Brain extends Node {
             if (s.d().kind == Desire.Kind.OWNER && s.skip() == null && s.d() != not) at.put(s.d().id, i);
         }
         String h = stack.helper();
-        if (h != null && stack.orders().isEmpty() && !h.equals(SAFE_HELPER) && !h.equals(BACK_HELPER)) {   // a helper serves an order: none left, none needed (the death line serves the bot)
+        if (h != null && stack.orders().isEmpty() && !h.equals(SAFE_HELPER) && !h.equals(BACK_HELPER) && !h.equals(CLEAN_HELPER)) {   // a helper serves an order: none left, none needed (the death line serves the bot)
             leaveHelper();
             h = null;
         }
@@ -475,7 +490,7 @@ public final class Brain extends Node {
 
     /** The helper leaves the stack; it rests the forecast's look-ahead before it can be pushed again (whatever its end). */
     private void popHelper(long now) {
-        if (BACK_HELPER.equals(stack.helper())) {          // 6d: the walk back is no forecast's helper: nothing rests
+        if (BACK_HELPER.equals(stack.helper()) || CLEAN_HELPER.equals(stack.helper())) {   // 6d, 7: no forecast's helpers: nothing rests
             leaveHelper();
             return;
         }

@@ -2141,6 +2141,13 @@ public final class AaRuntime implements JobPort {
         areaFacts(in, me);                                      // AREAS: the labelled places as facts (the same tick as in.pos)
         in.ownerOnline = s.ownerOnline;
         bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.BACK_FACT, backTo(s.ownerOnline ? s.ownerPos : null, mc.level.dimension().location().toString()));   // judgment 6d
+        {                                                                   // judgment 7: something of mine to clean up within the restore radius
+            int cleanR = io.github.mojolowjo.entropybot.restore.RestorePlan.nowDefault();
+            var rl = RestoreLive.INSTANCE;
+            String dim = io.github.mojolowjo.entropybot.guard.Guard.dimOf(mc.level);
+            boolean any = tree.brain.stack().orders().size() <= 1 && rl.autoClean() && (rl.pendingNear(me, dim, cleanR) > 0 || rl.litterStanding(me, dim, cleanR) > 0);
+            bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.CLEAN_FACT, any ? Integer.valueOf(cleanR) : null);
+        }
         in.hungerDrains = mc.level.getDifficulty() != net.minecraft.world.Difficulty.PEACEFUL;
         in.menuOpen = mc.screen != null && !chainRunning() && !c.stepRun.running() && !c.jobs.running();
         in.parked = s.parked;

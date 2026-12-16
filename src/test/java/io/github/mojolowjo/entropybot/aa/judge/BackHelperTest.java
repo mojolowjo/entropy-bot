@@ -97,4 +97,25 @@ class BackHelperTest {
                 port.told.get(0));
         assertEquals("goal.b", br.runningDesire().id);
     }
+
+    @Test
+    void q7_theLineCleansUpFirst_thenComesBack() {
+        Brain br = new Brain("brain", "t", AaDesires.clean(), AaDesires.back());
+        br.add(order("goal.a"));
+        bb.in.pos = new int[]{100, 70, 100};                // on top of the pillar it built
+        ticks(br, 2);
+        bb.fact(AaDesires.BACK_FACT, new AaDesires.BackTo(0, 64, 0, "you", 3));
+        bb.fact(AaDesires.CLEAN_FACT, 32);
+        br.remove("goal.a", "goal reached");
+        ticks(br, 2);
+        assertEquals(Brain.CLEAN_HELPER, br.runningDesire().id, port.started.toString());
+        assertEquals(1, starts("restore placed 32"));
+        assertEquals(List.of("orders done: cleaning up first"), port.told);
+        int id = port.started.size();
+        bb.fact(AaDesires.CLEAN_FACT, null);
+        port.done(id, "done");
+        ticks(br, 3);
+        assertEquals(Brain.BACK_HELPER, br.runningDesire().id, port.started.toString());
+        assertEquals(1, starts("goto 0 64 0"));
+    }
 }

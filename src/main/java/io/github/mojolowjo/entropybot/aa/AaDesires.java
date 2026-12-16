@@ -202,6 +202,24 @@ public final class AaDesires {
                 .met(AaDesires::backNear);
     }
 
+    /** Judgment 7: blackboard fact, the cleanup radius when something of mine waits to be taken down or put back (Integer); null: nothing. */
+    public static final String CLEAN_FACT = "judge.clean";
+
+    /**
+     * Judgment 7 (m0j Q7 "cleanup always", stress-test decision 1: escape blocks removed after when it can): at a line's
+     * end, before the walk back, take down the scaffold I placed (pillars, bridges, plugs) and put back what I broke,
+     * within the radius the adapter gives (restore mode auto only). What cannot be done stays in the ledger (aa litter).
+     */
+    public static Desire clean() {
+        RunJob job = new RunJob(Brain.CLEAN_HELPER + ".job", TaskKind.EXPLORE, bb -> {
+            if (!(bb.fact(CLEAN_FACT) instanceof Integer r)) return null;
+            bb.port.log("line done: cleaning up within " + r);
+            return JobPort.TaskSpec.steps(TaskKind.EXPLORE, List.of(new Step.Restore(false, r), new Step.PutBack(r)), "clean up");
+        });
+        return new Desire(Brain.CLEAN_HELPER, Desire.Kind.UPKEEP, job, bb -> bb.fact(CLEAN_FACT) instanceof Integer ? 1 : -1)
+                .infeasible(bb -> bb.fact(CLEAN_FACT) instanceof Integer ? null : "nothing of mine to take down or put back here");
+    }
+
     /** At the back-to place (within its near), or none known. */
     static boolean backNear(Blackboard bb) {
         if (!(bb.fact(BACK_FACT) instanceof BackTo t) || bb.in.pos == null || bb.in.pos.length < 3) return false;   // structural: x y z
@@ -254,6 +272,7 @@ public final class AaDesires {
         for (Need r : rungs) ds.add(need(r));
         ds.add(safe());             // judgment step 4: the death line's way out
         ds.add(heal());             // judgment step 5: heal at a step end when hearts are low
+        ds.add(clean());            // judgment 7: a finished line cleans up first
         ds.add(back());             // judgment 6d: a finished line comes back to m0j, the spot or the main chest
         Brain brain = new Brain("brain", "the task stack", ds.toArray(new Desire[0]));
         for (Need r : rungs) r.bindFailures(brain.failures);          // the pickers' and the Ways rows' memories
