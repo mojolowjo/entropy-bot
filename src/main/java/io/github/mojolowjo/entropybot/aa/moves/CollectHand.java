@@ -152,7 +152,15 @@ public final class CollectHand {
     /** todo 11: the next block of a vein: an exposed one nearest the feet, else the buried one with the shortest dig column (then nearest). */
     record Next(int[] at, boolean exposed, int cover) {}
 
-    static Next next(VeinWorld w, List<int[]> left, int[] feet) {
+    static Next next(VeinWorld w, List<int[]> left, int[] feet) { return next(w, left, feet, null); }
+
+    /** As above, {@code skip} (a walk that could not reach it) passed over while another block is known. */
+    static Next next(VeinWorld w, List<int[]> left, int[] feet, int[] skip) {
+        if (skip != null && left.size() > 1) {
+            List<int[]> rest = new ArrayList<>();
+            for (int[] c : left) if (c[0] != skip[0] || c[1] != skip[1] || c[2] != skip[2]) rest.add(c);
+            if (!rest.isEmpty()) left = rest;
+        }
         Next best = null;
         double bestD = Double.MAX_VALUE;
         for (int[] c : left) {
@@ -235,7 +243,8 @@ public final class CollectHand {
         String hold = null;
         if (round > 1 && got <= 0 && (!walk || before == 0)) hold = (walk ? "two rounds in a row gained 0, the last: " : "last round gained 0 (") + veinEnd + (walk ? "" : ")");
         else if (round >= cap) hold = "collect.veinRounds " + cap + " reached";
-        Next n = hold == null ? next(w, left, feet) : null;
+        // review: a walk that could not reach the priced spot is not sent to that same spot again while another block is known
+        Next n = hold == null ? next(w, left, feet, walk ? spot.at() : null) : null;
         if (n != null && !n.exposed()) {
             // a mark already there (an earlier round or order) stands: the planner prices the dig to it all the same
             if (cover == null) hold = "no store to mark the next block covered";

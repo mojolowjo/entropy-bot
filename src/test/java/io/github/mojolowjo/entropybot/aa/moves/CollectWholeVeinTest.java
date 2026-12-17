@@ -234,6 +234,7 @@ class CollectWholeVeinTest {
         FactChange.Fact f = FactChange.take();
         assertTrue(f.price(), f.key() + " - " + why);
         assertTrue(why.contains("took 0 (the walk to the priced spot ended 10 m from it (CALC_FAILED 1 ticks ago))") && why.contains("5 known blocks of the vein left"), why);
+        assertFalse(why.contains("walking to 0 38 -39 next"), "not the spot the walk could not reach: " + why);
         // a second short walk in a row: the hold, with its numbers
         String again = CollectHand.veinWalkEnd(spot, new int[]{9, 36, -42}, "collect 29 coal", "CALC_FAILED 1 ticks ago", w, new Marks(), r);
         FactChange.Fact h = FactChange.take();
