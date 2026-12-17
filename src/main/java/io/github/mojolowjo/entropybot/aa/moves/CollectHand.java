@@ -1,5 +1,8 @@
 package io.github.mojolowjo.entropybot.aa.moves;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * 0.39.z78 vein (owner 2026-10-27 via the manager, "a vein is not a chop"; RULES 17): which of Baritone's processes a
  * cut or collect runs on, and the words its own end gives the step. A tree (logs) and a station take run the fork's chop;
@@ -76,6 +79,159 @@ public final class CollectHand {
         FactChange.nearCollect(spot.item(), spot.at(), why);
         return why;
     }
+
+    // ---- todo 11: a collect takes the whole vein it was priced for ----
+
+    /** todo 11: the world's answers about one cell, from the live read (TRUE / FALSE; null: not loaded, rule 15). */
+    public interface VeinWorld {
+        /** The cell holds a block of the collect's set that fair play lets the bot count (Mining.fairOk). */
+        Boolean vein(int x, int y, int z);
+        /** The cell is open (no collision: air, water, a plant), Nearby's exposed-face test. */
+        Boolean open(int x, int y, int z);
+    }
+
+    /** The bound of one vein read (cells), whatever the reach: a structural guard on the read, not a price. */
+    static final int VEIN_READ_CAP = 4096;   // structural: the read's own bound
+
+    /** todo 11: the deepest cover column the next-block pick reads (deeper columns count as this deep). */
+    static final int COVER_READ = 16;        // structural: a bound on the read, the planner prices any depth (Nearby.withCover)
+
+    /** The vein's end words the new rule reads: "none in view" and the chop rules' "picked up K of N". */
+    public static boolean shortEnd(String veinEnd) {
+        return veinEnd != null && (veinEnd.startsWith("none in view") || veinEnd.contains("picked up"));
+    }
+
+    /**
+     * todo 11: the cells of the vein still known: every cell of the set within {@code reach} of {@code at} and every cell
+     * joined to those (26 neighbours, the fork's component rule), read through {@code w}.
+     */
+    public static List<int[]> veinLeft(VeinWorld w, int[] at, int reach) {
+        List<int[]> out = new ArrayList<>();
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        java.util.ArrayDeque<int[]> q = new java.util.ArrayDeque<>();
+        for (int dx = -reach; dx <= reach; dx++) for (int dy = -reach; dy <= reach; dy++) for (int dz = -reach; dz <= reach; dz++) {
+            if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
+            int x = at[0] + dx, y = at[1] + dy, z = at[2] + dz;
+            if (Boolean.TRUE.equals(w.vein(x, y, z)) && seen.add(VeinRounds.cell(x, y, z))) q.add(new int[]{x, y, z});
+        }
+        while (!q.isEmpty() && out.size() < VEIN_READ_CAP) {
+            int[] c = q.poll();
+            out.add(c);
+            for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) {
+                int x = c[0] + dx, y = c[1] + dy, z = c[2] + dz;
+                if (!seen.contains(VeinRounds.cell(x, y, z)) && Boolean.TRUE.equals(w.vein(x, y, z))) {
+                    seen.add(VeinRounds.cell(x, y, z));
+                    q.add(new int[]{x, y, z});
+                }
+            }
+        }
+        return out;
+    }
+
+    /** todo 11: a face of the cell is open (TRUE), all six closed (FALSE), none open and one not loaded (null). */
+    static Boolean exposed(VeinWorld w, int[] c) {
+        boolean unknown = false;
+        for (int[] d : new int[][]{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}) {
+            Boolean o = w.open(c[0] + d[0], c[1] + d[1], c[2] + d[2]);
+            if (Boolean.TRUE.equals(o)) return true;
+            if (o == null) unknown = true;
+        }
+        return unknown ? null : false;
+    }
+
+    /** todo 11: the closed cells straight over the cell up to the first open one (the dig column Nearby.withCover prices), at most COVER_READ. */
+    static int coverOver(VeinWorld w, int[] c) {
+        int d = 0;
+        while (d < COVER_READ && !Boolean.TRUE.equals(w.open(c[0], c[1] + d + 1, c[2]))) d++;
+        return d;
+    }
+
+    /** todo 11: the next block of a vein: an exposed one nearest the feet, else the buried one with the shortest dig column (then nearest). */
+    record Next(int[] at, boolean exposed, int cover) {}
+
+    static Next next(VeinWorld w, List<int[]> left, int[] feet) {
+        Next best = null;
+        double bestD = Double.MAX_VALUE;
+        for (int[] c : left) {
+            if (!Boolean.TRUE.equals(exposed(w, c))) continue;
+            double d = feet == null ? 0 : VeinRounds.dist(c, feet);
+            if (d < bestD) { bestD = d; best = new Next(c, true, 0); }
+        }
+        if (best != null) return best;
+        int bestCover = Integer.MAX_VALUE;
+        for (int[] c : left) {
+            int cov = coverOver(w, c);
+            double d = feet == null ? 0 : VeinRounds.dist(c, feet);
+            if (cov < bestCover || (cov == bestCover && d < bestD)) { bestCover = cov; bestD = d; best = new Next(c, false, cov); }
+        }
+        return best;
+    }
+
+    /**
+     * todo 11 (coal game 2026-12-17: "collect 35 coal" took 1 of a vein of 17, "collect 34 coal" 0 of 34, the rest behind
+     * stone, then the vein was held and the bot explored): a vein collect that ended short ({@link #shortEnd}) while blocks
+     * of that vein are still known goes on by the next means - a price fact on the next block (an exposed one: walk to it;
+     * a buried one: marked covered in the store through {@code cover}, the planner prices the dig to it), no try counted,
+     * nothing held. The vein is held (the near-collect fact, today's) only when a round after the first gained nothing, at
+     * {@code collect.veinRounds}, or when the store takes no mark; none of it known: the step ends with what it got (a
+     * re-price, nothing to hold). Null: not this rule (no spot, the want met, another end, {@code collect.veinKeepsGoing 0}):
+     * the old ends apply ({@link #veinNoneInView}, ChopEnd).
+     */
+    public static String veinShort(Step.Collect spot, String veinEnd, int[] feet, String what, int got, int want, VeinWorld w, Cover cover, VeinRounds rounds) {
+        if (spot == null || spot.at() == null || got >= want || !shortEnd(veinEnd) || w == null || rounds == null) return null;
+        if (io.github.mojolowjo.entropybot.aa.brain.Tuning.i("collect.veinKeepsGoing") == 0) return null;
+        int reach = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("collect.veinReach");
+        List<int[]> left = veinLeft(w, spot.at(), reach);
+        VeinRounds.Vein v = rounds.of(spot.item(), spot.at(), reach);
+        rounds.round(v, got, left);
+        int round = v.rounds();
+        String head = what + ": took " + got + " (its end: " + veinEnd + ")";
+        if (left.isEmpty()) {
+            rounds.forget(v);
+            String why = head + ", no known block of the vein at " + v.at() + " left (" + v.gained() + " taken in " + round + " round" + (round == 1 ? "" : "s") + "): priced again";
+            FactChange.veinNext(spot.at(), why);
+            return why;
+        }
+        int cap = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("collect.veinRounds");
+        String hold = null;
+        if (round > 1 && got <= 0) hold = "last round gained 0 (" + veinEnd + ")";
+        else if (round >= cap) hold = "collect.veinRounds " + cap + " reached";
+        Next n = hold == null ? next(w, left, feet) : null;
+        if (n != null && !n.exposed()) {
+            // a mark already there (an earlier round or order) stands: the planner prices the dig to it all the same
+            if (cover == null) hold = "no store to mark the next block covered";
+            else cover.mark(n.at()[0], n.at()[1], n.at()[2], "vein: " + left.size() + " known blocks left behind stone (todo 11)");
+        }
+        if (hold != null) {
+            rounds.forget(v);
+            String why = head + "; vein at " + v.at() + " held after " + round + " round" + (round == 1 ? "" : "s") + ": " + hold + ", " + left.size() + " known block"
+                    + (left.size() == 1 ? "" : "s") + " left, " + v.gained() + " taken";
+            FactChange.nearCollect(spot.item(), spot.at(), why);
+            return why;
+        }
+        String why = head + ", " + left.size() + " known block" + (left.size() == 1 ? "" : "s") + " of the vein left"
+                + (n.exposed() ? ": walking to " + xyz(n.at()) + " next" : " behind stone: digging to " + xyz(n.at()) + " next (" + n.cover() + " block" + (n.cover() == 1 ? "" : "s") + " over it)")
+                + " (round " + (round + 1) + " of at most " + cap + ")";
+        if (n.exposed()) FactChange.veinNext(n.at(), why);
+        else FactChange.covered(n.at(), why);
+        return why;
+    }
+
+    /**
+     * todo 11: a dig to a block of a counted vein was refused (keep-out, no-break, water or lava): the vein is held once,
+     * with the reason; false: no counted vein holds that cell.
+     */
+    public static boolean digRefused(VeinRounds rounds, int x, int y, int z, String reply) {
+        VeinRounds.Vein v = rounds == null ? null : rounds.holding(x, y, z);
+        if (v == null) return false;
+        rounds.forget(v);
+        String why = "vein at " + v.at() + " held after " + v.rounds() + " round" + (v.rounds() == 1 ? "" : "s") + ": the dig to " + x + " " + y + " " + z + " was refused (" + reply + "), "
+                + v.gained() + " taken";
+        FactChange.nearCollect(v.item, v.anchor, why);
+        return true;
+    }
+
+    private static String xyz(int[] c) { return c[0] + " " + c[1] + " " + c[2]; }
 
     /**
      * 0.39.z77 J2 E4, for the mine and (review of 4e5e57e1) the vein after its walk: Baritone's goal cells ({@code goals})

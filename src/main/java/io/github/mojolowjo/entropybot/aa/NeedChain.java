@@ -69,24 +69,29 @@ public final class NeedChain {
      * many blocks there are (0: not counted, as many as needed; a tree: its connected logs, all of which the chop takes), and
      * {@code gives}: the item it yields when a tag need asked for it (the loot data; null: the item asked for, or the block).
      */
-    public record Spot(int x, int y, int z, double dist, String block, int count, String gives, double bonusS, boolean unloaded, int cover, String coverBlock) {
+    public record Spot(int x, int y, int z, double dist, String block, int count, String gives, double bonusS, boolean unloaded, int cover, String coverBlock, int open) {
         /** job-sight: {@code cover} {@link #COVER_UNKNOWN}: not read (priced as before, rule 15); 0: exposed; N > 0: N blocks of {@code coverBlock} over it. */
         public static final int COVER_UNKNOWN = -1;   // structural: a flag value, not a number
+        /** todo 11: {@code open} OPEN_UNKNOWN: how many of the {@code count} blocks have an open face is not read (rule 15: no cover charged). */
+        public static final int OPEN_UNKNOWN = -1;    // structural: a flag value, not a number
+        public Spot(int x, int y, int z, double dist, String block, int count, String gives, double bonusS, boolean unloaded, int cover, String coverBlock) { this(x, y, z, dist, block, count, gives, bonusS, unloaded, cover, coverBlock, OPEN_UNKNOWN); }
         public Spot(int x, int y, int z, double dist, String block, int count, String gives, double bonusS, boolean unloaded) { this(x, y, z, dist, block, count, gives, bonusS, unloaded, COVER_UNKNOWN, null); }
+        /** todo 11: the same spot with {@code n} of its counted blocks exposed (an open face; the rest are behind stone). */
+        public Spot withOpen(int n) { return new Spot(x, y, z, dist, block, count, gives, bonusS, unloaded, cover, coverBlock, n); }
         public Spot(int x, int y, int z, double dist, String block, int count, String gives, double bonusS) { this(x, y, z, dist, block, count, gives, bonusS, false); }
         /** 0.39.z30, rule 15: a remembered station whose chunk is not loaded: priced as remembered, the plan says "unverified". */
-        public Spot notLoaded() { return new Spot(x, y, z, dist, block, count, gives, bonusS, true, cover, coverBlock); }
+        public Spot notLoaded() { return new Spot(x, y, z, dist, block, count, gives, bonusS, true, cover, coverBlock, open); }
         /** job-sight: the same spot with its cover fact (0 exposed, N covered by N blocks of {@code over}). */
-        public Spot covered(int n, String over) { return new Spot(x, y, z, dist, block, count, gives, bonusS, unloaded, n, over); }
+        public Spot covered(int n, String over) { return new Spot(x, y, z, dist, block, count, gives, bonusS, unloaded, n, over, open); }
         /** job-sight: the spot is covered (a dig to it before the mine can see it). */
         public boolean isCovered() { return cover > 0; }
         public Spot(int x, int y, int z, double dist, String block, int count, String gives) { this(x, y, z, dist, block, count, gives, 0); }
         public Spot(int x, int y, int z, double dist, String block, int count) { this(x, y, z, dist, block, count, null); }
         public Spot(int x, int y, int z, double dist, String block) { this(x, y, z, dist, block, 0, null); }
         /** The same spot, yielding {@code item}. */
-        public Spot giving(String item) { return new Spot(x, y, z, dist, block, count, item, bonusS, unloaded, cover, coverBlock); }
+        public Spot giving(String item) { return new Spot(x, y, z, dist, block, count, item, bonusS, unloaded, cover, coverBlock, open); }
         /** STRUCTURE_BLOCKS: a station's price bonus in seconds (a use-stations area), taken off its walk in the option's cost. */
-        public Spot withBonus(double s) { return new Spot(x, y, z, dist, block, count, gives, s, unloaded, cover, coverBlock); }
+        public Spot withBonus(double s) { return new Spot(x, y, z, dist, block, count, gives, s, unloaded, cover, coverBlock, open); }
         String key() { return x + "," + y + "," + z; }
     }
 
@@ -6210,6 +6215,21 @@ public final class NeedChain {
             c.partDig += each * take;
             final int took = take;
             c.note(() -> "break " + shw(blockOf(gives, sp)) + " x" + took + ": tool " + (c.pickItem == null || tierOf(gives, sp) < 1 ? "hand" : sh(c.pickItem)) + ", " + s(each) + " each = " + s(each * took));
+            // todo 11 (coal game 2026-12-17: "collect 34 coal" priced as 34 open faces, the vein behind stone gave 0-3 a round):
+            // a vein's blocks with no open face are each reached through one block of stone - one cover break a buried block
+            // (the exposed ones taken first); how many are open not read: none charged, said (rule 15)
+            int buriedN = buriedOf(sp, take, log);
+            if (buriedN > 0) {
+                double oneCover = blockBreakS(c, DIG_DOWN_BLOCK);
+                double extra = oneCover * buriedN;
+                c.addS(extra);
+                c.partDig += extra;
+                if (c.pickItem != null && tierOf(gives, sp) >= 1 && !sp.isCovered()) c.pickWorn += buriedN;
+                c.note(() -> "vein " + sp.x() + " " + sp.y() + " " + sp.z() + ": " + sp.open() + " of " + sp.count() + " blocks exposed, " + buriedN + " charged a cover break of "
+                        + shw(DIG_DOWN_BLOCK) + " (" + s(oneCover) + " each) = " + s(extra));
+            } else if (!log && sp.count() > 1 && sp.open() == Spot.OPEN_UNKNOWN && Tuning.i("collect.veinKeepsGoing") != 0 && sp.block() != null && ItemWorth.hasTag(sp.block(), "c:ores")) {
+                c.note(() -> "vein " + sp.x() + " " + sp.y() + " " + sp.z() + ": how many of its " + sp.count() + " blocks are exposed is not known, no cover charged (rule 15)");
+            }
             // 0.39.z74 item 1 (run AC 16:51:46: "stick 5 m: 11.9 s" won over "stick from #planks: 28.6 s"; the leaves gave 1 stick
             // in ~90 s): a block that gives the item only by chance (expected yield under 1 a block) is many scattered blocks,
             // each its own trip - every block after the first is charged the spot's walk again (the walk already priced; rule
@@ -6717,6 +6737,15 @@ public final class NeedChain {
     static int coverNear() { return Tuning.i("sight.coverNear"); }
     /** Blocks within which the walk to a seen spot whose fact is not loaded ends (go and look, {@link #exploreLeaf}). */
     static int lookNear() { return Tuning.i("sight.lookNearM"); }
+
+    /**
+     * todo 11: the blocks of a vein's take that have no open face (the exposed ones taken first), each charged a cover
+     * break; 0: not a vein, its exposure not read (OPEN_UNKNOWN), or {@code collect.veinKeepsGoing 0}.
+     */
+    static int buriedOf(Spot sp, int take, boolean log) {
+        if (log || sp.open() < 0 || sp.count() <= 0 || Tuning.i("collect.veinKeepsGoing") == 0) return 0;
+        return Math.max(0, take - sp.open());
+    }
 
     /** job-sight: the step that digs the cover column over a covered spot (Baritone's builder, the dig hand). */
     static Step.Dig digTo(Spot sp) {

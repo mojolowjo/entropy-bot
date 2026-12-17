@@ -667,6 +667,10 @@ final class TuningDefs {
         Tuning.def("steerRules.every", 100, "rm-constants 0.39.u2 (was SteerRules.EVERY)", "the every of SteerRules");
         Tuning.def("steerRules.trip", 20, "rm-constants 0.39.u2 (was SteerRules.TRIP)", "the trip of SteerRules");
         Tuning.def("steerRules.windowMs", 60_000, "rm-constants 0.39.u2 (was SteerRules.WINDOW_MS)", "the window ms of SteerRules");
+        // collect (todo 11)
+        Tuning.def("collect.veinKeepsGoing", 1, "todo 11 (coal game 2026-12-17: 'collect 35 coal' took 1 of a vein of 17, the rest behind stone, then the vein was held)", "1: a vein collect that ends short while blocks of that vein are still known goes on to the nearest one (walk to it, or dig to it) as a re-price, held only when a round gains nothing; 0: the first short end holds the vein, as before");
+        Tuning.def("collect.veinReach", 6, "todo 11 (design 11-collect-whole-vein)", "Blocks round the priced spot whose ore of the same kind (and every block joined to them) still counts as the vein after a short end");
+        Tuning.def("collect.veinRounds", 12, "todo 11 (design 11-collect-whole-vein)", "At most this many collect rounds on one vein per order; then the vein is held");
         // stepRun
         Tuning.def("stepRun.animalRange", 32, "rm-constants 0.39.u2 (was StepRun.ANIMAL_RANGE)", "Blocks round me the food facts count animals in");
         // stepTimes
