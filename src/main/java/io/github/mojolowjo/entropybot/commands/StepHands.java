@@ -2634,6 +2634,17 @@ public final class StepHands implements Steps.Hands {
      */
     private String veinShort(LocalPlayer p, String end, int[] here, String what, int got) {
         if (p == null || collectSpot == null || veinBlocks.isEmpty()) return null;
+        var w = veinWorld(p);
+        String dim = Storage.dim();
+        var sg = io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE.sightings();
+        String why = io.github.mojolowjo.entropybot.aa.moves.CollectHand.veinShort(collectSpot, end, here, what, got, want, w,
+                sg == null ? null : (x, y, z, m) -> sg.markCovered(dim, x, y, z, m), io.github.mojolowjo.entropybot.aa.moves.VeinRounds.LIVE);
+        if (why != null) LOG.info("[entropybot] steps: {}", why);
+        return why;
+    }
+
+    /** todo 11: the vein's cells and open faces read from the loaded level (the block set, fair play, the owner's work areas). */
+    private io.github.mojolowjo.entropybot.aa.moves.CollectHand.VeinWorld veinWorld(LocalPlayer p) {
         var level = p.level();
         String dim = Storage.dim();
         java.util.Set<Block> set = veinBlocks;
@@ -2650,11 +2661,7 @@ public final class StepHands implements Steps.Hands {
                 return level.getBlockState(q).getCollisionShape(level, q).isEmpty();
             }
         };
-        var sg = io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE.sightings();
-        String why = io.github.mojolowjo.entropybot.aa.moves.CollectHand.veinShort(collectSpot, end, here, what, got, want, w,
-                sg == null ? null : (x, y, z, m) -> sg.markCovered(dim, x, y, z, m), io.github.mojolowjo.entropybot.aa.moves.VeinRounds.LIVE);
-        if (why != null) LOG.info("[entropybot] steps: {}", why);
-        return why;
+        return w;
     }
 
     /**
@@ -2669,10 +2676,23 @@ public final class StepHands implements Steps.Hands {
                 return Car.Status.running(miningWhat + ": walking to the priced spot " + collectSpot.spot() + " (" + Math.round(collectSpot.dist(here)) + " m) for Baritone's vein");
             veinWalking = false;
             BlockPos spot = new BlockPos(collectSpot.at()[0], collectSpot.at()[1], collectSpot.at()[2]);
+            var vw = veinBlocks.isEmpty() ? null : veinWorld(p);
             if (!LivePathPrice.goal(spot).isInGoal(p.blockPosition())) {
-                endMining();
-                return Car.Status.failed(io.github.mojolowjo.entropybot.aa.moves.CollectHand.veinWalkShort(collectSpot, here, miningWhat,
-                        io.github.mojolowjo.entropybot.baritone.BaritoneHook.lastCalc()));
+                // todo 11 addendum 1 (rerun C 05:27:45: the walk ended at -17 22 -63, 2 m from the priced -16 23 -62 and out of
+                // its goal, and the vein of 29 was held): near the vein, the vein starts from here; else a round that gained 0
+                if (io.github.mojolowjo.entropybot.aa.moves.CollectHand.nearVein(collectSpot, here, vw)) {
+                    LOG.info("[entropybot] steps: {} - the walk ended {} m from the priced spot {}, within collect.veinReach of the vein: Baritone's vein from here",
+                            miningWhat, Math.round(collectSpot.dist(here)), collectSpot.spot());
+                } else {
+                    var sg = io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE.sightings();
+                    String dim = Storage.dim();
+                    String why = io.github.mojolowjo.entropybot.aa.moves.CollectHand.veinWalkEnd(collectSpot, here, miningWhat,
+                            io.github.mojolowjo.entropybot.baritone.BaritoneHook.lastCalc(), vw,
+                            sg == null ? null : (x, y, z, m) -> sg.markCovered(dim, x, y, z, m), io.github.mojolowjo.entropybot.aa.moves.VeinRounds.LIVE);
+                    LOG.info("[entropybot] steps: {}", why);
+                    endMining();
+                    return Car.Status.failed(why);
+                }
             }
             String end = startVein(b, mineFilter, mineDrops0 + want, here, miningWhat);
             if (end != null) return Car.Status.failed(end);

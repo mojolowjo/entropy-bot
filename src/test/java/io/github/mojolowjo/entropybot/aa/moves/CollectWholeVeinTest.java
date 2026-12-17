@@ -207,4 +207,59 @@ class CollectWholeVeinTest {
         assertNull(CollectHand.veinShort(spot, "blocked by lava", FEET, "collect 3 coal", 1, 3, w, new Marks(), new VeinRounds()), "another end");
         assertNull(FactChange.take());
     }
+
+    // ---- addendum 1: the walk before the vein ----
+
+    /** Rerun C 05:27:45: the walk ended at -17 22 -63, out of the goal of -16 23 -62, 2 m off: the vein starts from there. */
+    @Test
+    void aWalkThatEnded2mFromTheVein_startsTheVein() {
+        World w = new World();
+        for (int i = 0; i < 29; i++) w.ore.add(World.k(-16 + i % 6, 23 + i / 6, -62));
+        Step.Collect spot = new Step.Collect("coal", 29, new int[]{-16, 23, -62});
+        assertTrue(CollectHand.nearVein(spot, new int[]{-17, 22, -63}, w));
+        assertFalse(CollectHand.nearVein(spot, new int[]{-40, 22, -63}, w), "24 m off: not near");
+        Tuning.set("collect.veinKeepsGoing", 0);
+        assertFalse(CollectHand.nearVein(spot, new int[]{-17, 22, -63}, w), "off: the goal test alone, as before");
+    }
+
+    /** Rerun C 05:26:02: the walk to 0 38 -39 ended 10 m short (CALC_FAILED), the vein known: a price fact, no hold. */
+    @Test
+    void aWalk10mShort_withKnownBlocks_isAPriceFact_noHold() {
+        World w = new World();
+        for (int i = 0; i < 5; i++) w.ore.add(World.k(i, 38, -39));
+        w.air.add(World.k(0, 39, -39));               // the priced block's top is open
+        Step.Collect spot = new Step.Collect("coal", 29, new int[]{0, 38, -39});
+        VeinRounds r = new VeinRounds();
+        String why = CollectHand.veinWalkEnd(spot, new int[]{9, 36, -42}, "collect 29 coal", "CALC_FAILED 1 ticks ago", w, new Marks(), r);
+        FactChange.Fact f = FactChange.take();
+        assertTrue(f.price(), f.key() + " - " + why);
+        assertTrue(why.contains("took 0 (the walk to the priced spot ended 10 m from it (CALC_FAILED 1 ticks ago))") && why.contains("5 known blocks of the vein left"), why);
+        // a second short walk in a row: the hold, with its numbers
+        String again = CollectHand.veinWalkEnd(spot, new int[]{9, 36, -42}, "collect 29 coal", "CALC_FAILED 1 ticks ago", w, new Marks(), r);
+        FactChange.Fact h = FactChange.take();
+        assertEquals("source " + NeedChain.nearKey("coal", spot.at()), h.key(), again);
+        assertTrue(again.contains("vein at 0 38 -39 held after 2 rounds: two rounds in a row gained 0") && again.contains("5 known blocks left, 0 taken"), again);
+    }
+
+    /** One short walk after a round that gained blocks is no hold (twice in a row only). */
+    @Test
+    void aShortWalkAfterAGainingRound_isNoHold() {
+        World w = vein17();
+        VeinRounds r = new VeinRounds();
+        w.take(new int[]{-16, 22, -62});
+        w.take(new int[]{-15, 22, -62});
+        CollectHand.veinShort(new Step.Collect("coal", 35, new int[]{-16, 22, -62}), "none in view", FEET, "collect 35 coal", 2, 35, w, new Marks(), r);
+        assertTrue(FactChange.take().price());
+        String why = CollectHand.veinWalkEnd(new Step.Collect("coal", 33, new int[]{-14, 22, -62}), new int[]{-30, 22, -62}, "collect 33 coal", null, w, new Marks(), r);
+        assertTrue(FactChange.take().price(), why);
+    }
+
+    /** Off: the old walk-short hold. */
+    @Test
+    void offSwitch_aShortWalkHoldsAsBefore() {
+        Tuning.set("collect.veinKeepsGoing", 0);
+        Step.Collect spot = new Step.Collect("coal", 29, new int[]{0, 38, -39});
+        CollectHand.veinWalkEnd(spot, new int[]{9, 36, -42}, "collect 29 coal", "CALC_FAILED", vein17(), new Marks(), new VeinRounds());
+        assertEquals("source " + NeedChain.nearKey("coal", spot.at()), FactChange.take().key());
+    }
 }

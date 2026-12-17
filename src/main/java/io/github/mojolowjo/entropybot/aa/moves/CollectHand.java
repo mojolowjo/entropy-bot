@@ -183,12 +183,48 @@ public final class CollectHand {
     public static String veinShort(Step.Collect spot, String veinEnd, int[] feet, String what, int got, int want, VeinWorld w, Cover cover, VeinRounds rounds) {
         if (spot == null || spot.at() == null || got >= want || !shortEnd(veinEnd) || w == null || rounds == null) return null;
         if (io.github.mojolowjo.entropybot.aa.brain.Tuning.i("collect.veinKeepsGoing") == 0) return null;
+        return round(spot, what + ": took " + got + " (its end: " + veinEnd + ")", veinEnd, feet, got, w, cover, rounds, false);
+    }
+
+    /**
+     * todo 11 addendum 1 (rerun C 05:27:45: "collect 29 coal" at -16 23 -62, the walk before the vein ended with the feet at
+     * -17 22 -63, out of the walk's goal, and veinWalkShort held a vein of 29 known blocks): the walk ended with the feet
+     * within {@code collect.veinReach} of the priced spot or of a known block of its vein - the vein starts from here (it
+     * takes what is in view). False: not near, or {@code collect.veinKeepsGoing 0}.
+     */
+    public static boolean nearVein(Step.Collect spot, int[] feet, VeinWorld w) {
+        if (spot == null || spot.at() == null || feet == null || w == null) return false;
+        if (io.github.mojolowjo.entropybot.aa.brain.Tuning.i("collect.veinKeepsGoing") == 0) return false;
+        int reach = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("collect.veinReach");
+        if (VeinRounds.dist(spot.at(), feet) <= reach) return true;
+        for (int[] c : veinLeft(w, spot.at(), reach)) if (VeinRounds.dist(c, feet) <= reach) return true;
+        return false;
+    }
+
+    /**
+     * todo 11 addendum 1 (rerun C 05:26:02: the walk to 0 38 -39 ended 10 m short, CALC_FAILED, and the vein was held): a
+     * walk before the vein that ended short, not near the vein ({@link #nearVein}), is a round that gained 0 under the same
+     * rule as a short vein ({@link #veinShort}): the first a price fact on the next known block, a second zero round in a
+     * row the hold with its numbers. {@code collect.veinKeepsGoing 0} or no world read: {@link #veinWalkShort}, as before.
+     */
+    public static String veinWalkEnd(Step.Collect spot, int[] feet, String what, String baritone, VeinWorld w, Cover cover, VeinRounds rounds) {
+        if (w == null || rounds == null || io.github.mojolowjo.entropybot.aa.brain.Tuning.i("collect.veinKeepsGoing") == 0) return veinWalkShort(spot, feet, what, baritone);
+        String end = "the walk to the priced spot ended " + Math.round(spot.dist(feet)) + " m from it" + (baritone == null || baritone.isEmpty() ? "" : " (" + baritone + ")");
+        return round(spot, what + ": took 0 (" + end + ")", end, feet, 0, w, cover, rounds, true);
+    }
+
+    /**
+     * todo 11: one round's end on the vein of {@code spot}: the next block's price fact, the hold, or "none left" (said).
+     * {@code walk}: the round is a walk that ended short - it holds only after a round before it that gained 0 too (twice in
+     * a row); a vein's own end holds on any later round that gained 0.
+     */
+    private static String round(Step.Collect spot, String head, String veinEnd, int[] feet, int got, VeinWorld w, Cover cover, VeinRounds rounds, boolean walk) {
         int reach = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("collect.veinReach");
         List<int[]> left = veinLeft(w, spot.at(), reach);
         VeinRounds.Vein v = rounds.of(spot.item(), spot.at(), reach);
+        int before = v.lastGain();               // -1: no round before
         rounds.round(v, got, left);
         int round = v.rounds();
-        String head = what + ": took " + got + " (its end: " + veinEnd + ")";
         if (left.isEmpty()) {
             rounds.forget(v);
             String why = head + ", no known block of the vein at " + v.at() + " left (" + v.gained() + " taken in " + round + " round" + (round == 1 ? "" : "s") + "): priced again";
@@ -197,7 +233,7 @@ public final class CollectHand {
         }
         int cap = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("collect.veinRounds");
         String hold = null;
-        if (round > 1 && got <= 0) hold = "last round gained 0 (" + veinEnd + ")";
+        if (round > 1 && got <= 0 && (!walk || before == 0)) hold = (walk ? "two rounds in a row gained 0, the last: " : "last round gained 0 (") + veinEnd + (walk ? "" : ")");
         else if (round >= cap) hold = "collect.veinRounds " + cap + " reached";
         Next n = hold == null ? next(w, left, feet) : null;
         if (n != null && !n.exposed()) {
