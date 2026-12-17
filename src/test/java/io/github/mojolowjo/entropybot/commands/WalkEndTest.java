@@ -72,6 +72,9 @@ class WalkEndTest {
         assertEquals("error: couldn't get there (goal is inside coal_ore at -74 46 68; stopped 10 blocks away)", WalkEnd.goalVerdict(me, goal, coal, 2));
         assertEquals("error: couldn't get there (goal is inside coal_ore at -74 46 68; stopped 10 blocks away)", WalkEnd.goalVerdict(me, goal, coal, 0));
         assertNull(WalkEnd.goalVerdict(me, goal, WalkEnd.GoalCell.OPEN, 10), "an open goal: judged as before");
+        // the rerun's case (10.25 blocks, the feet one cell off the path's last cell): within near + walkEnd.atGoal
+        assertTrue(WalkEnd.goalVerdict(new int[]{57, 56, 147}, new int[]{65, 60, 152}, coal, 10).startsWith("ok: arrived near 65 60 152"));
+        assertTrue(WalkEnd.goalVerdict(new int[]{53, 56, 147}, new int[]{65, 60, 152}, coal, 10).startsWith("error:"), "13 blocks: short");
         assertTrue(WalkEnd.goalVerdict(me, goal, new WalkEnd.GoalCell(null, true, null), 10).startsWith("ok: arrived near"));
         io.github.mojolowjo.entropybot.aa.brain.Tuning.set("walkEnd.nearCounts", 0);
         try {
