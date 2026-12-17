@@ -6744,7 +6744,8 @@ public final class NeedChain {
      */
     static int buriedOf(Spot sp, int take, boolean log) {
         if (log || sp.open() < 0 || sp.count() <= 0 || Tuning.i("collect.veinKeepsGoing") == 0) return 0;
-        return Math.max(0, take - sp.open());
+        // review: a covered spot's own block is reached by its digTo, already priced - not charged twice
+        return Math.max(0, take - sp.open() - (sp.isCovered() ? 1 : 0));
     }
 
     /** job-sight: the step that digs the cover column over a covered spot (Baritone's builder, the dig hand). */

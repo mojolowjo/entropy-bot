@@ -90,6 +90,9 @@ public final class CollectHand {
         Boolean open(int x, int y, int z);
     }
 
+    /** todo 11: the start of the store's covered mark on a vein's next block behind stone (Nearby counts such a cell). */
+    public static final String VEIN_MARK = "vein: ";
+
     /** The bound of one vein read (cells), whatever the reach: a structural guard on the read, not a price. */
     static final int VEIN_READ_CAP = 4096;   // structural: the read's own bound
 
@@ -200,7 +203,7 @@ public final class CollectHand {
         if (n != null && !n.exposed()) {
             // a mark already there (an earlier round or order) stands: the planner prices the dig to it all the same
             if (cover == null) hold = "no store to mark the next block covered";
-            else cover.mark(n.at()[0], n.at()[1], n.at()[2], "vein: " + left.size() + " known blocks left behind stone (todo 11)");
+            else cover.mark(n.at()[0], n.at()[1], n.at()[2], VEIN_MARK + left.size() + " known blocks left behind stone (todo 11)");
         }
         if (hold != null) {
             rounds.forget(v);

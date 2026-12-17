@@ -39,4 +39,14 @@ class VeinPriceTest {
         NeedChain.Chain off = NeedChain.resolve("coal", 34, ScenariosTest.w(bag, true, true, Map.of("coal", List.of(buried))));
         assertEquals(a.seconds(), off.seconds(), 1e-9, "off: priced as before");
     }
+
+    /** Review: a covered spot's own block is paid by its dig, not charged again; unknown exposure charges nothing (rule 15). */
+    @Test
+    void buriedOf_coveredSpotNotTwice_unknownNothing() {
+        NeedChain.Spot sp = new NeedChain.Spot(0, 40, 20, 20, "minecraft:coal_ore", 10).withOpen(0);
+        assertEquals(10, NeedChain.buriedOf(sp, 10, false));
+        assertEquals(9, NeedChain.buriedOf(sp.covered(3, "minecraft:stone"), 10, false));
+        assertEquals(0, NeedChain.buriedOf(new NeedChain.Spot(0, 40, 20, 20, "minecraft:coal_ore", 10), 10, false));
+        assertEquals(0, NeedChain.buriedOf(sp, 10, true), "a tree is no vein");
+    }
 }
