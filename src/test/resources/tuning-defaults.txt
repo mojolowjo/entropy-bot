@@ -606,6 +606,8 @@ placeRules.mobWaitTicks	200.0
 placeRules.stonePicksDefault	3.0
 placedPlan.defaultRadius	24.0
 planner.dropsBeforeTake	5.0
+planner.factsNoPosition	1.0
+planner.feetSlack	6.0
 planner.maxWays	20000.0
 pointS	6.0
 policyRuntime.waterColumnMax	32.0

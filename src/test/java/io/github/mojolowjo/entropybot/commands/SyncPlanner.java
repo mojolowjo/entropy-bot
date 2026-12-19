@@ -32,6 +32,52 @@ public final class SyncPlanner implements BatchWay.Planner {
 
     public SyncPlanner(Consumer<String> said) { this.said = said == null ? s -> { } : said; }
 
+    /**
+     * todo 5 (design 05: "the sim cannot show this bug" - the game's planner thinks for a moment while the bot walks, then
+     * checks its answer against the world NOW; the sim answers at once on a world that stands still): with a delay, each
+     * key's answer is kept and checked again, with PlannerPort.check, against the live World at the first ask of that key
+     * at least {@code delayMs} later - what the game would have dropped after the bot moved. Said and kept in
+     * {@link #lateDrops}, counted by field in {@link #lateFields}; the sim goes on with the fresh answer as before.
+     */
+    public SyncPlanner delay(java.util.function.LongSupplier msClock, long delayMs) {
+        this.msClock = msClock;
+        this.delayMs = delayMs;
+        return this;
+    }
+
+    private java.util.function.LongSupplier msClock;
+    private long delayMs;
+    private record Held(PlannerWorker.Done done, long atMs) {}
+    private final Map<String, Held> late = new HashMap<>();
+    /** todo 5: the answers a late check found changed (the game's "re-planned while thinking"). */
+    public final List<String> lateDrops = new ArrayList<>();
+    /** todo 5: the late checks made, and the drops by changed fact's field. */
+    public int lateChecks;
+    public final Map<String, Integer> lateFields = new java.util.TreeMap<>();
+
+    /** todo 5: the sim's tick - every kept answer at least the delay old is checked against the World now (the game's landing). */
+    public void lateTick(NeedChain.World w) {
+        if (msClock == null || delayMs <= 0) return;
+        for (String key : new ArrayList<>(late.keySet())) lateCheck(key, w);
+    }
+
+    private void lateCheck(String key, NeedChain.World w) {
+        if (msClock == null || delayMs <= 0) return;
+        Held h = late.get(key);
+        if (h == null || msClock.getAsLong() - h.atMs() < delayMs) return;
+        late.remove(key);
+        lateChecks++;
+        List<String> changed = PlannerPort.check(h.done(), w, new HashMap<>());
+        List<String> real = new ArrayList<>();
+        for (String c : changed) if (!c.startsWith(PlannerPort.MISS)) real.add(c);
+        if (real.isEmpty()) return;
+        String field = PlannerPort.reason(real.get(0)).split(" ")[0];
+        lateFields.merge(field, 1, Integer::sum);
+        String line = "planner (sync, late check): " + key + ": dropped after " + (msClock.getAsLong() - h.atMs()) + " ms: " + real.get(0) + (real.size() > 1 ? " (+" + (real.size() - 1) + " more)" : "");
+        lateDrops.add(line);
+        said.accept(line);
+    }
+
     @Override
     public NeedChain.Legs legs(String key, Playbook pb, Set<String> keptFuel, NeedChain.World w) { return ask(key, pb, keptFuel, null, w); }
 
@@ -42,6 +88,7 @@ public final class SyncPlanner implements BatchWay.Planner {
     public NeedChain.Chain own(String key, BatchWay.OwnAsk ask, NeedChain.World w) { return ask(key, null, Set.of(), ask, w).chain(); }
 
     private NeedChain.Legs ask(String key, Playbook pb, Set<String> kept, BatchWay.OwnAsk own, NeedChain.World w) {
+        lateCheck(key, w);
         Set<PlanNodes.Fact> k = keys.computeIfAbsent(key, x -> new HashSet<>());
         PlannerWorker.Done d = null;
         boolean held = false;
@@ -71,6 +118,7 @@ public final class SyncPlanner implements BatchWay.Planner {
             drops.add(line);
             said.accept(line);
         }
+        if (msClock != null && delayMs > 0 && !late.containsKey(key)) late.put(key, new Held(d, msClock.getAsLong()));
         d.read().runEffects(w.path());
         return d.legs();
     }

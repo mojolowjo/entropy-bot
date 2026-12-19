@@ -137,7 +137,8 @@ final class SimGame {
     }
 
     /** The planner worker's path, synchronously; its drops (a planner fault: the sim's world stands still) go to the timeline. */
-    final io.github.mojolowjo.entropybot.commands.SyncPlanner planner = new io.github.mojolowjo.entropybot.commands.SyncPlanner(line -> timeline.add(line));
+    final io.github.mojolowjo.entropybot.commands.SyncPlanner planner = new io.github.mojolowjo.entropybot.commands.SyncPlanner(line -> timeline.add(line))
+            .delay(() -> clock.now(), 50L * Long.getLong("sim.plannerDelayTicks", 0L));     // todo 5: a game tick is 50 ms
 
     /** One order read from a scenario's words. */
     record Asked(String item, int n, boolean deposit) {}
@@ -328,6 +329,7 @@ final class SimGame {
 
     void tick() {
         sense();
+        planner.lateTick(facts());       // todo 5: a delayed answer lands and is checked against the world now
         brain.tick(bb);
         OrderEnds.Hooks hooks = new OrderEnds.Hooks() {
             @Override public boolean carriesOn(Goals.Goal g) { return false; }

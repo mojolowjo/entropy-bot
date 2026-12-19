@@ -32,6 +32,7 @@ import java.util.function.LongSupplier;
  * (JUnit: D6WorkerTest). Loader notes: none.
  */
 public final class PlannerPort implements BatchWay.Planner {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("entropybot");
     private final PlannerWorker worker;
     private final LongSupplier tick;
     private final Consumer<String> log;
@@ -436,7 +437,81 @@ public final class PlannerPort implements BatchWay.Planner {
         if ("surface".equals(f.field()) && kept instanceof NeedChain.Surface a && now instanceof NeedChain.Surface b) return sameSurface(a, b, usesCell);
         if ("price".equals(f.field()) && kept instanceof io.github.mojolowjo.entropybot.aa.PathPrice.Answer a
                 && now instanceof io.github.mojolowjo.entropybot.aa.PathPrice.Answer b) return samePrice(a, b);
-        return Deep.equal(kept, now);
+        boolean strict = Deep.equal(kept, now);
+        if (strict || io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.factsNoPosition") == 0) return strict;
+        boolean place = samePlace(f.field(), kept, now);
+        if (place) {
+            IGNORED.merge(f.field(), 1, Integer::sum);
+            LOG.debug("[entropybot] planner: position-only change ignored: {}", f.field());
+        }
+        return place;
+    }
+
+    /** todo 5: the position-only changes left out of the check, by fact field (the probe's counter). */
+    static final Map<String, Integer> IGNORED = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * todo 5 (games 2026-12-16: "re-planned while thinking" drops iron 219, coal 552 - coal's feet 377, cave 102, where 87,
+     * seen 32: every one of those facts holds the bot's own position): two facts that differ by value agree when they say
+     * the same about WHERE things are - the feet within {@code planner.feetSlack} (straight blocks), the where fact's feet
+     * Y within it, any spot, room cell or cave with its distance from the bot left out, lists of them compared as bags (the
+     * order is by distance). A block gone, a count changed, a spot new or another one picked are changes. Pure (JUnit:
+     * PlannerPortSameTest).
+     */
+    static boolean samePlace(String field, Object a, Object b) {
+        double slack = io.github.mojolowjo.entropybot.aa.brain.Tuning.get("planner.feetSlack");
+        if ("feet".equals(field) && a instanceof int[] x && b instanceof int[] y) {
+            if (x.length != y.length || x.length < 3) return false;
+            double dx = x[0] - y[0], dy = x[1] - y[1], dz = x[2] - y[2];
+            return Math.sqrt(dx * dx + dy * dy + dz * dz) <= slack;
+        }
+        if (a instanceof io.github.mojolowjo.entropybot.aa.brain.GenWhere.Fact x && b instanceof io.github.mojolowjo.entropybot.aa.brain.GenWhere.Fact y) {
+            if (x.feet() == null || y.feet() == null) return Deep.equal(x, y);
+            return Math.abs(x.feet() - y.feet()) <= slack && Deep.equal(withFeet(x, null), withFeet(y, null));
+        }
+        return placeEqual(a, b);
+    }
+
+    private static io.github.mojolowjo.entropybot.aa.brain.GenWhere.Fact withFeet(io.github.mojolowjo.entropybot.aa.brain.GenWhere.Fact f, Integer feet) {
+        return new io.github.mojolowjo.entropybot.aa.brain.GenWhere.Fact(f.kind(), f.lo(), f.hi(), f.block(), f.feature(), f.why(), f.bands(), feet);
+    }
+
+    /** todo 5: equal with every distance from the bot left out (Spot, CaveWay, Rooms; lists of them as bags). */
+    static boolean placeEqual(Object a, Object b) {
+        if (a instanceof NeedChain.Spot x && b instanceof NeedChain.Spot y) return Deep.equal(noDist(x), noDist(y));
+        if (a instanceof NeedChain.CaveWay x && b instanceof NeedChain.CaveWay y) return Deep.equal(noDist(x), noDist(y));
+        if (a instanceof NeedChain.Rooms x && b instanceof NeedChain.Rooms y) return java.util.Objects.equals(x.hereFailed(), y.hereFailed()) && sameBag(x.cells(), y.cells());
+        if (a instanceof List<?> x && b instanceof List<?> y && placeList(x) && placeList(y)) return sameBag(x, y);
+        return Deep.equal(a, b);
+    }
+
+    /** A list of spots or caves (the facts whose order is by distance from the bot). */
+    private static boolean placeList(List<?> l) {
+        for (Object o : l) if (!(o instanceof NeedChain.Spot) && !(o instanceof NeedChain.CaveWay)) return false;
+        return true;
+    }
+
+    /** The same elements, any order, each matched once by {@link #placeEqual}. */
+    static boolean sameBag(List<?> a, List<?> b) {
+        if (a.size() != b.size()) return false;
+        boolean[] used = new boolean[b.size()];
+        outer:
+        for (Object x : a) {
+            for (int i = 0; i < b.size(); i++) if (!used[i] && placeEqual(x, b.get(i))) { used[i] = true; continue outer; }
+            return false;
+        }
+        return true;
+    }
+
+    static NeedChain.Spot noDist(NeedChain.Spot s) {
+        return new NeedChain.Spot(s.x(), s.y(), s.z(), 0, s.block(), s.count(), s.gives(), s.bonusS(), s.unloaded(), s.cover(), s.coverBlock(), s.open());
+    }
+
+    static NeedChain.CaveWay noDist(NeedChain.CaveWay c) {
+        List<NeedChain.CaveWay> more = new ArrayList<>();
+        for (NeedChain.CaveWay m : c.more()) more.add(noDist(m));
+        return new NeedChain.CaveWay(c.x(), c.y(), c.z(), 0, c.ore(), c.family(), c.expected(), c.explored(), c.size(), c.unseenMinutes(), c.leftKeys(), c.entries(),
+                more, c.out(), c.inside(), c.basis(), c.passages(), c.lipOut(), c.density(), c.space());
     }
 
     /**
@@ -493,8 +568,9 @@ public final class PlannerPort implements BatchWay.Planner {
 
     /** The probe text: the last applied resolve's nodes and times, the drops, the requests in flight. */
     public String probe() {
-        return String.format(Locale.ROOT, "planner: %s, resolve %.1f ms (worker), apply %.1f ms, snapshot %.1f ms, applied %d, kept %d, dropped %d (+%d fetches), stood past the cap %d, taken after drops %d, in flight %d",
-                lastStats.text(), lastResolveNs / 1e6, lastApplyNs / 1e6, lastSnapNs / 1e6, resolves, kepts, drops, fetches, caps, takes, worker.inFlight());     // structural: ns per ms
+        return String.format(Locale.ROOT, "planner: %s, resolve %.1f ms (worker), apply %.1f ms, snapshot %.1f ms, applied %d, kept %d, dropped %d (+%d fetches), stood past the cap %d, taken after drops %d, in flight %d, position-only changes ignored %s",
+                lastStats.text(), lastResolveNs / 1e6, lastApplyNs / 1e6, lastSnapNs / 1e6, resolves, kepts, drops, fetches, caps, takes, worker.inFlight(),
+                IGNORED.isEmpty() ? "none" : new java.util.TreeMap<>(IGNORED));     // structural: ns per ms
     }
 
     /** A new world or AA off: the requests are forgotten (a late result of the old world is dropped by its version). */

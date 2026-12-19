@@ -110,6 +110,9 @@ class D6ReplayTest {
      */
     @Test
     void runDL_throughTheWorker_everyAppliedTripIsTheOldResolveOnItsFacts() throws InterruptedException {
+        // todo 5: this test holds D6's exact rule (an applied trip equals the resolve on the facts now, every distance too);
+        // planner.factsNoPosition 1 lets an answer from a few blocks back stand (its "walk to the known table 14 m" vs 15 m now)
+        Tuning.set("planner.factsNoPosition", 0);
         Z77PlaybookTest.data();
         PlanNodes.forgetMine();
         PlanNodes.on(true);
