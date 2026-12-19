@@ -25,11 +25,5 @@ public record Site(String dim, int x, int y, int z, int r) {
     /** Within {@link #SAME} (plus the radii), same dimension. */
     public boolean near(Site o) { return o != null && sameDim(o) && dist(o) <= same() + r + o.r; }
 
-    /** Seconds to walk from here to {@code o}: 0 when near, infinite in another dimension or unknown. */
-    public double travelS(Site o) {
-        if (o == null || !sameDim(o)) return Double.POSITIVE_INFINITY;
-        return near(o) ? 0 : dist(o) / SPEED;
-    }
-
     public String text() { return x + " " + y + " " + z; }
 }

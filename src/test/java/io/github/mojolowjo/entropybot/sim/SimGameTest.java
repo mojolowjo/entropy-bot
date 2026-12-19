@@ -14,7 +14,6 @@ class SimGameTest {
     @AfterEach
     void clear() {
         // the game's statics SimGame sets (was left on: the tests after it read "orders only")
-        io.github.mojolowjo.entropybot.aa.brain.Only.set("off");
         io.github.mojolowjo.entropybot.aa.brain.BatchWay.clear();
         io.github.mojolowjo.entropybot.aa.moves.FactChange.clear();
         TestData.clear();

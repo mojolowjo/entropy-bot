@@ -12,17 +12,13 @@ import java.util.Map;
  * BRAIN_PLAN 2.5 (B4): the owner's goals ({@code aa want/drop/goals}). Kept on the blackboard ({@link #FACT}); each is
  * one OWNER desire (built in {@code AaDesires.ownerGoal}). Pure: words, scores, counts, the blocked reason, done.
  *
- * <p>Score (Q1): the personality's ownerBase (70), high +20, low -20; below urgent upkeep by the brain's rank rule.
- * Done when the bag holds {@code n} (ore: the ore blocks plus their drops). Memory only (gone with a restart).
+ * <p>Score: 1 (wanted) until done (m0j 2026-12-16: the task stack runs the orders in the order given). Done when the bag holds {@code n} (ore: the ore blocks plus their drops). Memory only (gone with a restart).
  */
 public final class Goals {
     private Goals() {}
 
     public static final String FACT = "aa.ownerGoals";
-    public static int high() { return Tuning.i("goals.high"); }
     public static int oreDefault() { return Tuning.i("goals.oreDefault"); }
-    /** A fresh goal may interrupt the running task (once) within this time. */
-    public static long freshMs() { return Tuning.l("goals.freshMs"); }
 
     public static final class Goal {
         public final Thing.Result r;
@@ -79,6 +75,8 @@ public final class Goals {
          * NeedChain.deposit, met when nothing is owed (LineDeposits.owed, read through {@link #owedNone}).
          */
         public boolean depositGoal;
+        /** Judgment step 5 review: a helper's goal (the new pickaxe): no "got" line, no deposit weigh, not kept as finished. */
+        public boolean helper;
         /** Review 4 (point 1): the deposit goal is parked on the main chest's hold (MainChestHold); it runs again when that lifts. */
         public boolean chestHeld;
         /** Review 4: what a partial put of the line's deposit moved into the chest for this order (LineDeposits.putEnded); never owed again. */
@@ -144,6 +142,8 @@ public final class Goals {
          * order); a try seen again parks the run. Emptied by the one more try (R1) and by aa want again.
          */
         public final java.util.Set<String> tries = new java.util.HashSet<>();
+        /** todo 7 (d): the planner answer each of {@link #tries} first failed on (Steps' fresh-answer rule across this order's runs). */
+        public final java.util.Map<String, Long> triedOn = new java.util.HashMap<>();
 
         /**
          * 0.39.z77 J2: the batch this order came in with (one {@code aa want a, b, c} line: AaRuntime names it), null: an
@@ -395,7 +395,8 @@ public final class Goals {
                 g.parked = null;
                 g.loopPark = null;
                 g.park = null;
-                g.tries.clear();                 // the try asks its questions afresh (as the R1 try)
+                g.tries.clear();
+            g.triedOn.clear();     // todo 7 (d)                 // the try asks its questions afresh (as the R1 try)
                 if (brainHolds != null) brainHolds.forget(g.id(), null);
                 bb.port.log(line);
                 bb.port.tellOwner(line);
@@ -440,6 +441,7 @@ public final class Goals {
                 g.loopPark = null;
                 g.park = null;
                 g.tries.clear();
+            g.triedOn.clear();     // todo 7 (d)
                 if (brainHolds != null) brainHolds.forget(g.id(), null);
                 bb.port.log(line);
                 bb.port.tellOwner(line);
@@ -693,7 +695,8 @@ public final class Goals {
             g.wakeSaid = null;
             g.looked = false;
             g.climbRetried = false;
-            g.tries.clear();                 // 0.39.z76 sb4 review 2: the one more try asks its questions afresh
+            g.tries.clear();
+            g.triedOn.clear();     // todo 7 (d)                 // 0.39.z76 sb4 review 2: the one more try asks its questions afresh
             if (brainHolds != null) brainHolds.forget(g.id(), null);   // job-lookup: re-armed at once, not after the brain's hold
             bb.port.log(line);
             bb.port.tellOwner(line);
@@ -706,17 +709,38 @@ public final class Goals {
      * 0.39.z70: the order's re-planner for its run - {@link #replan}, its count and dropped sources for the park line, the
      * plan diffs counted for aa status, and the honest-loop park's try kept for R1.
      */
+    /** todo 7 (d): the planner worker the adapter installed, null: none (the chain is resolved at once). */
+    static BatchWay.Planner planner(Blackboard bb) { return bb.fact(BatchWay.PLANNER_FACT) instanceof BatchWay.Planner p ? p : null; }
+
+    /** todo 7 (d): the routine named as the answer {@code p} served while it was made (none served: as it is, a fresh answer of its own). */
+    static io.github.mojolowjo.entropybot.aa.moves.Steps.Routine named(io.github.mojolowjo.entropybot.aa.moves.Steps.Routine r, BatchWay.Planner p) {
+        var a = p == null ? null : p.takeServed();
+        if (r == null) return null;
+        // review 2: a planner is installed but served nothing for this routine (kept from the run before): the running answer stays
+        if (a == null) return p == null ? r : r.withAnswer(io.github.mojolowjo.entropybot.aa.moves.Steps.Answer.KEEP);
+        return r.withAnswer(a);
+    }
+
     public static io.github.mojolowjo.entropybot.aa.moves.Steps.Replanner replanner(Blackboard bb, Goal g) {
         return new io.github.mojolowjo.entropybot.aa.moves.Steps.Replanner() {
             @Override public io.github.mojolowjo.entropybot.aa.moves.Steps.Routine replan(Step failed, io.github.mojolowjo.entropybot.aa.moves.FactChange.Fact fact, String why) {
-                return Goals.replan(bb, g, failed, fact, why);
+                BatchWay.Planner p = planner(bb);
+                if (p != null) p.takeServed();
+                return named(Goals.replan(bb, g, failed, fact, why), p);
             }
 
             @Override public io.github.mojolowjo.entropybot.aa.moves.Steps.Routine replan(Step failed, io.github.mojolowjo.entropybot.aa.moves.FactChange.Fact fact, String why,
                                                                                   io.github.mojolowjo.entropybot.aa.moves.Steps.Remaining left) {
                 // review 4 (point 1): a put refused by a full or gone chest is the held fact before the re-plan reads the chest
                 if (g.depositGoal && failed instanceof Step.Deposit) chestRefused(bb, why);
-                return Goals.replan(bb, g, failed, fact, why, left);
+                BatchWay.Planner p = planner(bb);
+                if (p != null) p.takeServed();
+                return named(Goals.replan(bb, g, failed, fact, why, left), p);
+            }
+
+            @Override public void wantFresh(String why) {
+                BatchWay.Planner p = planner(bb);
+                if (p != null) p.forgetAnswers(g.r.key() + ": " + why);
             }
 
             @Override public String orderState() { return Goals.orderState(g); }
@@ -730,6 +754,8 @@ public final class Goals {
             @Override public void parked(io.github.mojolowjo.entropybot.aa.moves.Steps.Attempt a) { g.loopAttempt = a; }
 
             @Override public java.util.Set<String> tries() { return g.tries; }
+
+            @Override public java.util.Map<String, Long> triedOn() { return g.triedOn; }
 
             // 0.39.z77 J2 (owner via the manager: the watcher sees each leg): "playbook leg 2/3: descent to y 16 for ..." in
             // the log and the whisper, once, when its first step starts
@@ -765,12 +791,6 @@ public final class Goals {
         // 0.39.z78 J5 slice 1: the stations held (StationHolds), as every reader says them (feet not known here: all held)
         for (String l : StationHolds.INSTANCE.lines(null, null)) d.add(l);
         return "no way left: " + (d.isEmpty() ? "no source dropped" : String.join("; ", d)) + " (chain: " + chainWhy + ")";
-    }
-
-    /** 0.39.z70 (D2 3.1, aa status): "iron_pickaxe: re-plans 3 (1 re-priced), steps changed per re-plan 2.3". Pure. */
-    public static String stabilityLine(Goal g) {
-        double per = g.switches == 0 ? 0 : (double) g.stepsChanged / g.switches;
-        return g.r.key() + ": re-plans " + g.switches + " (" + g.repriceSwitches + " re-priced), steps changed per re-plan " + String.format(Locale.ROOT, "%.1f", per);
     }
 
     /** 0.39.z33: a dropped source is held for the order's life (a new aa want makes a new goal). */
@@ -1257,7 +1277,10 @@ public final class Goals {
      * brain never starts it again (it is infeasible while parked). {@code aa want} again makes a fresh goal; {@code aa cancel}
      * removes it. False when it was already parked.
      */
-    public static boolean park(Blackboard bb, Goal g, String why) {
+    public static boolean park(Blackboard bb, Goal g, String why) { return park(bb, g, why, true); }
+
+    /** As {@link #park(Blackboard, Goal, String)}; {@code tell} false: the log only (judgment 6c: the skips go to the notes, said once together). */
+    public static boolean park(Blackboard bb, Goal g, String why, boolean tell) {
         if (g.parked != null) return false;
         g.parked = why == null || why.isBlank() ? "no reason given" : why;
         g.parkedAtMs = bb.clock == null ? 0 : bb.clock.now();          // job-hold-sight: the sight fact is compared with it
@@ -1296,7 +1319,7 @@ public final class Goals {
                 ? "the line's deposit stopped: " + g.parked + " (the items stay kept and owed: " + Step.Deposit.onlyText(owed(bb)) + again + ")"
                 : "order " + g.r.key() + " stopped: " + g.parked + " (aa want " + g.r.word().trim() + " to try again, aa cancel " + g.r.key() + " to clear it" + again + ")";
         bb.port.log(line);
-        bb.port.tellOwner(line);
+        if (tell) bb.port.tellOwner(line);
         return true;
     }
 
@@ -1481,12 +1504,12 @@ public final class Goals {
         return s;
     }
 
-    /** The goal's own score: ownerBase +/- HIGH; -1 once done. */
+    /** The goal's own score: 1 (wanted) until done, then -1 (m0j 2026-12-16: the task stack runs orders in the order given; the old ownerBase +/- high went with the old brain). */
     public static double score(Blackboard bb, Goal g) {
         // 0.39.z77 answers (1): a met order whose desire runs its batch's playbook keeps its score until that run ends (no
         // interrupt by the batch's next order at a step boundary)
         if (have(free(bb, g), g) >= g.n && !g.playbookRun) return -1;
-        return Math.max(1, Personality.of(bb).get("ownerBase") + g.prio * high());
+        return 1;
     }
 
     /** Why it cannot go on now (another dimension, a diamond pickaxe), else null: parked, said in aa goals (Q6). */
@@ -1530,9 +1553,6 @@ public final class Goals {
         long left = endedMs + retryS * 1000L - nowMs;          // structural: milliseconds per second
         return left <= 0 ? 0 : (left + 999) / 1000;          // structural: whole seconds, rounded up
     }
-
-    /** one-planner: no prerequisite desire: the chain makes the pickaxe a dig asks for (the lowest tier that does it). */
-    public static String prereq(Blackboard bb, Goal g) { return null; }
 
     /** 0.39.z36 (rule 15): the adapter's Supplier&lt;String&gt; of what is not ready while {@link #world} is null. */
     public static final String NOT_READY_FACT = "aa.notReady";
@@ -2096,20 +2116,6 @@ public final class Goals {
     }
 
     /**
-     * aa-costs (was: 4 coal kept back while a coal goal is open): the open coal goal's score and size, {score, n}
-     * ({0, 0} none); torches weigh their gain per coal against score / n (Costs.torchCoal).
-     */
-    public static double[] coalGoal(Blackboard bb) {
-        if (!(bb.fact(FACT) instanceof List<?>)) return new double[]{0, 0};
-        for (Goal g : of(bb)) {
-            boolean coal = false;
-            for (String id : g.r.ids()) coal |= ItemWorth.hasTag(id, "minecraft:coals");       // the game's coals tag, not a name
-            if (coal && have(free(bb, g), g) < g.n) return new double[]{score(bb, g), g.n};
-        }
-        return new double[]{0, 0};
-    }
-
-    /**
      * aa-water (1f): the ore goal's pick by the iron scorer's prices (the water ways weigh against a floating dig and
      * the other ores): the cheapest per-ore row; {x, y, z, dig 1 | walk 0} and, for a water way, its steps. Null none.
      */
@@ -2157,7 +2163,7 @@ public final class Goals {
         for (Goal g : of(bb)) if (!g.depositGoal && have(free(bb, g), g) >= g.n) out.add(g);
         of(bb).removeAll(out);
         for (Goal g : out) g.met = true;         // 0.39.z77 met: a carried run's later end is logged under the batch, never a stop
-        for (Goal g : out) finish(bb, g);        // 0.39.z61 (ruling 1 option c): its items stay safe from pillaring
+        for (Goal g : out) if (!g.helper) finish(bb, g);        // 0.39.z61 (ruling 1 option c): its items stay safe from pillaring (a helper's are the order's tools)
         return out;
     }
 
@@ -2186,6 +2192,7 @@ public final class Goals {
         g.climbRetried = false;
         g.awayLeg = null;
         g.tries.clear();
+            g.triedOn.clear();     // todo 7 (d)
         finished(bb).removeIf(x -> x.key.equals(g.r.key()));
         of(bb).add(g);
         return true;

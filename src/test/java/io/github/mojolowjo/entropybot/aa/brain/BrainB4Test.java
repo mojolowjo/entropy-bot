@@ -155,11 +155,10 @@ class BrainB4Test {
         assertNotNull(Goals.parse("").err());
 
         Goals.Goal g = Goals.add(bb, Thing.resolve("iron_ore", cat(GEN)), 5, 0, clock.now());
-        assertEquals(70, Goals.score(bb, g), 1e-9);
-        assertEquals(90, Goals.score(bb, Goals.add(bb, g.r, 5, 1, clock.now())), 1e-9, "high");
+        assertEquals(1, Goals.score(bb, g), 1e-9, "wanted: the stack runs orders in the order given (m0j 2026-12-16)");
+        Goals.add(bb, g.r, 5, 1, clock.now());
         assertEquals(1, Goals.of(bb).size(), "the same key replaces");
         g = Goals.of(bb).get(0);
-        assertNull(Goals.prereq(bb, g), "no prerequisite desire: the chain makes the pickaxe");
         assertNull(Goals.steps(bb, g), "no world facts yet: no chain");
         bb.in.bag = Map.of("raw_iron", 2);
         assertTrue(Goals.done(bb).isEmpty());
@@ -178,7 +177,7 @@ class BrainB4Test {
         assertNull(Goals.blocked(bb, d), "no diamond-pickaxe park: the chain prices the pickaxe the dig asks for");
         Goals.Goal s = Goals.add(bb, Thing.resolve("shield", cat(null)), 0, -1, clock.now());
         assertEquals(1, s.n);
-        assertEquals(50, Goals.score(bb, s), 1e-9, "low");
+        assertEquals(1, Goals.score(bb, s), 1e-9, "low is kept in the line; the stack runs orders in the order given (m0j 2026-12-16)");
         assertTrue(Goals.line(bb, s, "score 50").startsWith("shield 0/1 low: score 50 - no facts for the chain yet"), Goals.line(bb, s, "score 50"));
     }
 }

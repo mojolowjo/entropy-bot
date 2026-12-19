@@ -579,8 +579,22 @@ public final class Nearby {
                 // review of w058-2 (the w058-2 world: one acacia_log joined to 51 acacia_wood was a "tree of 52" for an order
                 // of acacia_log, priced as covering it, and the hand cut one block): a tree's size is the connected cells of
                 // the NEED's block set the hand cuts (treeCut), never every log-tagged cell of the scan
-                Spot spot = withCover(s, new Spot(p[0], p[1], p[2], dist(p, me), id, s.isLog(id) ? treeCut(s, found, blocks, p)
-                        : s.isOre(id) ? clusterSize(s, blocks, p) : 0), buried);
+                Spot base;
+                if (s.isLog(id)) base = new Spot(p[0], p[1], p[2], dist(p, me), id, treeCut(s, found, blocks, p));
+                else if (s.isOre(id)) {
+                    // todo 11: the vein's cells, and how many of them have an open face (the rest are priced a cover break each)
+                    List<int[]> vein = clusterCells(s, blocks, p);
+                    int open = 0;
+                    boolean known = true;
+                    for (int[] q : vein) {
+                        Boolean e = exposed(s, q[0], q[1], q[2]);
+                        if (e == null) known = false;              // rule 15: a cell not read leaves the count not known
+                        else if (e) open++;
+                    }
+                    if (!known) open = NeedChain.Spot.OPEN_UNKNOWN;
+                    base = new Spot(p[0], p[1], p[2], dist(p, me), id, vein.size()).withOpen(open);
+                } else base = new Spot(p[0], p[1], p[2], dist(p, me), id, 0);
+                Spot spot = withCover(s, base, buried);
                 if (spot == null) continue;                 // job-sight: covered deeper than the cap, or marked with no cover: counted
                 return new Source(spot, "baritone", buried, unloaded, refused);
             }
@@ -651,6 +665,10 @@ public final class Nearby {
     /** One candidate under the exposed-face rule: true when it counts; a buried or not-loaded ore is counted in its map. */
     private static boolean counts(Scan s, String id, int x, int y, int z, java.util.Map<String, Integer> buried, java.util.Map<String, Integer> unloaded) {
         if (!exposureRuled(id)) return true;
+        // todo 11 (coal game 2026-12-17): a cell the store marked covered (a vein's next block behind stone, Baritone's mine
+        // saw none) is a known source whose cover withCover prices as a dig to it - or refuses, counted there with its reason
+        String vm = s.coveredMark(x, y, z);
+        if (vm != null && vm.startsWith(io.github.mojolowjo.entropybot.aa.moves.CollectHand.VEIN_MARK)) return true;
         Boolean e = exposed(s, x, y, z);
         if (Boolean.TRUE.equals(e)) return true;
         (e == null ? unloaded : buried).merge(id, 1, Integer::sum);
@@ -764,6 +782,8 @@ public final class Nearby {
             // that depth (NeedChain.coverS, the band's per-level price); past the world's height the cover is not known
             if (d > WORLD_HEIGHT) return sp;
         }
+        // todo 11 review: a vein's next block whose column was dug open (the dig ran, the collect not yet): exposed now
+        if (d == 0 && mark != null && mark.startsWith(io.github.mojolowjo.entropybot.aa.moves.CollectHand.VEIN_MARK)) return sp.covered(0, null);
         if (d == 0) {
             if (buried != null) buried.merge(sp.block() + MARKED_OPEN + " (" + mark + ")", 1, Integer::sum);
             return null;
@@ -896,6 +916,30 @@ public final class Nearby {
         List<int[]> cells = new ArrayList<>();
         for (int[] q : s.find(blocks, scanR())) if (s.fairOk(q[0], q[1], q[2])) cells.add(q);
         return treeLogs(cells, start, s.treeCap());
+    }
+
+    /** todo 11: the cells of {@link #clusterSize}'s cluster (the start first), the same rule and cap. */
+    public static List<int[]> clusterCells(Scan s, Set<String> blocks, int[] start) {
+        List<int[]> cells = new ArrayList<>();
+        for (int[] q : s.find(blocks, scanR())) if (s.fairOk(q[0], q[1], q[2])) cells.add(q);
+        Set<String> in = new java.util.HashSet<>();
+        for (int[] q : cells) in.add(key(q[0], q[1], q[2]));
+        in.add(key(start[0], start[1], start[2]));
+        List<int[]> out = new ArrayList<>();
+        Set<String> seen = new java.util.HashSet<>();
+        java.util.ArrayDeque<int[]> queue = new java.util.ArrayDeque<>();
+        seen.add(key(start[0], start[1], start[2]));
+        queue.add(start);
+        int cap = s.treeCap();
+        while (!queue.isEmpty() && out.size() < cap) {
+            int[] at = queue.poll();
+            out.add(at);
+            for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) {
+                String k = key(at[0] + dx, at[1] + dy, at[2] + dz);
+                if (in.contains(k) && seen.add(k)) queue.add(new int[]{at[0] + dx, at[1] + dy, at[2] + dz});
+            }
+        }
+        return out;
     }
 
     private static String key(int x, int y, int z) { return x + "," + y + "," + z; }

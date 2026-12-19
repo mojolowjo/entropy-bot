@@ -552,6 +552,23 @@ public final class RestoreLive {
         return c.jobs.startRestore(new RestoreRun(plan, true), "taking down " + plan.actions().size() + (plan.actions().size() == 1 ? " block" : " blocks") + " I placed");
     }
 
+    /** Judgment 7: the scaffold of mine standing within r of the feet, to take down at a line's end (0 when the book is read-only). */
+    public int litterStanding(int[] me, String dim, int r) {
+        if (readOnly) return 0;
+        return io.github.mojolowjo.entropybot.restore.PlacedPlan.plan(book.ledger.confirmed(), me, dim, r).actions().size();
+    }
+
+    /** Judgment 7: the broken blocks of the ledger I could put back from here within r (the bag's items counted). */
+    public int pendingNear(int[] me, String dim, int r) {
+        if (readOnly || !RestoreRules.putBackOn()) return 0;
+        List<Ledger.Entry> all = new ArrayList<>();
+        for (Ledger.Entry e : book.ledger.confirmed()) if (e.restorable()) all.add(e);
+        return all.isEmpty() ? 0 : RestorePlan.plan(all, me, dim, r, Gui0.inventory()).actions().size();
+    }
+
+    /** Judgment 7 (m0j Q7 "cleanup always"): restore mode auto (put back at the end of the work). */
+    public boolean autoClean() { return auto(); }
+
     /** AA_STEP2 3: blocks waiting in the ledger to be put back (aa status "restore pending: N blocks"). */
     public int pendingCount() {
         if (!RestoreRules.putBackOn()) return 0;                      // 0.39.z75: put-back off - nothing waits on the ledger

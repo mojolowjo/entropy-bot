@@ -17,7 +17,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** The dashboard's live AA tree: the JSON follows the built tree, lights the running path, ranks the desires. */
+/** The dashboard's live AA tree: the JSON follows the built tree, lights the running path, lists the desires. */
 class AaLiveTest {
     final Clock.Fake clock = new Clock.Fake(10_000_000);
     final FakePort port = new FakePort();
@@ -28,7 +28,7 @@ class AaLiveTest {
 
     @org.junit.jupiter.api.AfterEach
     void chainWorldGone() { io.github.mojolowjo.entropybot.aa.brain.TestData.clear(); }
-    final AaTree tree = AaTree.build(new AaScorer());
+    final AaTree tree = AaTree.build();
 
     static void ids(JsonObject n, List<String> out) {
         out.add(n.get("id").getAsString());
@@ -48,44 +48,46 @@ class AaLiveTest {
         assertEquals(o, JsonParser.parseString(o.toString()));
     }
 
+    /** m0j 2026-12-16: only orders run on the stack (no table upkeep any more), so the tests give one. */
+    void order() {
+        tree.brain.add(new io.github.mojolowjo.entropybot.aa.brain.Desire("goal.x", io.github.mojolowjo.entropybot.aa.brain.Desire.Kind.OWNER,
+                io.github.mojolowjo.entropybot.aa.core.RunJob.of("goal.x.job", io.github.mojolowjo.entropybot.aa.core.TaskKind.WAIT,
+                        List.of(new io.github.mojolowjo.entropybot.aa.moves.Step.Obtain("do x", 1)), "brain"), b -> 1));
+    }
+
     @Test
-    void aRunningTickLightsThePathAndRanksTheDesires() {
-        bb.in.pickTier = 0;                                            // a fresh world: the table Need runs first (bootstrap)
+    void aRunningTickLightsThePathAndListsTheDesires() {
+        order();
         assertEquals(Status.RUNNING, tree.tick(bb));
         JsonObject o = AaLive.json(tree, bb, true, 5);
         JsonArray path = o.getAsJsonArray("path");
         List<String> p = new ArrayList<>();
         for (JsonElement e : path) p.add(e.getAsString());
-        assertEquals(List.of("root", "slot"), p.subList(0, 2));
-        assertTrue(p.contains("needs.tableFurnace"), p.toString());
-        assertEquals("needs.tableFurnace", o.get("running").getAsString());
+        assertEquals(List.of("root", "slot", "brain"), p.subList(0, 3));
+        assertEquals("goal.x", o.get("running").getAsString());
         JsonArray ds = o.getAsJsonArray("desires");
         assertEquals(tree.brain.desires().size(), ds.size());
-        double prev = Double.MAX_VALUE;
         boolean sawRunning = false;
         for (JsonElement e : ds) {
             JsonObject d = e.getAsJsonObject();
-            assertTrue(d.has("score") && d.has("parts") && d.has("skip") && d.has("kind"));
-            assertTrue(d.get("rank").getAsDouble() <= prev);
-            prev = d.get("rank").getAsDouble();
+            assertTrue(d.has("score") && d.has("skip") && d.has("kind"));
             sawRunning |= d.get("running").getAsBoolean();
         }
         assertTrue(sawRunning);
         // the task started: one decision line in the switches
         assertEquals(1, o.getAsJsonArray("switches").size());
         assertTrue(o.getAsJsonArray("switches").get(0).getAsJsonObject().has("chain"));
-        assertEquals("RUNNING", find(o.getAsJsonObject("tree"), "needs.tableFurnace").get("s").getAsString());
     }
 
     @Test
     void picksListsTheRunningPickWithTimeDesireScoreAndOption() {
         assertEquals(0, AaLive.json(tree, bb, true, 5).getAsJsonArray("picks").size());     // nothing picked before the first tick
-        bb.in.pickTier = 0;
+        order();
         assertEquals(Status.RUNNING, tree.tick(bb));
         JsonArray pk = AaLive.json(tree, bb, true, 5).getAsJsonArray("picks");
         assertEquals(1, pk.size());
         JsonObject p = pk.get(0).getAsJsonObject();
-        assertEquals("needs.tableFurnace", p.get("desire").getAsString());
+        assertEquals("goal.x", p.get("desire").getAsString());
         assertEquals(clock.now(), p.get("t").getAsLong());
         assertTrue(p.get("score").getAsDouble() > 0);
         assertTrue(p.has("option"));
@@ -94,7 +96,7 @@ class AaLiveTest {
     @Test
     void picksKeepTheLastTenNewestFirst() {
         // the Brain's own list is capped at PICKS_KEPT, oldest dropped; the JSON lists newest first
-        bb.in.pickTier = 0;
+        order();
         for (int i = 0; i < 15; i++) {
             tree.tick(bb);
             clock.advance(1000);

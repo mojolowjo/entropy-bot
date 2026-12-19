@@ -20,6 +20,13 @@ import static org.junit.jupiter.api.Assertions.*;
  * and the order stopped. Every walk end not "arrived" is a fact the planner re-prices on (rule 7).
  */
 class JobWalkendTest {
+    /** todo 7 c: these walk tests read the fact a walk failure gives at once; the patch-first rung (first failure keeps the source) is FailedStepsTest's. */
+    @org.junit.jupiter.api.BeforeEach
+    void todo7PatchFirstOff() { io.github.mojolowjo.entropybot.aa.brain.Tuning.set("steps.patchFirst", 0); }
+
+    @org.junit.jupiter.api.AfterEach
+    void todo7Reset() { io.github.mojolowjo.entropybot.aa.brain.Tuning.reset(); }
+
     @AfterEach
     void clear() {
         TestData.clear();

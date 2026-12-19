@@ -2,7 +2,6 @@ package io.github.mojolowjo.entropybot.aa;
 
 import io.github.mojolowjo.entropybot.aa.brain.Goals;
 import io.github.mojolowjo.entropybot.aa.brain.LineDeposits;
-import io.github.mojolowjo.entropybot.aa.brain.Only;
 import io.github.mojolowjo.entropybot.aa.brain.Thing;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -20,7 +19,6 @@ import static org.junit.jupiter.api.Assertions.*;
 class LostAfterDoneTest {
     @AfterEach
     void clear() {
-        Only.set("off");
         io.github.mojolowjo.entropybot.aa.brain.BatchWay.clear();
     }
 

@@ -32,6 +32,7 @@ import java.util.function.LongSupplier;
  * (JUnit: D6WorkerTest). Loader notes: none.
  */
 public final class PlannerPort implements BatchWay.Planner {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("entropybot");
     private final PlannerWorker worker;
     private final LongSupplier tick;
     private final Consumer<String> log;
@@ -41,6 +42,45 @@ public final class PlannerPort implements BatchWay.Planner {
     /** The probe numbers (client tick): the last applied resolve and the tick-side costs. */
     private PlanNodes.Stats lastStats = PlanNodes.Stats.NONE;
     private long lastResolveNs, lastApplyNs, lastSnapNs, resolves, drops, fetches, caps, kepts, takes;
+
+    /** todo 7 (d): the answer served last (its serial, fresh or not) and the client tick it was served on; null: none. */
+    private io.github.mojolowjo.entropybot.aa.moves.Steps.Answer served;
+    private long servedTick = -1;
+
+    private void served(long serial, boolean fresh, String words) {
+        served = new io.github.mojolowjo.entropybot.aa.moves.Steps.Answer(serial, fresh, words);
+        servedTick = tick.getAsLong();
+    }
+
+    @Override
+    public io.github.mojolowjo.entropybot.aa.moves.Steps.Answer takeServed() {
+        var a = served;
+        served = null;
+        return a;
+    }
+
+    @Override
+    public io.github.mojolowjo.entropybot.aa.moves.Steps.Answer servedAt(long t) { return servedTick == t ? served : null; }
+
+    /**
+     * todo 7 (d) (iron game 10:11:22: the same taken answer came back 11 ms after the step failed on it): every kept and taken
+     * answer is forgotten - the next ask of each trip is a new request on the facts of now. Said once per call.
+     */
+    @Override
+    public void forgetAnswers(String why) {
+        int n = 0;
+        for (State s : states.values()) {
+            if (s.applied != null) n++;
+            s.applied = null;
+            s.appliedLive = null;
+            s.appliedBag = null;
+            s.version = -1;
+            s.sameDropsInRow = 0;
+            s.dropReason = null;
+        }
+        served = null;                                  // review 7: a forgotten answer is never served again
+        log.accept("planner: " + n + " kept answer" + (n == 1 ? "" : "s") + " forgotten, a fresh answer is asked (" + why + ")");
+    }
 
     /** One trip's request and its last result's facts. */
     private static final class State {
@@ -161,6 +201,8 @@ public final class PlannerPort implements BatchWay.Planner {
         }
         s.applied.read().runEffects(w.path());
         kepts++;
+        long v = s.applied.job().version();
+        served(v, false, "planner answer " + v + " taken stale (rule 7), standing in");
         return NeedChain.fresh(s.applied.legs());
     }
 
@@ -179,7 +221,9 @@ public final class PlannerPort implements BatchWay.Planner {
                 if (r.error() instanceof RuntimeException) {
                     // rule 7: the worker could not resolve it - said, and resolved here as before D6
                     log.accept("planner: the trip " + key + " could not be resolved off the render thread (" + r.error() + "): resolved on the client tick");
-                    return here(pb, kept, own, w);
+                    NeedChain.Legs h = here(pb, kept, own, w);
+                    served(++version, true, "an answer resolved on the client tick (" + version + ")");
+                    return h;
                 }
                 // review: a stack overflow or out of memory is not tried again on the render thread (its stack is the smaller):
                 // the trip fails with the reason, said loud; a new request (a changed fact) asks the worker again
@@ -228,6 +272,8 @@ public final class PlannerPort implements BatchWay.Planner {
                 s.version = -1;                                  // applied: the next ask is a new request
                 s.dropsInRow = 0;
                 if (!take) { s.dropReason = null; s.sameDropsInRow = 0; }
+                long v = r.job().version();
+                served(v, !take, take ? "planner answer " + v + " taken stale (rule 7)" : "planner answer " + v);
                 return r.legs();
             }
             String said = null;
@@ -271,6 +317,8 @@ public final class PlannerPort implements BatchWay.Planner {
                     s.applied.read().runEffects(w.path());
                     io.github.mojolowjo.entropybot.aa.core.TickLaps.AA.split("apply", System.nanoTime() - a0);
                     kepts++;
+                    long v = s.applied.job().version();
+                    served(v, true, "planner answer " + v + " (kept: its facts hold)");
                     return NeedChain.fresh(s.applied.legs());
                 }
                 s.keys = s.applied.read().facts().keySet();
@@ -389,7 +437,85 @@ public final class PlannerPort implements BatchWay.Planner {
         if ("surface".equals(f.field()) && kept instanceof NeedChain.Surface a && now instanceof NeedChain.Surface b) return sameSurface(a, b, usesCell);
         if ("price".equals(f.field()) && kept instanceof io.github.mojolowjo.entropybot.aa.PathPrice.Answer a
                 && now instanceof io.github.mojolowjo.entropybot.aa.PathPrice.Answer b) return samePrice(a, b);
-        return Deep.equal(kept, now);
+        boolean strict = Deep.equal(kept, now);
+        if (strict || io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.factsNoPosition") == 0) return strict;
+        boolean place = samePlace(f.field(), kept, now);
+        if (place) {
+            IGNORED.merge(f.field(), 1, Integer::sum);
+            LOG.debug("[entropybot] planner: position-only change ignored: {}", f.field());
+        }
+        return place;
+    }
+
+    /** todo 5: the position-only changes left out of the check, by fact field (the probe's counter; per world: {@link #forget} clears it; a check of one answer that runs again counts again). */
+    static final Map<String, Integer> IGNORED = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * todo 5 (games 2026-12-16: "re-planned while thinking" drops iron 219, coal 552 - coal's feet 377, cave 102, where 87,
+     * seen 32: every one of those facts holds the bot's own position): two facts that differ by value agree when they say
+     * the same about WHERE things are - the feet within {@code planner.feetSlack} (straight blocks), the where fact's feet
+     * Y within it, any spot, room cell or cave with its distance from the bot left out, lists of them compared as bags (the
+     * order is by distance). A block gone, a count changed, a spot new or another one picked are changes. Pure (JUnit:
+     * PlannerPortSameTest).
+     */
+    static boolean samePlace(String field, Object a, Object b) {
+        double slack = io.github.mojolowjo.entropybot.aa.brain.Tuning.get("planner.feetSlack");
+        if ("feet".equals(field) && a instanceof int[] x && b instanceof int[] y) {
+            if (x.length != y.length || x.length < 3) return false;
+            double dx = x[0] - y[0], dy = x[1] - y[1], dz = x[2] - y[2];
+            return Math.sqrt(dx * dx + dy * dy + dz * dz) <= slack;
+        }
+        if (a instanceof io.github.mojolowjo.entropybot.aa.brain.GenWhere.Fact x && b instanceof io.github.mojolowjo.entropybot.aa.brain.GenWhere.Fact y) {
+            if (x.feet() == null || y.feet() == null) return Deep.equal(x, y);
+            return Math.abs(x.feet() - y.feet()) <= slack && Deep.equal(withFeet(x, null), withFeet(y, null));
+        }
+        return placeEqual(a, b);
+    }
+
+    private static io.github.mojolowjo.entropybot.aa.brain.GenWhere.Fact withFeet(io.github.mojolowjo.entropybot.aa.brain.GenWhere.Fact f, Integer feet) {
+        return new io.github.mojolowjo.entropybot.aa.brain.GenWhere.Fact(f.kind(), f.lo(), f.hi(), f.block(), f.feature(), f.why(), f.bands(), feet);
+    }
+
+    /** todo 5: equal with every distance from the bot left out (Spot, CaveWay, Rooms; lists of them as bags). */
+    static boolean placeEqual(Object a, Object b) {
+        // review: the chain reads a spot's distance once as a decision - within the mine's sight it digs from here, beyond it
+        // walks first (NeedChain: Step.Collect.MINE_SIGHT) - so a spot that crossed that line is a change
+        if (a instanceof NeedChain.Spot x && b instanceof NeedChain.Spot y)
+            return Deep.equal(noDist(x), noDist(y)) && (x.dist() > io.github.mojolowjo.entropybot.aa.moves.Step.Collect.MINE_SIGHT) == (y.dist() > io.github.mojolowjo.entropybot.aa.moves.Step.Collect.MINE_SIGHT);
+        if (a instanceof NeedChain.CaveWay x && b instanceof NeedChain.CaveWay y) return Deep.equal(noDist(x), noDist(y)) && sameBag(x.more(), y.more());
+        if (a instanceof NeedChain.Rooms x && b instanceof NeedChain.Rooms y) return java.util.Objects.equals(x.hereFailed(), y.hereFailed()) && sameBag(x.cells(), y.cells());
+        // review: a list's head is the chain's first pick (the nearest, NeedChain's "first"): the same cell must head both;
+        // the rest is a bag (its order is by distance)
+        if (a instanceof List<?> x && b instanceof List<?> y && placeList(x) && placeList(y))
+            return x.isEmpty() ? y.isEmpty() : !y.isEmpty() && placeEqual(x.get(0), y.get(0)) && sameBag(x.subList(1, x.size()), y.subList(1, y.size()));
+        return Deep.equal(a, b);
+    }
+
+    /** A list of spots or caves (the facts whose order is by distance from the bot). */
+    private static boolean placeList(List<?> l) {
+        for (Object o : l) if (!(o instanceof NeedChain.Spot) && !(o instanceof NeedChain.CaveWay)) return false;
+        return true;
+    }
+
+    /** The same elements, any order, each matched once by {@link #placeEqual}. */
+    static boolean sameBag(List<?> a, List<?> b) {
+        if (a.size() != b.size()) return false;
+        boolean[] used = new boolean[b.size()];
+        outer:
+        for (Object x : a) {
+            for (int i = 0; i < b.size(); i++) if (!used[i] && placeEqual(x, b.get(i))) { used[i] = true; continue outer; }
+            return false;
+        }
+        return true;
+    }
+
+    static NeedChain.Spot noDist(NeedChain.Spot s) {
+        return new NeedChain.Spot(s.x(), s.y(), s.z(), 0, s.block(), s.count(), s.gives(), s.bonusS(), s.unloaded(), s.cover(), s.coverBlock(), s.open());
+    }
+
+    static NeedChain.CaveWay noDist(NeedChain.CaveWay c) {
+        return new NeedChain.CaveWay(c.x(), c.y(), c.z(), 0, c.ore(), c.family(), c.expected(), c.explored(), c.size(), c.unseenMinutes(), c.leftKeys(), c.entries(),
+                List.of(), c.out(), c.inside(), c.basis(), c.passages(), c.lipOut(), c.density(), c.space());
     }
 
     /**
@@ -446,12 +572,16 @@ public final class PlannerPort implements BatchWay.Planner {
 
     /** The probe text: the last applied resolve's nodes and times, the drops, the requests in flight. */
     public String probe() {
-        return String.format(Locale.ROOT, "planner: %s, resolve %.1f ms (worker), apply %.1f ms, snapshot %.1f ms, applied %d, kept %d, dropped %d (+%d fetches), stood past the cap %d, taken after drops %d, in flight %d",
-                lastStats.text(), lastResolveNs / 1e6, lastApplyNs / 1e6, lastSnapNs / 1e6, resolves, kepts, drops, fetches, caps, takes, worker.inFlight());     // structural: ns per ms
+        return String.format(Locale.ROOT, "planner: %s, resolve %.1f ms (worker), apply %.1f ms, snapshot %.1f ms, applied %d, kept %d, dropped %d (+%d fetches), stood past the cap %d, taken after drops %d, in flight %d, position-only changes ignored %s",
+                lastStats.text(), lastResolveNs / 1e6, lastApplyNs / 1e6, lastSnapNs / 1e6, resolves, kepts, drops, fetches, caps, takes, worker.inFlight(),
+                IGNORED.isEmpty() ? "none" : new java.util.TreeMap<>(IGNORED));     // structural: ns per ms
     }
 
     /** A new world or AA off: the requests are forgotten (a late result of the old world is dropped by its version). */
-    public void forget() { states.clear(); }
+    public void forget() {
+        states.clear();
+        IGNORED.clear();
+    }
 
     /** Tests: the trips with a request kept. */
     Map<String, ?> states() { return new LinkedHashMap<>(states); }

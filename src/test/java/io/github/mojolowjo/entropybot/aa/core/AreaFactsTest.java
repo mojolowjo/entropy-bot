@@ -37,7 +37,7 @@ class AreaFactsTest {
     }
 
     @Test
-    void theNearestBaseAndTheWayBackAreSoftCosts() {
+    void theNearestBaseAndItsDistance() {
         int[] base = AreaFacts.nearestBase(P, OW, 100, 100);
         assertArrayEquals(new int[]{15, 15}, base);
         assertArrayEquals(new int[]{510, 510}, AreaFacts.nearestBase(P, OW, 400, 400));
@@ -45,12 +45,6 @@ class AreaFactsTest {
         assertNull(AreaFacts.nearestBase(null, OW, 0, 0));
         assertEquals(-1, AreaFacts.baseDist(null, 0, 0));
         assertEquals(5, AreaFacts.baseDist(new int[]{3, 4}, 0, 0), 1e-9);
-        // walking 43 blocks farther from the base costs 10 s x 0.5 = 5 s; nearer costs nothing; no base costs nothing
-        int[] me = {15, 64, 15}, dest = {58, 64, 15};
-        assertEquals(5, AreaFacts.awayS(me, dest, base), 1e-9);
-        assertEquals(0, AreaFacts.awayS(dest, me, base), 1e-9);
-        assertEquals(0, AreaFacts.awayS(me, dest, null), 1e-9);
-        assertEquals(0, AreaFacts.awayS(null, dest, base), 1e-9);
     }
 
     @Test

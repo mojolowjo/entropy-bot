@@ -143,8 +143,6 @@ public final class Commands implements Chains.Env {
     final StepRun stepRun;
     /** Where it respawned (a home fact: no build hints there). */
     final io.github.mojolowjo.entropybot.camp.RespawnHomes respawn = new io.github.mojolowjo.entropybot.camp.RespawnHomes();
-    /** The owner's companion report (owner.json) for AA's help desire. */
-    final OwnerReport ownerReport = new OwnerReport();
 
     Core core() { return core; }
 

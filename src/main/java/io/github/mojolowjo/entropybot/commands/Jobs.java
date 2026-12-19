@@ -891,7 +891,7 @@ public final class Jobs {
             BlockPos g = new BlockPos(d[0], d[1], d[2]);
             if (!mc.level.isLoaded(g)) return null;
             WalkEnd.GoalCell cell = goalCell(mc, g, here(p));
-            String v = WalkEnd.goalVerdict(here(p), d, cell);
+            String v = WalkEnd.goalVerdict(here(p), d, cell, j.near);     // todo 7: a near walk that ended within its distance arrived
             if (v != null) LOG.info("[entropybot] walk end at {}: goal {} {}", fmt(here(p)), fmt(d), v);
             return v;
         } catch (RuntimeException e) {

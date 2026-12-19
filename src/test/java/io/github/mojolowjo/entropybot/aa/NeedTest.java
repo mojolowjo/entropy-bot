@@ -1,6 +1,7 @@
 package io.github.mojolowjo.entropybot.aa;
 
 import io.github.mojolowjo.entropybot.aa.brain.Brain;
+import io.github.mojolowjo.entropybot.aa.brain.Desire;
 import io.github.mojolowjo.entropybot.aa.brain.TestData;
 import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 import io.github.mojolowjo.entropybot.aa.brain.Unit;
@@ -68,25 +69,14 @@ class NeedTest {
         bb.in.underDepth = 10;
         assertEquals(Status.RUNNING, tools.tick(bb));
         assertEquals(AaLadder.CLIMB, port.started.get(0).chain());
-        assertTrue(tools.wantsSurface() && tools.options().startsWith("climb 10 up 40"), tools.options());
-    }
-
-    @Test
-    void theDawnClimbIsAPricedNeedNotAGate() {
-        Need dawn = AaDesires.needs().stream().filter(x -> x.id.equals(AaDesires.DAWN_ID)).findFirst().orElseThrow();
-        Brain br = new Brain("brain", "t", AaDesires.need(dawn));
-        bb.in.underDepth = 10;
-        assertEquals(-1, br.scoreAll(bb).get(0).score(), 1e-9, "no night stairs dug: met");
-        bb.fact(io.github.mojolowjo.entropybot.aa.brain.NightWork.DUG_FACT, Boolean.TRUE);
-        assertEquals(Tuning.get("dawnClimb"), br.scoreAll(bb).get(0).score(), 1e-9, "day, dug at night, deep: dawnClimb");
-        assertEquals(Status.RUNNING, br.tick(bb));
-        assertEquals(AaLadder.CLIMB, port.started.get(0).chain());
+        assertTrue(tools.options().startsWith("climb 10 up 40"), tools.options());
     }
 
     @Test
     void aNeedWithEveryRowHeldRestsNoPerTickRetry() {
         Need n = new Need("needs.bag", TaskKind.BAG, b -> true, b -> null, b -> List.of(new Step.Deposit()));
-        Brain br = new Brain("brain", "t", AaDesires.need(n));
+        // m0j 2026-12-16: only orders (and their helpers) run on the stack, so the need runs as an order here
+        Brain br = new Brain("brain", "t", AaDesires.wire(new Desire(n.id, Desire.Kind.OWNER, n, b -> 1), n));
         n.bindFailures(br.failures);
         assertEquals(Status.RUNNING, br.tick(bb));
         port.fail(1, "no path to the chest");

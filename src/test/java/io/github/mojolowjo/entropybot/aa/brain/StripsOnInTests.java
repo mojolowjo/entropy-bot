@@ -19,6 +19,5 @@ public final class StripsOnInTests implements BeforeEachCallback {
     @Override
     public void beforeEach(ExtensionContext context) {
         StripWays.set(true);
-        Only.set(null);
     }
 }

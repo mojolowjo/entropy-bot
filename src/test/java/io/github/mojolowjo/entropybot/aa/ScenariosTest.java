@@ -224,7 +224,7 @@ class ScenariosTest {
 
     /**
      * S10 (0.39.y1, ruling a): `aa only torches`, from nothing. Bag empty; a tree 10 m (6 logs), stone 16 m, coal ore 20 m, no
-     * table, no furnace. 16 torches (Tuning torch.target = 16) = 4 crafts of 4 = 4 coal + 4 sticks. The owner's sketch gave the coal
+     * table, no furnace. 16 torches (the old torch.target, gone with the torch upkeep) = 4 crafts of 4 = 4 coal + 4 sticks. The owner's sketch gave the coal
      * ore 2 blocks; 4 coal need 4 ore blocks (one coal each), so the spot here has 4 (a 2-block vein would end in an explore).
      * Coal ore asks for tier 1 (wood), so the dig pulls in the lowest pickaxe: the wooden one. No furnace (coal is mined, not
      * smelted) and no stone pickaxe.
@@ -244,7 +244,6 @@ class ScenariosTest {
         toolWorld();
         Spot coal = new Spot(0, 40, 20, 20, "minecraft:coal_ore", 4);
         Spot stone16 = new Spot(0, 60, 16, 16, "minecraft:stone", 40);
-        assertEquals(16, (int) io.github.mojolowjo.entropybot.aa.brain.Tuning.get("torch.target"));
         Chain c = NeedChain.resolve("torch", 16, w(Map.of(), false, false, Map.of("oak_log", List.of(tree(10, 6)), "coal", List.of(coal), "cobblestone", List.of(stone16))));
         assertTrue(c.ok() && !c.explore(), c.why());
         assertEquals(43.23, c.seconds(), TOL, c.why());     // 39.48 + the table taken along after the pickaxe's craft (owner 2026-10-29)
@@ -551,49 +550,6 @@ class ScenariosTest {
         List<int[]> scan = List.of(new int[]{0, 64, 0}, new int[]{0, 65, 0}, new int[]{1, 66, 1}, new int[]{0, 67, 0}, new int[]{5, 64, 5});
         assertEquals(4, Nearby.treeLogs(scan, new int[]{0, 64, 0}, Integer.MAX_VALUE), "the 4 connected, not the far log");
         assertEquals(2, Nearby.treeLogs(scan, new int[]{0, 64, 0}, 2), "the cap");
-    }
-
-    /**
-     * S18 (chop C): `aa only torches`, the torches chain held (its need fails "held"), a wood stock-up (60 x 0.25 = 15 before
-     * the only weight) and want.explore (20) silenced to 0. A 0 never starts: the brain is idle, one wait, nothing else.
-     * Before: the 0s started and were ended "its reason is gone" 5 s later, every 5 s.
-     */
-    @Test
-    void s18_underOnlyTorchesWithTheTorchesChainHeldNothingElseStartsTheBrainWaits() {
-        var clock = new io.github.mojolowjo.entropybot.aa.core.Clock.Fake(10_000_000);
-        var port = new io.github.mojolowjo.entropybot.aa.core.FakePort();
-        var bb = new io.github.mojolowjo.entropybot.aa.core.Blackboard(clock, port, new io.github.mojolowjo.entropybot.aa.core.Tracer());
-        io.github.mojolowjo.entropybot.aa.brain.Only.set("torches");
-        try {
-            double[] sc = new double[io.github.mojolowjo.entropybot.aa.core.TaskKind.values().length];
-            sc[io.github.mojolowjo.entropybot.aa.core.TaskKind.STOCK_WOOD.ordinal()] = 60;
-            sc[io.github.mojolowjo.entropybot.aa.core.TaskKind.WAIT.ordinal()] = AaScorer.waitScore();
-            io.github.mojolowjo.entropybot.aa.core.Scorer scorer = in -> sc.clone();
-            List<Map.Entry<io.github.mojolowjo.entropybot.aa.core.TaskKind, io.github.mojolowjo.entropybot.aa.core.Node>> idle = List.of(
-                    Map.entry(io.github.mojolowjo.entropybot.aa.core.TaskKind.STOCK_WOOD, io.github.mojolowjo.entropybot.aa.core.RunJob.of("idle.wood",
-                            io.github.mojolowjo.entropybot.aa.core.TaskKind.STOCK_WOOD, List.of(new Step.Obtain("oak_log", 4)), "idle")),
-                    Map.entry(io.github.mojolowjo.entropybot.aa.core.TaskKind.WAIT, io.github.mojolowjo.entropybot.aa.core.RunJob.of("idle.wait",
-                            io.github.mojolowjo.entropybot.aa.core.TaskKind.WAIT, List.of(new Step.Wait(10)), "idle")));
-            var heldTorches = new io.github.mojolowjo.entropybot.aa.core.Node("needs.torches.held", "the torches need, its chain held") {
-                @Override protected io.github.mojolowjo.entropybot.aa.core.Status run(io.github.mojolowjo.entropybot.aa.core.Blackboard b) {
-                    return fail("TORCHES: no way can run (chain: held: cut 3 logs: none in range (9 min))");
-                }
-            };
-            var torches = new io.github.mojolowjo.entropybot.aa.brain.Desire("needs.torches", io.github.mojolowjo.entropybot.aa.brain.Desire.Kind.UPKEEP, heldTorches, b -> 40).cost(0);
-            var explore = new io.github.mojolowjo.entropybot.aa.brain.Desire("want.explore", io.github.mojolowjo.entropybot.aa.brain.Desire.Kind.WANT,
-                    io.github.mojolowjo.entropybot.aa.core.RunJob.of("want.explore.job", io.github.mojolowjo.entropybot.aa.core.TaskKind.WAIT, List.of(new Step.Explore(1, "anything")), "want"), b -> 20).cost(0);
-            var br = new io.github.mojolowjo.entropybot.aa.brain.Brain("brain", "t", torches, explore, AaDesires.idleSet(idle, scorer));
-            for (int i = 0; i < 12; i++) {           // a minute of picks, 5 s apart
-                br.tick(bb);
-                clock.advance(5000);
-            }
-            assertEquals(1, port.started.size(), "one start in a minute: " + port.started);
-            assertEquals(List.of(new Step.Wait(10)), port.started.get(0).steps(), "the brain is idle: a plain wait");
-            assertTrue(br.scoreAll(bb).stream().filter(s -> s.d().id.equals("want.explore")).allMatch(s -> s.skip() != null && s.skip().startsWith("not wanted")),
-                    "a 0 is not wanted: " + br.scoreAll(bb));
-        } finally {
-            io.github.mojolowjo.entropybot.aa.brain.Only.set("off");
-        }
     }
 
     /**

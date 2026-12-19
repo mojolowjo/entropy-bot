@@ -57,14 +57,11 @@ class FoodAndSwordTest {
         assertFalse(ReflexRules.healEat(19, 4, 0), "no food in the bag");
     }
 
-    /** S35: no sword in the bag, planks and sticks in it, a table at hand: one craft. */
+    /** S35: a sword order (the swords tag) with planks and sticks in the bag, a table at hand: one craft (the sword upkeep need went with the old brain, m0j 2026-12-16). */
     @Test
     void s35ASwordFromPlanksAndAStick() {
         Map<String, Integer> bag = Map.of("minecraft:oak_planks", 4, "minecraft:stick", 2, "minecraft:crafting_table", 1);
-        assertFalse(AaDesires.hasSword(bag));
-        assertTrue(AaDesires.hasSword(Map.of("minecraft:stone_sword", 1)), "any sword of the tag");
-        assertNull(AaDesires.swordsMissing());
-        NeedChain.Chain c = NeedChain.of(new Step.Obtain(AaDesires.SWORDS, 1), io.github.mojolowjo.entropybot.aa.FakePaths.paths(new NeedChain.World(bag, true, w -> null)));
+        NeedChain.Chain c = NeedChain.of(new Step.Obtain("#minecraft:swords", 1), io.github.mojolowjo.entropybot.aa.FakePaths.paths(new NeedChain.World(bag, true, w -> null)));
         assertTrue(c.ok(), c.why());
         assertEquals(0.3, c.seconds(), 1e-6, "one craft: 0.3 s");      // 0.39.z78 D6: the chain's seconds sit on a 2^-20 s grid
         assertEquals(io.github.mojolowjo.entropybot.aa.brain.Unit.blocks(0.3), c.cost(), 1e-5, "cost is walk-blocks (0.3 s x 4.317 = 1.2951), not seconds");
@@ -73,16 +70,4 @@ class FoodAndSwordTest {
         assertEquals(1, c.steps().stream().filter(x -> x instanceof Step.Craft).count(), c.steps().toString());
     }
 
-    /** Rule 15: no item data: the sword need says "not loaded". */
-    @Test
-    void swordTagNotLoadedIsSaid() {
-        TestData.clear();
-        assertEquals("not loaded: no item data (the swords tag)", AaDesires.swordsMissing());
-    }
-
-    @Test
-    void theSwordNeedIsInTheNeedsAtItsLowScore() {
-        assertTrue(AaDesires.needs().stream().anyMatch(n -> n.id.equals(AaDesires.SWORD_ID)));
-        assertEquals(20, Tuning.get("needs.swordScore"), 1e-9);
-    }
 }

@@ -74,10 +74,6 @@ public final class Options {
             return new Option(id, way, command, cost, why, memoryKey, false, Replan.Ret.NONE, null, List.of());
         }
 
-        public Option withSite(io.github.mojolowjo.entropybot.aa.brain.Site s) {
-            return new Option(id, way, command, cost, why, memoryKey, needsPlanner, ret, s, steps);
-        }
-
         /** It runs (not a sentinel). */
         public boolean typed() { return !steps.isEmpty(); }
 
@@ -257,7 +253,7 @@ public final class Options {
     /**
      * A rung's {@link Need.Picker} over an {@link OptionSet}: facts from the blackboard supplier under {@code factsKey}
      * (none or unreadable: the planner's chain as it is), the best option out, a switchable failure charged to the
-     * option that ran and the next best at once. {@code aa use} (AaManual) forces a ranked option by its id.
+     * option that ran and the next best at once.
      */
     public static class Picker<F> implements Need.Picker {
         public final String rung, factsKey;
@@ -286,12 +282,6 @@ public final class Options {
         public Picker(String rung, String factsKey, Class<F> type, OptionSet<F> set) { this(rung, factsKey, type, set, null); }
 
         private java.util.function.BiFunction<Blackboard, List<io.github.mojolowjo.entropybot.aa.moves.Step>, Option> noFacts = (b, planned) -> planned == null ? null : new Option("chain", "chain", planned, 0, "no facts: the chain as it is", "chain", true);
-
-        /** What runs without facts (default: the need's chain as it is; null: nothing). */
-        public Picker<F> withoutFacts(java.util.function.BiFunction<Blackboard, List<io.github.mojolowjo.entropybot.aa.moves.Step>, Option> f) {
-            noFacts = f;
-            return this;
-        }
 
         @Override public String pick(Blackboard bb, List<io.github.mojolowjo.entropybot.aa.moves.Step> planned) { return pick(bb, planned, 0, null); }
 
@@ -402,22 +392,6 @@ public final class Options {
                 counters.drops.merge(k > 0 ? d.substring(k + 1).trim() : d, 1, Integer::sum);
             }
             ran = c.best();
-            AaManual man = AaManual.of(bb);
-            String use = man.useFor(bb.fact(Need.CURRENT) instanceof String r ? r : null);
-            if (use != null) {
-                Option forced = null;
-                String u = use.toLowerCase(Locale.ROOT);
-                for (Option o : c.ranked()) if (o.id().toLowerCase(Locale.ROOT).contains(u) || o.way().toLowerCase(Locale.ROOT).contains(u)) { forced = o; break; }
-                man.used(rung, forced == null ? null : forced.id(), ran == null ? "none" : ran.id(), bb.port::log);
-                if (forced != null) ran = forced;
-            }
-            // the owner's aa do: "nothing" (pass to the next rung) is no answer to a forced rung; the next real way runs
-            if (ran != null && NOTHING.equals(ran.command()) && man.doRung != null && man.doRung.equals(bb.fact(Need.CURRENT))) {
-                Option real = null;
-                for (Option o : c.ranked()) if (!NOTHING.equals(o.command())) { real = o; break; }
-                bb.port.log(rung + ": aa do - not passing, " + (real == null ? "no real way" : real.id() + " runs"));
-                ran = real;
-            }
             lastRescore = null;
             lastCostS = ran == null ? Double.NaN : ran.seconds();
             if (ran == null) {
@@ -460,17 +434,11 @@ public final class Options {
             return true;
         }
 
-        @Override public void chose(String command) {
-            if (last == null || command == null) return;
-            for (Option o : last.ranked()) if (command.equals(o.command())) { ran = o; return; }
-            ran = null;         // review: not in the newest ranking: a failure is charged to nothing rather than the wrong option
-        }
-
-        @Override public List<AaManual.Row> rows() {
-            List<AaManual.Row> out = new ArrayList<>();
+        @Override public List<Need.Row> rows() {
+            List<Need.Row> out = new ArrayList<>();
             if (last == null) return out;
-            if (ran != null) out.add(new AaManual.Row(ran.text(), ran.command()));
-            for (Option o : last.ranked()) if (o != ran) out.add(new AaManual.Row(o.text(), o.command()));
+            if (ran != null) out.add(new Need.Row(ran.text(), ran.command()));
+            for (Option o : last.ranked()) if (o != ran) out.add(new Need.Row(o.text(), o.command()));
             return out;
         }
 

@@ -23,11 +23,14 @@ import java.util.function.Predicate;
  * {@link Failures} is the one memory (a failed row is held by its key; a need with no runnable row fails with every
  * reason and the brain rests it Cooldown.NO_RUN_MS, Brain.ended). A prerequisite row that ends done keeps the need
  * RUNNING on a {@value #WAIT_FACTS} step until the bag or station facts change (at most Tuning settleMaxS), then it
- * picks again - never a FAILURE. The owner's manual driving ({@link AaManual}: do, skip, ask/pick, use) is checked
- * here. Replaces the ladder's Rung (deleted; NoRungTest). Loader notes: none (pure; the facts are blackboard suppliers).
+ * picks again - never a FAILURE. m0j 2026-12-16: the owner's manual driving of the rungs (aa do, skip, ask/pick, use)
+ * is gone with the old brain; food is the one need left (the task stack's helper). Replaces the ladder's Rung (deleted; NoRungTest). Loader notes: none (pure; the facts are blackboard suppliers).
  */
 public final class Need extends Node {
-    /** The blackboard fact: the need that picked last ({@code aa use} applies to it). */
+    /** One ranked option as the live tree shows it: its label and command. */
+    public record Row(String label, String command) {}
+
+    /** The blackboard fact: the need that picked last. */
     public static final String CURRENT = "aa.currentRung";
     /** The blackboard fact "what is being planned or waited for" (the status line shows it). */
     public static final String PLANNING_FACT = "planning";
@@ -60,9 +63,7 @@ public final class Need extends Node {
 
         String why();
 
-        default void chose(String command) {}
-
-        default List<AaManual.Row> rows() { return List.of(); }
+        default List<Row> rows() { return List.of(); }
 
         default String chosenId() { return null; }
 
@@ -94,7 +95,7 @@ public final class Need extends Node {
     /** The memory of the Ways rows (wood, climb, plain commands): a view over the brain's record once bound. */
     private final Options.OptionMemory mem = new Options.OptionMemory();
     private String resolved, ranKey, preSig, lastWhy = "no choice yet", lastLogged;
-    private boolean ranPre, lastForced, switched;
+    private boolean ranPre, switched;
     private long waitSince = -1, refreshAt = -1;
     private double lastCostS = Double.NaN, climbS;
 
@@ -130,8 +131,6 @@ public final class Need extends Node {
         return this;
     }
 
-    public boolean wantsSurface() { return surface; }
-
     /** The brain's one failure record (the pickers' and the Ways rows' memories become views over it). */
     public void bindFailures(Failures f) {
         failures = f;
@@ -140,16 +139,6 @@ public final class Need extends Node {
     }
 
     @Override protected Status run(Blackboard bb) {
-        Status s = run0(bb);
-        AaManual man = AaManual.of(bb);
-        if (s != Status.RUNNING && id.equals(man.doRung)) {
-            man.doRung = null;
-            bb.port.log("aa do " + kind + " ended: " + (s == Status.FAILURE ? reason : s.name()));
-        }
-        return s;
-    }
-
-    private Status run0(Blackboard bb) {
         long now = bb.clock.now();
         if (job.running()) return ended(bb, job.tick(bb), now);
         if (waitSince >= 0) {
@@ -169,28 +158,11 @@ public final class Need extends Node {
             waitSince = -1;
             clearPlanning(bb);
         }
-        AaManual man = AaManual.of(bb);
-        if (man.skipped(id)) return fail(kind + " skipped: the owner's aa skip");
-        if (man.doRung != null && man.doSince >= 0 && now - man.doSince > AaManual.doMaxMs()) {
-            bb.port.log("aa do " + man.doRung + " dropped: it did not run within " + AaManual.doMaxMs() / 60000 + " min");  // structural: milliseconds per minute
-            man.doRung = null;
-        }
-        boolean forced = id.equals(man.doRung);
-        lastForced = forced;
-        if (man.doRung != null && !forced) return fail(kind + " waits: the owner's aa do " + man.doRung.substring(man.doRung.indexOf('.') + 1));
-        if (!forced && !unmet.test(bb)) return fail(kind + " met");
+        if (!unmet.test(bb)) return fail(kind + " met");
         String no = noWay.apply(bb);
         if (no != null) return fail(kind + ": no way can run (" + no + ")");
         List<Step> g = goal.apply(bb);
         if (g == null || g.isEmpty()) return fail(kind + " has nothing to run");
-        // an ask already waits for this need: the frozen rows decide, no new pick per tick
-        if (man.ask && man.pending != null && man.pending.rung().equals(id)) {
-            String go = man.gate(id, man.pending.rows(), now, bb.port::log);
-            if (go == null) return Status.RUNNING;
-            if (picker != null) picker.chose(go);
-            runOpt = null;
-            return start(bb, go, false, chosenKey(), "[the owner's ask]", now);
-        }
         Pick p = pick(bb, g, now);
         if (p.command == null) {
             clearPlanning(bb);
@@ -204,22 +176,7 @@ public final class Need extends Node {
             bb.port.log(kind + " passes: " + p.why);
             return fail(kind + " passes (" + p.why + ")");
         }
-        List<AaManual.Row> rows = picker == null || picker.rows().isEmpty() || p.pre ? List.of(new AaManual.Row(p.command, p.command)) : picker.rows();
-        String go = man.gate(id, rows, now, bb.port::log);
-        if (go == null) {
-            bb.fact(PLANNING_FACT, kind + ": asking the owner (aa pick)");
-            return Status.RUNNING;
-        }
-        if (!go.equals(p.command) && picker != null) {
-            picker.chose(go);
-            runOpt = null;
-        }
-        return start(bb, go, p.pre && go.equals(p.command), go.equals(p.command) ? p.key : chosenKey(), "[" + p.why + "]", now);
-    }
-
-    /** The memory key of the row the owner chose (review 4A-N (3)), null when the picker has none. */
-    private String chosenKey() {
-        return picker instanceof Options.Picker<?> op && op.ran() != null ? op.ran().memoryKey() : null;
+        return start(bb, p.command, p.pre, p.key, "[" + p.why + "]", now);
     }
 
     /** The pick: the command (the row's label), whether it is a prerequisite, its memory key and the {@code aa why} text. */
@@ -309,13 +266,13 @@ public final class Need extends Node {
                 bb.fact(PLANNING_FACT, kind + ": " + WAIT_FACTS + " (0 s)");
                 return Status.RUNNING;
             }
-            return run0(bb);            // the facts moved already: the next row in this tick
+            return run(bb);            // the facts moved already: the next row in this tick
         }
         if (s == Status.FAILURE) {
             switched = false;
             Status f = failed(bb, job.reason());
             // a switchable end: the next row starts in this tick (the picker bounds the switches, Options.MAX_SWITCHES)
-            if (switched && !job.running()) { switched = false; return run0(bb); }
+            if (switched && !job.running()) { switched = false; return run(bb); }
             return f;
         }
         return s;
@@ -334,7 +291,7 @@ public final class Need extends Node {
         boolean pre = ranPre;
         ranPre = false;
         // S2 (aa373): the need is met, the task's failed tail is not this need's failure
-        if (!lastForced && !unmet.test(bb) && !Options.ownerOrDanger(why == null ? "" : why)) {
+        if (!unmet.test(bb) && !Options.ownerOrDanger(why == null ? "" : why)) {
             bb.port.log(kind + ": the task ended \"" + why + "\" but the need is met - counted done");
             return Status.SUCCESS;
         }
@@ -375,14 +332,11 @@ public final class Need extends Node {
      */
     public String probe(Blackboard bb) {
         if (job.running() || waitSince >= 0) return null;
-        AaManual man = AaManual.of(bb);
-        boolean forced = id.equals(man.doRung);
-        if (!forced && !unmet.test(bb)) return kind + " met";
+        if (!unmet.test(bb)) return kind + " met";
         String no = noWay.apply(bb);
         if (no != null) return kind + ": no way can run (" + no + ")";
         List<Step> g = goal.apply(bb);
         if (g == null || g.isEmpty()) return kind + " has nothing to run";
-        if (forced) return null;
         if (picker == null) {
             Ways.Plan pl = Ways.plan(bb, failures, id, g, bb.clock.now());
             if (pl == null || pl.ready()) return null;
@@ -423,7 +377,6 @@ public final class Need extends Node {
     @Override public void halt(String why) {
         if (board != null) {
             board.fact(PLANNING_FACT, null);
-            AaManual.of(board).dropAsk(id);
             if (picker != null && why != null && why.startsWith("stuck:") && job.running()) picker.stalled(board, why);
         }
         waitSince = -1;
