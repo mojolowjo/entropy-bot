@@ -447,7 +447,7 @@ public final class PlannerPort implements BatchWay.Planner {
         return place;
     }
 
-    /** todo 5: the position-only changes left out of the check, by fact field (the probe's counter). */
+    /** todo 5: the position-only changes left out of the check, by fact field (the probe's counter; per world: {@link #forget} clears it; a check of one answer that runs again counts again). */
     static final Map<String, Integer> IGNORED = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
@@ -478,10 +478,16 @@ public final class PlannerPort implements BatchWay.Planner {
 
     /** todo 5: equal with every distance from the bot left out (Spot, CaveWay, Rooms; lists of them as bags). */
     static boolean placeEqual(Object a, Object b) {
-        if (a instanceof NeedChain.Spot x && b instanceof NeedChain.Spot y) return Deep.equal(noDist(x), noDist(y));
-        if (a instanceof NeedChain.CaveWay x && b instanceof NeedChain.CaveWay y) return Deep.equal(noDist(x), noDist(y));
+        // review: the chain reads a spot's distance once as a decision - within the mine's sight it digs from here, beyond it
+        // walks first (NeedChain: Step.Collect.MINE_SIGHT) - so a spot that crossed that line is a change
+        if (a instanceof NeedChain.Spot x && b instanceof NeedChain.Spot y)
+            return Deep.equal(noDist(x), noDist(y)) && (x.dist() > io.github.mojolowjo.entropybot.aa.moves.Step.Collect.MINE_SIGHT) == (y.dist() > io.github.mojolowjo.entropybot.aa.moves.Step.Collect.MINE_SIGHT);
+        if (a instanceof NeedChain.CaveWay x && b instanceof NeedChain.CaveWay y) return Deep.equal(noDist(x), noDist(y)) && sameBag(x.more(), y.more());
         if (a instanceof NeedChain.Rooms x && b instanceof NeedChain.Rooms y) return java.util.Objects.equals(x.hereFailed(), y.hereFailed()) && sameBag(x.cells(), y.cells());
-        if (a instanceof List<?> x && b instanceof List<?> y && placeList(x) && placeList(y)) return sameBag(x, y);
+        // review: a list's head is the chain's first pick (the nearest, NeedChain's "first"): the same cell must head both;
+        // the rest is a bag (its order is by distance)
+        if (a instanceof List<?> x && b instanceof List<?> y && placeList(x) && placeList(y))
+            return x.isEmpty() ? y.isEmpty() : !y.isEmpty() && placeEqual(x.get(0), y.get(0)) && sameBag(x.subList(1, x.size()), y.subList(1, y.size()));
         return Deep.equal(a, b);
     }
 
@@ -508,10 +514,8 @@ public final class PlannerPort implements BatchWay.Planner {
     }
 
     static NeedChain.CaveWay noDist(NeedChain.CaveWay c) {
-        List<NeedChain.CaveWay> more = new ArrayList<>();
-        for (NeedChain.CaveWay m : c.more()) more.add(noDist(m));
         return new NeedChain.CaveWay(c.x(), c.y(), c.z(), 0, c.ore(), c.family(), c.expected(), c.explored(), c.size(), c.unseenMinutes(), c.leftKeys(), c.entries(),
-                more, c.out(), c.inside(), c.basis(), c.passages(), c.lipOut(), c.density(), c.space());
+                List.of(), c.out(), c.inside(), c.basis(), c.passages(), c.lipOut(), c.density(), c.space());
     }
 
     /**
@@ -574,7 +578,10 @@ public final class PlannerPort implements BatchWay.Planner {
     }
 
     /** A new world or AA off: the requests are forgotten (a late result of the old world is dropped by its version). */
-    public void forget() { states.clear(); }
+    public void forget() {
+        states.clear();
+        IGNORED.clear();
+    }
 
     /** Tests: the trips with a request kept. */
     Map<String, ?> states() { return new LinkedHashMap<>(states); }

@@ -48,7 +48,11 @@ class PlannerPortSameTest {
     void seenSpots_differingOnlyInDistanceOrOrder_agree_aRealChangeDoesNot() {
         PlanNodes.Fact seen = f("seen");
         List<Spot> kept = List.of(spot(1, 6.8, "minecraft:coal_ore", 17), spot(9, 12.0, "minecraft:coal_ore", 4));
-        assertTrue(PlannerPort.same(seen, kept, List.of(spot(9, 3.0, "minecraft:coal_ore", 4), spot(1, 7.5, "minecraft:coal_ore", 17))), "the distances and the order moved");
+        assertTrue(PlannerPort.same(seen, kept, List.of(spot(1, 7.5, "minecraft:coal_ore", 17), spot(9, 11.0, "minecraft:coal_ore", 4))), "the distances moved");
+        List<Spot> three = List.of(spot(1, 6.8, "minecraft:coal_ore", 17), spot(9, 12.0, "minecraft:coal_ore", 4), spot(5, 14.0, "minecraft:coal_ore", 2));
+        assertTrue(PlannerPort.same(seen, three, List.of(spot(1, 7.0, "minecraft:coal_ore", 17), spot(5, 12.5, "minecraft:coal_ore", 2), spot(9, 13.0, "minecraft:coal_ore", 4))), "the order behind the head moved");
+        assertFalse(PlannerPort.same(seen, kept, List.of(spot(9, 3.0, "minecraft:coal_ore", 4), spot(1, 7.5, "minecraft:coal_ore", 17))), "another spot is now the nearest (the chain's first pick)");
+        assertFalse(PlannerPort.same(seen, List.of(spot(1, 9.0, "minecraft:coal_ore", 17)), List.of(spot(1, 11.0, "minecraft:coal_ore", 17))), "crossed the mine's sight (10): dig from here vs walk first");
         assertFalse(PlannerPort.same(seen, kept, List.of(spot(1, 6.8, "minecraft:coal_ore", 16), spot(9, 12.0, "minecraft:coal_ore", 4))), "a count changed");
         assertFalse(PlannerPort.same(seen, kept, List.of(spot(1, 6.8, "minecraft:coal_ore", 17))), "a spot gone");
         assertFalse(PlannerPort.same(seen, kept, List.of(spot(1, 6.8, "minecraft:coal_ore", 17), spot(9, 12.0, "minecraft:stone", 4))), "another block");

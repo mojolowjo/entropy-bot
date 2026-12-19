@@ -55,6 +55,9 @@ public final class SyncPlanner implements BatchWay.Planner {
     public int lateChecks;
     public final Map<String, Integer> lateFields = new java.util.TreeMap<>();
 
+    /** todo 5: a delay is set (the sim's tick asks before it reads the world for the late check). */
+    public boolean delayed() { return msClock != null && delayMs > 0; }
+
     /** todo 5: the sim's tick - every kept answer at least the delay old is checked against the World now (the game's landing). */
     public void lateTick(NeedChain.World w) {
         if (msClock == null || delayMs <= 0) return;

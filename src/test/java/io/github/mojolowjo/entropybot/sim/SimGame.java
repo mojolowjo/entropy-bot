@@ -329,7 +329,7 @@ final class SimGame {
 
     void tick() {
         sense();
-        planner.lateTick(facts());       // todo 5: a delayed answer lands and is checked against the world now
+        if (planner.delayed()) planner.lateTick(facts());       // todo 5: a delayed answer lands and is checked against the world now
         brain.tick(bb);
         OrderEnds.Hooks hooks = new OrderEnds.Hooks() {
             @Override public boolean carriesOn(Goals.Goal g) { return false; }
