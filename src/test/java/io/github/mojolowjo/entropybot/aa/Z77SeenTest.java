@@ -41,6 +41,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * blocks per ore, a tunnel cell 2 breaks; stone 0.6 s, iron ore 1.15 s with the stone pickaxe). Pure (JUnit). Loader notes: none.
  */
 class Z77SeenTest {
+    /** todo 6: these are the z77 rule (a seen source re-prices a moving step where it runs); with planner.offers 1 it waits for the step's end (OffersTest). */
+    @org.junit.jupiter.api.BeforeEach
+    void oldRule() { Tuning.set("planner.offers", 0); }
+
     @AfterEach
     void clear() {
         TestData.clear();

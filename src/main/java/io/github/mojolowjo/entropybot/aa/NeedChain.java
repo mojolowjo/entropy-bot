@@ -2344,6 +2344,7 @@ public final class NeedChain {
         n.bound = f.bound;
         n.effects = List.copyOf(f.effects);
         n.children = f.children;
+        n.losers = f.losers.isEmpty() ? Map.of() : new LinkedHashMap<>(f.losers);
         n.size = f.size;
         c.run.computed++;
         if (f.keep) up.child(ck, n);
@@ -2599,6 +2600,7 @@ public final class NeedChain {
         n.wholeBag = f.whole ? bag0 : null;
         n.effects = List.copyOf(f.effects);
         n.children = f.children;
+        n.losers = f.losers.isEmpty() ? Map.of() : new LinkedHashMap<>(f.losers);
         n.size = f.size;
         if (f.sound) p.root(rk, n);                         // the root: every fact it read came from the World (its children may not be kept)
         run.computed++;
@@ -3893,6 +3895,7 @@ public final class NeedChain {
             }
         }
         c.restore(win.after());
+        if (c.caching()) losers(c.run.top, ordinal, trials, win, stepsAt);
         verdict(nodes, win, "picked" + (win.stuck() ? " (ends in an explore)" : ": " + s(win.seconds())));
         // dropped-audit (0.39.z16): every way not chosen is listed, a way ending in an explore too (it was left out when the
         // winner explored as well, or when it was a tag's or a group's member: the owner's charcoal vanished that way)
@@ -3922,6 +3925,20 @@ public final class NeedChain {
         }
         if (win.stuck()) widenExplore(c, stepsAt, trials, win);
         return win;
+    }
+
+    /**
+     * todo 6 (gap check, design 06 A.1): the ways of this choose that lost, kept in the open node by their child key (the key
+     * {@link #way} keeps them by) with the seconds each lost by - its own value less the winner's, both priced ways with no
+     * rate; NaN when either is not a price (a failed way, one ending in an explore, a rate: rule 15, never a number).
+     */
+    private static void losers(PlanNodes.Frame f, int ordinal, List<Trial> trials, Trial win, int stepsAt) {
+        boolean winKnown = win.fail() == null && !win.stuck() && win.alt().rate == null;
+        for (Trial t : trials) {
+            if (t == win) continue;
+            boolean known = winKnown && t.fail() == null && !t.stuck() && t.alt().rate == null;
+            f.losers.put(List.of(ordinal, t.index(), t.alt().label), known ? t.seconds() - win.seconds() : Double.NaN);
+        }
     }
 
     /**

@@ -1145,6 +1145,18 @@ public final class Steps {
     }
 
     /**
+     * todo 6 (design 06 B.6, planner.offers): the running plan is committed - a seen source is an offer for the step's end
+     * when the step moves the bot to a place (a walk, to a station, up, to the strip or band, a climb, the strip): only a
+     * failed step or the death line cuts it. The steps whose end IS a find (an explore, the cave find, the stand) are still
+     * priced where they run: the found source is their own done test. 0: as before (seenRepricesRunning).
+     */
+    static boolean seenWaitsForStepEnd(Step s) {
+        return io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.offers") != 0
+                && (s instanceof Step.Walk || s instanceof Step.ToStation || s instanceof Step.ToSurface || s instanceof Step.ToStrip
+                || s instanceof Step.ToBand || s instanceof Step.Climb || s instanceof Step.Strip);
+    }
+
+    /**
      * The re-price at a step boundary: the order's planner on the facts of now; other steps than the ones left switch the
      * run (said in the step's start line, "re-priced: ... - switched"); the same steps, or no way now, keep the run as it is.
      * True: the steps were switched and the new step started.
@@ -1230,10 +1242,16 @@ public final class Steps {
         splice(idx, r.steps(), r.uses(), steps.size());
         adopt(r.answer());                       // todo 7 (d): the steps from here run on this answer
         replanFact = RE_PRICED + f.text() + (foundFast != null ? foundFast : "") + " - switched to " + r.steps().get(0).text() + " first" + (released.isEmpty() ? "" : "; " + released) + "; " + diff;
+        // todo 6 (design 06 B.5): every taken offer said with where it was taken (the grep: mid-step only for a step whose end is the find)
+        hands.log(OFFER_TAKEN + (running ? "where " + at.text() + " runs (its end is this answer: " + at.getClass().getSimpleName() + ")" : "at a step end, before " + at.text())
+                + ": " + r.steps().get(0).text() + " first (" + f.text() + ")");
         idx--;
         next();
         return true;
     }
+
+    /** todo 6: the start of the line said for each offer taken (a switch of the running steps by a re-price). */
+    public static final String OFFER_TAKEN = "offer taken ";
 
     /** 0.39.z48: the steps stand while the chain's paths compute (the pick still waits on a walk's price; z76: Step.AwaitPaths). */
     public static boolean waitsOnPaths(List<Step> s) {
@@ -1916,7 +1934,7 @@ public final class Steps {
         // 0.39.z77 seen (run CC 16:39:47: iron seen 2.2 blocks from a walk, the walk ended 39 blocks away): a seen source re-prices
         // the moving step where it runs (seenRepricesRunning) - the cheaper of collecting it now and finishing the step runs
         if (priceAsk != null && (s instanceof Step.AwaitPaths || s instanceof Step.Explore ex0 && ex0.until() != null
-                || FactChange.isSeen(priceAsk) && seenRepricesRunning(s)) && reprice(true)) return phase;
+                || FactChange.isSeen(priceAsk) && seenRepricesRunning(s) && !seenWaitsForStepEnd(s)) && reprice(true)) return phase;
         Car.Status st;
         FactChange.Fact threw = null;
         try {

@@ -1086,7 +1086,10 @@ public final class Goals {
             bb.port.log(g.r.key() + ": " + fact.text() + " - " + w);
             return new io.github.mojolowjo.entropybot.aa.moves.Steps.Routine(ch.steps(), w, ch.uses());
         }
-        boolean sw = ended || switches(g.pricedWay, left, g.pricedExplore, newWay, ch.seconds(), ch.explore(), switchMarginS());
+        // todo 6 (design 06 B.5, planner.offers): an offer is taken only on two known prices - a running pick whose price
+        // is not known is kept (it runs to its step's end, where a failed or ended step takes the new way)
+        boolean blind = Tuning.i("planner.offers") != 0 && !ended && g.pricedWay && Double.isNaN(left) && newWay;
+        boolean sw = ended || !blind && switches(g.pricedWay, left, g.pricedExplore, newWay, ch.seconds(), ch.explore(), switchMarginS());
         if (ended) bb.port.log(g.r.key() + ": " + ENDED_TAKES + (at == null ? "?" : at.text()) + ": the new way taken, " + Math.round(ch.seconds()) + " s"
                 + (ch.explore() ? " (ends in an explore)" : "") + " (chain: " + ch.why() + ")");
         if (seen) {
@@ -1098,13 +1101,25 @@ public final class Goals {
             // FH fix probe (rule 7): the chain kept out is said - the FH log could not show what the new way was
             String kept = "kept the running pick: the new way " + Math.round(ch.seconds()) + " s"
                     + (ch.explore() ? " (ends in an explore)" : "") + " vs " + (Double.isNaN(left) ? "?" : Math.round(left)) + " s left"
-                    + (g.pricedExplore ? " (ends in an explore)" : "") + " (replan.switchMarginS " + Math.round(switchMarginS()) + ") (chain: " + ch.why() + ")";
+                    + (g.pricedExplore ? " (ends in an explore)" : "") + " (replan.switchMarginS " + Math.round(switchMarginS()) + ")" + offerWords(left, ch.seconds(), newWay, blind) + " (chain: " + ch.why() + ")";
             bb.port.log(g.r.key() + ": " + fact.text() + " - " + kept);
             return new io.github.mojolowjo.entropybot.aa.moves.Steps.Routine(null, kept);
         }
         took(bb, g, ch);
         bb.port.log(g.r.key() + ": " + fact.text() + " - priced again (chain: " + ch.why() + ")");
         return new io.github.mojolowjo.entropybot.aa.moves.Steps.Routine(ch.steps(), null, ch.uses());
+    }
+
+    /**
+     * todo 6 (design 06 B.5; pure): the kept-back offer's words with its numbers, after the kept line - " - offer kept back:
+     * saves 4 s (margin 10)" - or why it could not be compared; empty with planner.offers 0.
+     */
+    public static String offerWords(double leftS, double newS, boolean newWay, boolean blind) {
+        if (Tuning.i("planner.offers") == 0) return "";
+        if (blind) return " - offer kept back: the running pick's price is not known";
+        if (!newWay) return " - offer kept back: its price is not known (it waits on paths)";
+        if (Double.isNaN(leftS) || Double.isNaN(newS)) return " - offer kept back";
+        return " - offer kept back: saves " + Math.round(leftS - newS) + " s (margin " + Math.round(switchMarginS()) + ")";
     }
 
     /** job-handover: the line's start when the running pick's step ended (its pick is not kept). */

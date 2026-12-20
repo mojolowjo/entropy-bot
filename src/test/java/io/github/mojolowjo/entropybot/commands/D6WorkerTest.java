@@ -41,6 +41,9 @@ class D6WorkerTest {
     void on() {
         PlanNodes.forgetMine();
         PlanNodes.on(true);
+        // todo 6: these assert D6's exact rule (every read fact drops a kept answer; the applied trip is the old resolve of
+        // its moment) - the gap check keeps an answer when only a way that lost by the margin changed (its own test below)
+        Tuning.set("planner.gapCheck", 0);
     }
 
     @AfterEach
@@ -133,6 +136,30 @@ class D6WorkerTest {
             if (System.nanoTime() > until) fail("no worker landing within 30 s (nothing was submitted?)");
             Thread.sleep(1);
         }
+    }
+
+    @Test
+    void todo6_aLosingTreesWalkChangedWhileThinking_theGapCheckKeepsTheResult_saidWithItsGap() throws InterruptedException {
+        Tuning.set("planner.gapCheck", 1);
+        data();
+        Live live = new Live();
+        List<String> log = new ArrayList<>();
+        PlannerWorker worker = new PlannerWorker();
+        PlannerPort port = new PlannerPort(worker, () -> 0, log::add);
+        Playbook pb = Playbook.derive(KIT, Playbook.facts(live.world(), null));
+        port.legs("b1", pb, Set.of(), live.world());
+        untilApplied(port, worker, pb, live, 30);
+        live.trees.remove(0);
+        live.trees.add(0, new Spot(12, 64, 0, 12, "minecraft:oak_log", 5));
+        live.walks.put("12,64,0", PathPrice.Answer.priced(new PathPrice.Walk(70.0)));         // the near tree's walk: 70 s, it loses to the 25 m tree's 5.8 s
+        long seen = worker.landed();
+        port.legs("b1", pb, Set.of(), live.world());
+        awaitLanding(worker, seen);
+        live.walks.put("12,64,0", PathPrice.Answer.priced(new PathPrice.Walk(90.0)));         // the loser dearer still: it cannot win
+        NeedChain.Legs again = port.legs("b1", pb, Set.of(), live.world());
+        assertFalse(NeedChain.thinking(again.chain()), "kept: only a way that lost by the margin changed: " + again.chain().why() + " " + log);
+        assertTrue(log.stream().anyMatch(l -> l.contains("kept by the gap check") && l.contains("lost by")), "said with its gap: " + log);
+        assertTrue(log.stream().noneMatch(l -> l.contains("re-planned while thinking: price")), log.toString());
     }
 
     @Test

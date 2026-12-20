@@ -135,6 +135,11 @@ public final class PlanNodes {
         /** NeedChain's exit record. */
         Object out;
         Map<Object, List<Node>> children = Map.of();
+        /**
+         * todo 6 (gap check): the ways of its chooses that LOST, by their child key, each with the seconds it lost by (its
+         * value less the winner's); NaN: either price not known (a failed way, an explore, a rate). Its other way children won.
+         */
+        Map<Object, Double> losers = Map.of();
         int resolves, reused, size = 1;
 
         Node(String kind, Object key, Object entry, int entryHash) {
@@ -181,6 +186,8 @@ public final class PlanNodes {
         final LinkedHashMap<String, Boolean> dropReads = new LinkedHashMap<>();
         int droppedAt, sparesAt;
         final Map<Object, List<Node>> children = new LinkedHashMap<>();
+        /** todo 6: the losing ways of its chooses by child key, each with its gap ({@link Node#losers}). */
+        final Map<Object, Double> losers = new LinkedHashMap<>();
 
         Frame(Node node, Frame up) {
             this.node = node;
@@ -386,8 +393,13 @@ public final class PlanNodes {
      * 0.39.z78 D6: which nodes of one request's tree read which facts (each node's subtree, by fact index) - the worker's
      * result carries it, so the client tick counts the nodes a changed fact makes dirty ("thinking: N nodes dirty").
      */
-    public record FactNodes(List<Fact> facts, List<java.util.BitSet> subtrees) {
+    public record FactNodes(List<Fact> facts, List<java.util.BitSet> subtrees, Map<Fact, Gap> losers, double minGap) {
         public static final FactNodes NONE = new FactNodes(List.of(), List.of());
+
+        public FactNodes(List<Fact> facts, List<java.util.BitSet> subtrees) { this(facts, subtrees, Map.of(), Double.NaN); }
+
+        /** todo 6: the gap of a fact only losing ways read; null: a fact of the winning plan (or not read at all). */
+        public Gap loser(Fact f) { return losers.get(f); }
 
         /** The nodes whose subtree read any of {@code changed}. */
         public int dirty(Set<Fact> changed) {
@@ -405,7 +417,60 @@ public final class PlanNodes {
         List<java.util.BitSet> out = new ArrayList<>();
         Map<Node, java.util.BitSet> done = new IdentityHashMap<>();
         subtree(root, at, out, done);
-        return new FactNodes(List.copyOf(at.keySet()), out);
+        Gaps g = gaps(root);
+        return new FactNodes(List.copyOf(at.keySet()), out, g.losers(), g.minGap());
+    }
+
+    /**
+     * todo 6 (gap check): what one fact read only by losing ways can do - {@code minKnown}: the smallest seconds a way that
+     * read it lost by (infinite: none known); {@code unknown}: a way whose loss is not known (rule 15: a failed way, an
+     * explore, a rate) read it too. Pure.
+     */
+    public record Gap(double minKnown, boolean unknown) {
+        Gap with(double g) {
+            return Double.isNaN(g) ? new Gap(minKnown, true) : new Gap(Math.min(minKnown, g), unknown);
+        }
+    }
+
+    /** todo 6: the facts only losing ways read, and the smallest known loss on the winning path ({@code minGap}, NaN: none known). */
+    public record Gaps(Map<Fact, Gap> losers, double minGap) {}
+
+    /** structural: the winning path's gap (a fact read there is the winner's whatever else reads it) */
+    private static final double WINNER = Double.POSITIVE_INFINITY;
+
+    /**
+     * todo 6 (design 06 A.1): every fact of the tree under {@code root} by where it was read. A fact a node on the winning
+     * path read (the root, a need, a way that won, any node outside a choose) is the winner's and is left out; a fact read
+     * only under ways that lost carries the gap of each such way (nested losers: the smaller loss, an unknown one stays
+     * unknown). A tree kept twice (a node reused at two places) is walked at each. Pure (JUnit: PlanGapTest).
+     */
+    public static Gaps gaps(Node root) {
+        Map<Fact, Gap> out = new LinkedHashMap<>();
+        Set<Fact> winner = new HashSet<>();
+        double[] min = {Double.NaN};
+        walkGaps(root, WINNER, out, winner, min, Collections.newSetFromMap(new IdentityHashMap<>()));
+        for (Fact f : winner) out.remove(f);
+        return new Gaps(out, min[0]);
+    }
+
+    private static void walkGaps(Node n, double gap, Map<Fact, Gap> out, Set<Fact> winner, double[] min, Set<Node> onWinner) {
+        if (gap == WINNER) {
+            if (!onWinner.add(n)) return;
+            winner.addAll(n.reads.keySet());
+        } else for (Fact f : n.reads.keySet()) out.merge(f, new Gap(Double.POSITIVE_INFINITY, false).with(gap), (a, b) -> a.with(gap));
+        for (var e : n.children.entrySet()) {
+            Double lost = n.losers.get(e.getKey());
+            double g = lost == null ? gap : combine(gap, lost);
+            if (gap == WINNER && lost != null && !Double.isNaN(lost)) min[0] = Double.isNaN(min[0]) ? lost : Math.min(min[0], lost);
+            for (Node k : e.getValue()) walkGaps(k, g, out, winner, min, onWinner);
+        }
+    }
+
+    /** The gap under a way that lost by {@code lost} inside a subtree of gap {@code up}: the smaller; unknown stays unknown. */
+    static double combine(double up, double lost) {
+        if (up == WINNER) return lost;
+        if (Double.isNaN(up) || Double.isNaN(lost)) return Double.NaN;
+        return Math.min(up, lost);
     }
 
     private static java.util.BitSet subtree(Node n, Map<Fact, Integer> at, List<java.util.BitSet> out, Map<Node, java.util.BitSet> done) {

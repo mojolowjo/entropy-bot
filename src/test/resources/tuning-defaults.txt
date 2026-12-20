@@ -608,7 +608,10 @@ placedPlan.defaultRadius	24.0
 planner.dropsBeforeTake	5.0
 planner.factsNoPosition	1.0
 planner.feetSlack	6.0
+planner.gapCheck	1.0
+planner.gapS	10.0
 planner.maxWays	20000.0
+planner.offers	1.0
 pointS	6.0
 policyRuntime.waterColumnMax	32.0
 predictions.last	20.0

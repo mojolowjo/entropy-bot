@@ -118,6 +118,8 @@ public final class PlannerPort implements BatchWay.Planner {
         Set<String> appliedKept;
         /** 0.39.z78 D6 (run DT): an order's own chain request (null: the trip's legs) - asked and applied as the legs are. */
         BatchWay.OwnAsk own, appliedOwn;
+        /** todo 6: the applied answer stands in on a gap-check note (asked again), not a rule 7 take. */
+        boolean noted;
     }
 
     /** structural: results of one trip dropped in a row before the trip stands with the reason (a fetch round or two is normal) */
@@ -202,7 +204,7 @@ public final class PlannerPort implements BatchWay.Planner {
         s.applied.read().runEffects(w.path());
         kepts++;
         long v = s.applied.job().version();
-        served(v, false, "planner answer " + v + " taken stale (rule 7), standing in");
+        served(v, s.noted, "planner answer " + v + (s.noted ? " kept by the gap check, standing in while the planner is asked again" : " taken stale (rule 7), standing in"));
         return NeedChain.fresh(s.applied.legs());
     }
 
@@ -236,7 +238,8 @@ public final class PlannerPort implements BatchWay.Planner {
             // review: a result priced in other game data (items, tiers, Tuning, the loot book) than the snapshot's and the live
             // one's - changed while it thought - is dropped as any changed fact
             boolean data = epochHolds(r, w);
-            List<String> changed = data ? check(r, w, live) : List.of("game data (items, tiers, Tuning or the loot book changed while it thought)");
+            Verdict vd = data ? verdict(r, w, live, null, null) : new Verdict(List.of("game data (items, tiers, Tuning or the loot book changed while it thought)"), List.of(), List.of());
+            List<String> changed = vd.stale();
             laps.split("check", System.nanoTime() - t0);
             s.keys = r.read().facts().keySet();
             // job-freeze (run JAP: 293 results in a row dropped, the trip stood 2:28 until it parked): results dropped
@@ -259,9 +262,13 @@ public final class PlannerPort implements BatchWay.Planner {
                 long a0 = System.nanoTime();
                 r.read().runEffects(w.path());
                 laps.split("apply", System.nanoTime() - a0);
+                // todo 6 (design A.2): a note keeps the answer and asks again - kept as a taken one is, on the facts of now
+                boolean note = !take && !vd.notes().isEmpty();
+                if (!take) sayGap(key, r.job().version(), vd);
                 s.applied = r;
-                s.appliedLive = take ? new HashMap<>(live) : null;     // job-planner-stick: a taken answer is kept on the facts it was taken on
-                s.appliedBag = take ? startBag(r.job(), w) : null;
+                s.appliedLive = take || note ? new HashMap<>(live) : null;     // job-planner-stick: a taken answer is kept on the facts it was taken on
+                s.noted = note;
+                s.appliedBag = take || note ? startBag(r.job(), w) : null;
                 s.appliedPb = pb;
                 s.appliedKept = Set.copyOf(kept);
                 s.appliedOwn = own;
@@ -310,15 +317,22 @@ public final class PlannerPort implements BatchWay.Planner {
             // facts and the taken answer stands in until its result lands (ask, taken)
             if (s.applied != null && s.appliedLive == null && !worker.busy(key) && Deep.equal(pb, s.appliedPb) && Deep.equal(kept, s.appliedKept) && Deep.equal(own, s.appliedOwn)) {
                 long c0 = System.nanoTime();
-                List<String> changed = epochHolds(s.applied, w) ? check(s.applied, w, live) : List.of("game data");
+                Verdict vd = epochHolds(s.applied, w) ? verdict(s.applied, w, live, null, null) : new Verdict(List.of("game data"), List.of(), List.of());
                 io.github.mojolowjo.entropybot.aa.core.TickLaps.AA.split("check", System.nanoTime() - c0);
-                if (changed.isEmpty()) {
+                if (vd.kept()) {
                     long a0 = System.nanoTime();
                     s.applied.read().runEffects(w.path());
                     io.github.mojolowjo.entropybot.aa.core.TickLaps.AA.split("apply", System.nanoTime() - a0);
                     kepts++;
                     long v = s.applied.job().version();
-                    served(v, true, "planner answer " + v + " (kept: its facts hold)");
+                    // todo 6: a note asks again (the next ask sends the request; this answer stands in, as a taken one)
+                    if (!vd.notes().isEmpty()) {
+                        sayGap(key, v, vd);
+                        s.appliedLive = new HashMap<>(live);
+                        s.appliedBag = startBag(s.applied.job(), w);
+                        s.noted = true;
+                    }
+                    served(v, true, "planner answer " + v + " (kept: its facts hold" + (vd.ignored().isEmpty() && vd.notes().isEmpty() ? "" : " by the gap check") + ")");
                     return NeedChain.fresh(s.applied.legs());
                 }
                 s.keys = s.applied.read().facts().keySet();
@@ -364,8 +378,25 @@ public final class PlannerPort implements BatchWay.Planner {
      * (asked this tick) is not asked again.
      */
     static List<String> check(PlannerWorker.Done r, NeedChain.World w, Map<PlanNodes.Fact, Object> live, Map<PlanNodes.Fact, Object> base, Map<String, Integer> baseBag) {
-        List<String> out = new ArrayList<>();
+        return verdict(r, w, live, base, baseBag).stale();
+    }
+
+    /**
+     * todo 6 (gap check, design 06 A.2): a kept answer against the facts now. {@code stale}: the changes that drop it - a fact
+     * of the winning plan, the bag, a fact of a way that lost by under {@code planner.gapS} (it could win now); {@code notes}:
+     * changes that keep it but ask the planner again in the background - a way whose loss was not known (rule 15) or a source
+     * seen for the first time; {@code ignored}: changes of ways that lost by the margin or more, and feet moves under the
+     * smallest loss's walk (each "field: old -> new (why)").
+     */
+    public record Verdict(List<String> stale, List<String> notes, List<String> ignored) {
+        public boolean kept() { return stale.isEmpty(); }
+    }
+
+    static Verdict verdict(PlannerWorker.Done r, NeedChain.World w, Map<PlanNodes.Fact, Object> live, Map<PlanNodes.Fact, Object> base, Map<String, Integer> baseBag) {
+        List<String> out = new ArrayList<>(), notes = new ArrayList<>(), ignored = new ArrayList<>();
         boolean cell = usesSurfaceCell(r);                               // item 25: the surface fact matters as far as the result used it
+        boolean gaps = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.gapCheck") != 0;
+        PlanNodes.FactNodes nodes = r.read().nodes();
         for (var e : r.read().facts().entrySet()) {
             PlanNodes.Fact f = e.getKey();
             Object now = live.containsKey(f) ? live.get(f) : timedAsk(w, f);
@@ -373,14 +404,85 @@ public final class PlannerPort implements BatchWay.Planner {
             Object kept = base != null && base.containsKey(f) ? base.get(f) : PlanNodes.unboxed(e.getValue());
             if (same(f, kept, now, cell)) continue;
             // D11 fix probe (run FF: 6,801 "surface" drops the log could not explain - the fact's key alone was said): old -> new
-            out.add((r.job().snap().copied(f) ? "" : MISS) + f.field() + (f.key() == null ? "" : " " + f.key()) + ": " + brief(kept) + " -> " + brief(now));
+            boolean copied = r.job().snap().copied(f);
+            String line = (copied ? "" : MISS) + f.field() + (f.key() == null ? "" : " " + f.key()) + ": " + brief(kept) + " -> " + brief(now);
+            switch (copied && gaps ? gapSort(f, kept, now, nodes) : Sort.STALE) {
+                case STALE -> out.add(line);
+                case NOTE -> notes.add(line + " (" + gapWords(nodes.loser(f), f, kept, now) + ")");
+                case IGNORED -> ignored.add(line + " (" + gapWords(nodes.loser(f), f, kept, now) + ")");
+            }
         }
         // job-own-aside-worker: an own chain read the bag less its held -d amount (PlannerWorker.resolve): compared like with like
         Map<String, Integer> start = startBag(r.job(), w);
         String bag = r.read().bagChanged(start);
         if (bag != null && baseBag != null && start.equals(baseBag)) bag = null;      // the bag of the take, unchanged since
         if (bag != null) out.add(bag);
-        return out;
+        return new Verdict(out, notes, ignored);
+    }
+
+    /** todo 6: what one changed fact does to a kept answer. */
+    enum Sort { STALE, NOTE, IGNORED }
+
+    /**
+     * todo 6 (design 06 A.2, A.3; pure): a changed fact of the winning plan is stale - but the feet, moved less than the
+     * walk of half the smallest known loss on the winning path (a move of d blocks changes any walk by at most d blocks'
+     * walk, the winner's and a loser's each), never under {@code planner.feetSlack}; a fact only losing ways read: stale
+     * when one lost by under {@code planner.gapS}, else a note when something new was seen there or a loss was not known,
+     * else ignored.
+     */
+    static Sort gapSort(PlanNodes.Fact f, Object kept, Object now, PlanNodes.FactNodes nodes) {
+        PlanNodes.Gap g = nodes.loser(f);
+        if (g == null) {
+            if ("feet".equals(f.field()) && kept instanceof int[] a && now instanceof int[] b && a.length >= 3 && b.length >= 3
+                    && dist(a, b) <= feetBound(nodes.minGap())) return Sort.IGNORED;
+            return Sort.STALE;
+        }
+        if (g.minKnown() < gapS()) return Sort.STALE;
+        if (g.unknown() || newSeen(f, kept, now)) return Sort.NOTE;
+        return Sort.IGNORED;
+    }
+
+    /** todo 6 (design A.3): the feet move tolerated with the smallest loss {@code minGap} (NaN: none known): its walk halved, at least planner.feetSlack. */
+    static double feetBound(double minGap) {
+        double slack = io.github.mojolowjo.entropybot.aa.brain.Tuning.get("planner.feetSlack");
+        if (Double.isNaN(minGap) || !(minGap > 0)) return slack;
+        double perBlock = io.github.mojolowjo.entropybot.aa.brain.Unit.seconds(1);
+        return perBlock > 0 ? Math.max(slack, minGap / (2 * perBlock)) : slack;
+    }
+
+    private static double dist(int[] a, int[] b) {
+        double dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    /** todo 6 (design A.2): a seen list that was empty and is not now - something new appeared (a fresh think, never ignored). */
+    static boolean newSeen(PlanNodes.Fact f, Object kept, Object now) {
+        return "seen".equals(f.field()) && (kept == null || kept instanceof List<?> a && a.isEmpty()) && now instanceof List<?> b && !b.isEmpty();
+    }
+
+    /** todo 6: the seconds a gap-check line is said with. */
+    static double gapS() { return io.github.mojolowjo.entropybot.aa.brain.Tuning.get("planner.gapS"); }
+
+    private static String gapWords(PlanNodes.Gap g, PlanNodes.Fact f, Object kept, Object now) {
+        if (g == null) return "the feet moved under the smallest loss's walk";
+        String lost = Double.isInfinite(g.minKnown()) ? "" : "lost by " + Math.round(g.minKnown()) + " s";
+        if (newSeen(f, kept, now)) return "seen for the first time" + (lost.isEmpty() ? "" : ", " + lost);
+        if (g.unknown()) return (lost.isEmpty() ? "" : lost + "; ") + "a way's loss not known";
+        return "only ways that lost read it, " + lost + " (planner.gapS " + Math.round(gapS()) + ")";
+    }
+
+    /** todo 6: kept answers by the gap check (any change ignored), answers kept with a note (asked again), probe counts. */
+    private long gapKept, gapNotes;
+
+    /** todo 6: the one line of a kept answer whose changes the gap check left out (rule 7: said with the numbers). */
+    private void sayGap(String key, long version, Verdict v) {
+        if (v.ignored().isEmpty() && v.notes().isEmpty()) return;
+        if (!v.notes().isEmpty()) gapNotes++;
+        else gapKept++;
+        log.accept("planner: trip " + key + ": answer " + version + " kept by the gap check: "
+                + (v.ignored().isEmpty() ? "" : v.ignored().size() + " change(s) left out (" + v.ignored().get(0) + ")")
+                + (v.ignored().isEmpty() || v.notes().isEmpty() ? "" : "; ")
+                + (v.notes().isEmpty() ? "" : v.notes().size() + " note(s), the planner is asked again (" + v.notes().get(0) + ")"));
     }
 
     /**
@@ -572,8 +674,8 @@ public final class PlannerPort implements BatchWay.Planner {
 
     /** The probe text: the last applied resolve's nodes and times, the drops, the requests in flight. */
     public String probe() {
-        return String.format(Locale.ROOT, "planner: %s, resolve %.1f ms (worker), apply %.1f ms, snapshot %.1f ms, applied %d, kept %d, dropped %d (+%d fetches), stood past the cap %d, taken after drops %d, in flight %d, position-only changes ignored %s",
-                lastStats.text(), lastResolveNs / 1e6, lastApplyNs / 1e6, lastSnapNs / 1e6, resolves, kepts, drops, fetches, caps, takes, worker.inFlight(),
+        return String.format(Locale.ROOT, "planner: %s, resolve %.1f ms (worker), apply %.1f ms, snapshot %.1f ms, applied %d, kept %d, dropped %d (+%d fetches), stood past the cap %d, taken after drops %d, in flight %d, kept by the gap check %d (+%d with a note), position-only changes ignored %s",
+                lastStats.text(), lastResolveNs / 1e6, lastApplyNs / 1e6, lastSnapNs / 1e6, resolves, kepts, drops, fetches, caps, takes, worker.inFlight(), gapKept, gapNotes,
                 IGNORED.isEmpty() ? "none" : new java.util.TreeMap<>(IGNORED));     // structural: ns per ms
     }
 
