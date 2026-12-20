@@ -44,6 +44,7 @@ class D6WorkerTest {
         // todo 6: these assert D6's exact rule (every read fact drops a kept answer; the applied trip is the old resolve of
         // its moment) - the gap check keeps an answer when only a way that lost by the margin changed (its own test below)
         Tuning.set("planner.gapCheck", 0);
+        Tuning.set("planner.offers", 0);
     }
 
     @AfterEach
@@ -141,6 +142,7 @@ class D6WorkerTest {
     @Test
     void todo6_aLosingTreesWalkChangedWhileThinking_theGapCheckKeepsTheResult_saidWithItsGap() throws InterruptedException {
         Tuning.set("planner.gapCheck", 1);
+        Tuning.set("planner.offers", 1);
         data();
         Live live = new Live();
         List<String> log = new ArrayList<>();

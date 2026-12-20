@@ -118,8 +118,8 @@ public final class PlannerPort implements BatchWay.Planner {
         Set<String> appliedKept;
         /** 0.39.z78 D6 (run DT): an order's own chain request (null: the trip's legs) - asked and applied as the legs are. */
         BatchWay.OwnAsk own, appliedOwn;
-        /** todo 6: the applied answer stands in on a gap-check note (asked again), not a rule 7 take. */
-        boolean noted;
+        /** todo 6: the applied answer whose gap-check note was said and asked again (once per answer). */
+        long notedVersion = -1;
     }
 
     /** structural: results of one trip dropped in a row before the trip stands with the reason (a fetch round or two is normal) */
@@ -185,7 +185,30 @@ public final class PlannerPort implements BatchWay.Planner {
         NeedChain.Legs l = ask0(key, pb, kept, own, w, live);
         if (!NeedChain.thinking(l.chain())) return l;
         NeedChain.Legs t = taken(states.get(key), pb, kept, own, w, live);
-        return t != null ? t : l;
+        if (t != null) return t;
+        NeedChain.Legs k = standIn(states.get(key), pb, kept, own, w, live);
+        return k != null ? k : l;
+    }
+
+    /**
+     * todo 6 (design 06 B.4, planner.offers; game 2026-12-20 iron: the trip stood 6 min on "the planner waits on its
+     * answer" while the background answers kept dropping): the answer last applied for this very request keeps running
+     * while the planner thinks - each tick it is checked by the gap check against the facts now; while it holds it is
+     * served, the background answer only replaces it when one holds. A stale one is let go (the stand, as before).
+     */
+    private NeedChain.Legs standIn(State s, Playbook pb, Set<String> kept, BatchWay.OwnAsk own, NeedChain.World w, Map<PlanNodes.Fact, Object> live) {
+        if (s == null || s.applied == null || s.appliedLive != null || io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.offers") == 0) return null;
+        if (!(Deep.equal(pb, s.appliedPb) && Deep.equal(kept, s.appliedKept) && Deep.equal(own, s.appliedOwn))) return null;
+        Verdict vd = epochHolds(s.applied, w) ? verdict(s.applied, w, live, null, null) : new Verdict(List.of("game data"), List.of(), List.of());
+        if (!vd.kept()) {
+            s.applied = null;
+            return null;
+        }
+        s.applied.read().runEffects(w.path());
+        kepts++;
+        long v = s.applied.job().version();
+        served(v, true, "planner answer " + v + " standing in while the planner thinks (its facts hold by the gap check)");
+        return NeedChain.fresh(s.applied.legs());
     }
 
     /** The taken answer of {@code s} for this request while the facts stay as they were at its take; null: none, or ended (forgotten). */
@@ -204,7 +227,7 @@ public final class PlannerPort implements BatchWay.Planner {
         s.applied.read().runEffects(w.path());
         kepts++;
         long v = s.applied.job().version();
-        served(v, s.noted, "planner answer " + v + (s.noted ? " kept by the gap check, standing in while the planner is asked again" : " taken stale (rule 7), standing in"));
+        served(v, false, "planner answer " + v + " taken stale (rule 7), standing in");
         return NeedChain.fresh(s.applied.legs());
     }
 
@@ -262,13 +285,10 @@ public final class PlannerPort implements BatchWay.Planner {
                 long a0 = System.nanoTime();
                 r.read().runEffects(w.path());
                 laps.split("apply", System.nanoTime() - a0);
-                // todo 6 (design A.2): a note keeps the answer and asks again - kept as a taken one is, on the facts of now
-                boolean note = !take && !vd.notes().isEmpty();
-                if (!take) sayGap(key, r.job().version(), vd);
+                if (!take && vd.notes().isEmpty()) sayGap(key, r.job().version(), vd);    // todo 6 (a note is said when it asks again)
                 s.applied = r;
-                s.appliedLive = take || note ? new HashMap<>(live) : null;     // job-planner-stick: a taken answer is kept on the facts it was taken on
-                s.noted = note;
-                s.appliedBag = take || note ? startBag(r.job(), w) : null;
+                s.appliedLive = take ? new HashMap<>(live) : null;     // job-planner-stick: a taken answer is kept on the facts it was taken on
+                s.appliedBag = take ? startBag(r.job(), w) : null;
                 s.appliedPb = pb;
                 s.appliedKept = Set.copyOf(kept);
                 s.appliedOwn = own;
@@ -319,24 +339,22 @@ public final class PlannerPort implements BatchWay.Planner {
                 long c0 = System.nanoTime();
                 Verdict vd = epochHolds(s.applied, w) ? verdict(s.applied, w, live, null, null) : new Verdict(List.of("game data"), List.of(), List.of());
                 io.github.mojolowjo.entropybot.aa.core.TickLaps.AA.split("check", System.nanoTime() - c0);
-                if (vd.kept()) {
+                long v = s.applied.job().version();
+                if (vd.kept() && (vd.notes().isEmpty() || v == s.notedVersion)) {
                     long a0 = System.nanoTime();
                     s.applied.read().runEffects(w.path());
                     io.github.mojolowjo.entropybot.aa.core.TickLaps.AA.split("apply", System.nanoTime() - a0);
                     kepts++;
-                    long v = s.applied.job().version();
-                    // todo 6: a note asks again (the next ask sends the request; this answer stands in, as a taken one)
-                    if (!vd.notes().isEmpty()) {
-                        sayGap(key, v, vd);
-                        s.appliedLive = new HashMap<>(live);
-                        s.appliedBag = startBag(s.applied.job(), w);
-                        s.noted = true;
-                    }
                     served(v, true, "planner answer " + v + " (kept: its facts hold" + (vd.ignored().isEmpty() && vd.notes().isEmpty() ? "" : " by the gap check") + ")");
                     return NeedChain.fresh(s.applied.legs());
                 }
                 s.keys = s.applied.read().facts().keySet();
-                s.applied = null;
+                if (vd.kept()) {
+                    // todo 6 (design A.2 note, B.4 offer): kept, and the planner asked again in the background - once per
+                    // answer; this answer stands in (standIn) until one that holds lands
+                    sayGap(key, v, vd);
+                    s.notedVersion = v;
+                } else s.applied = null;
             }
             s.dropsInRow = 0;
             s.dropReason = null;
