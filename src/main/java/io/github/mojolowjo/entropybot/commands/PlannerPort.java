@@ -618,7 +618,11 @@ public final class PlannerPort implements BatchWay.Planner {
         if (a instanceof NeedChain.Spot x && b instanceof NeedChain.Spot y)
             return Deep.equal(noDist(x), noDist(y)) && (x.dist() > io.github.mojolowjo.entropybot.aa.moves.Step.Collect.MINE_SIGHT) == (y.dist() > io.github.mojolowjo.entropybot.aa.moves.Step.Collect.MINE_SIGHT);
         if (a instanceof NeedChain.CaveWay x && b instanceof NeedChain.CaveWay y) return Deep.equal(noDist(x), noDist(y)) && sameBag(x.more(), y.more());
-        if (a instanceof NeedChain.Rooms x && b instanceof NeedChain.Rooms y) return java.util.Objects.equals(x.hereFailed(), y.hereFailed()) && sameBag(x.cells(), y.cells());
+        // todo 6 (game 2026-12-20, armor: 310 of 1031 drops "rooms", the cells the bot stood on growing as it walks): the
+        // planner reads the cells only when placing near the bot failed here (NeedChain.roomWalk under hereFailed) -
+        // with no such failure on either side the cells are not part of any answer
+        if (a instanceof NeedChain.Rooms x && b instanceof NeedChain.Rooms y)
+            return java.util.Objects.equals(x.hereFailed(), y.hereFailed()) && (x.hereFailed() == null || sameBag(x.cells(), y.cells()));
         // review: a list's head is the chain's first pick (the nearest, NeedChain's "first"): the same cell must head both;
         // the rest is a bag (its order is by distance)
         if (a instanceof List<?> x && b instanceof List<?> y && placeList(x) && placeList(y))

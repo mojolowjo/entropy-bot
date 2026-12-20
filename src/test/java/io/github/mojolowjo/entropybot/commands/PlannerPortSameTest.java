@@ -73,7 +73,9 @@ class PlannerPortSameTest {
         var b = new NeedChain.Rooms(List.of(new Spot(-17, 70, 25, 2.0, null), new Spot(-3, 72, -2, 3.61, null)), null);
         assertTrue(PlannerPort.same(rooms, a, b));
         assertFalse(PlannerPort.same(rooms, a, new NeedChain.Rooms(a.cells(), "here failed")), "a room failed here");
-        assertFalse(PlannerPort.same(rooms, a, new NeedChain.Rooms(List.of(a.cells().get(0)), null)), "a room gone");
+        assertTrue(PlannerPort.same(rooms, a, new NeedChain.Rooms(List.of(a.cells().get(0)), null)), "todo 6: no failure here - the cells are read by no answer");
+        var fa = new NeedChain.Rooms(a.cells(), "here failed");
+        assertFalse(PlannerPort.same(rooms, fa, new NeedChain.Rooms(List.of(a.cells().get(0)), "here failed")), "a room gone while placing here failed");
     }
 
     @Test
