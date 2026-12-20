@@ -3937,7 +3937,9 @@ public final class NeedChain {
         for (Trial t : trials) {
             if (t == win) continue;
             boolean known = winKnown && t.fail() == null && !t.stuck() && t.alt().rate == null;
-            f.losers.put(List.of(ordinal, t.index(), t.alt().label), known ? t.seconds() - win.seconds() : Double.NaN);
+            double gap = known ? t.seconds() - win.seconds() : Double.NaN;
+            // review 3: a win on the tie rule (work, tier, held-back stand) at more seconds is no measured loss: not known
+            f.losers.put(List.of(ordinal, t.index(), t.alt().label), gap >= 0 ? gap : Double.NaN);
         }
     }
 

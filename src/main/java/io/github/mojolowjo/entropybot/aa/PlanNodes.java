@@ -448,21 +448,22 @@ public final class PlanNodes {
         Map<Fact, Gap> out = new LinkedHashMap<>();
         Set<Fact> winner = new HashSet<>();
         double[] min = {Double.NaN};
-        walkGaps(root, WINNER, out, winner, min, Collections.newSetFromMap(new IdentityHashMap<>()));
+        walkGaps(root, WINNER, out, winner, min, Collections.newSetFromMap(new IdentityHashMap<>()), new IdentityHashMap<>());
         for (Fact f : winner) out.remove(f);
         return new Gaps(out, min[0]);
     }
 
-    private static void walkGaps(Node n, double gap, Map<Fact, Gap> out, Set<Fact> winner, double[] min, Set<Node> onWinner) {
+    private static void walkGaps(Node n, double gap, Map<Fact, Gap> out, Set<Fact> winner, double[] min, Set<Node> onWinner, Map<Node, Set<Double>> onLoser) {
         if (gap == WINNER) {
             if (!onWinner.add(n)) return;
             winner.addAll(n.reads.keySet());
-        } else for (Fact f : n.reads.keySet()) out.merge(f, new Gap(Double.POSITIVE_INFINITY, false).with(gap), (a, b) -> a.with(gap));
+        } else if (!onLoser.computeIfAbsent(n, k -> new HashSet<>()).add(gap)) return;     // review 4: a reused node once per gap
+        else for (Fact f : n.reads.keySet()) out.merge(f, new Gap(Double.POSITIVE_INFINITY, false).with(gap), (a, b) -> a.with(gap));
         for (var e : n.children.entrySet()) {
             Double lost = n.losers.get(e.getKey());
             double g = lost == null ? gap : combine(gap, lost);
             if (gap == WINNER && lost != null && !Double.isNaN(lost)) min[0] = Double.isNaN(min[0]) ? lost : Math.min(min[0], lost);
-            for (Node k : e.getValue()) walkGaps(k, g, out, winner, min, onWinner);
+            for (Node k : e.getValue()) walkGaps(k, g, out, winner, min, onWinner, onLoser);
         }
     }
 

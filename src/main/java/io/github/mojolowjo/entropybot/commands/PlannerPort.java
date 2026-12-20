@@ -406,7 +406,9 @@ public final class PlannerPort implements BatchWay.Planner {
             // D11 fix probe (run FF: 6,801 "surface" drops the log could not explain - the fact's key alone was said): old -> new
             boolean copied = r.job().snap().copied(f);
             String line = (copied ? "" : MISS) + f.field() + (f.key() == null ? "" : " " + f.key()) + ": " + brief(kept) + " -> " + brief(now);
-            switch (copied && gaps ? gapSort(f, kept, now, nodes) : Sort.STALE) {
+            // review 2: the feet bound is the drift from where the answer was priced (its own read), never from a rebased take
+            Object from = "feet".equals(f.field()) ? PlanNodes.unboxed(e.getValue()) : kept;
+            switch (copied && gaps ? gapSort(f, from, now, nodes) : Sort.STALE) {
                 case STALE -> out.add(line);
                 case NOTE -> notes.add(line + " (" + gapWords(nodes.loser(f), f, kept, now) + ")");
                 case IGNORED -> ignored.add(line + " (" + gapWords(nodes.loser(f), f, kept, now) + ")");
@@ -438,8 +440,31 @@ public final class PlannerPort implements BatchWay.Planner {
             return Sort.STALE;
         }
         if (g.minKnown() < gapS()) return Sort.STALE;
-        if (g.unknown() || newSeen(f, kept, now)) return Sort.NOTE;
+        if (g.unknown() || newSeen(f, kept, now) || closes(kept, now, g.minKnown() - gapS())) return Sort.NOTE;
         return Sort.IGNORED;
+    }
+
+    /**
+     * todo 6 review 1: a change that might let a loser win by the margin - a walk price or estimate cheaper by more than
+     * {@code room} seconds (its loss less the margin), a priced walk that was not priced, a seen spot that was not there
+     * (by place, step 05's rule): a note (the answer stays, the planner is asked again), never ignored. Pure.
+     */
+    static boolean closes(Object kept, Object now, double room) {
+        if (kept instanceof io.github.mojolowjo.entropybot.aa.PathPrice.Answer a && now instanceof io.github.mojolowjo.entropybot.aa.PathPrice.Answer b) {
+            if (b.walk() == null) return false;
+            if (a.walk() == null) return true;
+            return a.walk().seconds() - b.walk().seconds() > room;
+        }
+        if (kept instanceof Number a && now instanceof Number b) return a.doubleValue() - b.doubleValue() > room;
+        if (kept instanceof List<?> a && now instanceof List<?> b) {
+            for (Object o : b) {
+                if (!(o instanceof NeedChain.Spot x)) continue;
+                boolean there = false;
+                for (Object k : a) if (k instanceof NeedChain.Spot y && y.x() == x.x() && y.y() == x.y() && y.z() == x.z()) { there = true; break; }
+                if (!there) return true;
+            }
+        }
+        return false;
     }
 
     /** todo 6 (design A.3): the feet move tolerated with the smallest loss {@code minGap} (NaN: none known): its walk halved, at least planner.feetSlack. */
