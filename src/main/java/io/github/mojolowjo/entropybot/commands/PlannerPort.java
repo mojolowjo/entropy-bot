@@ -437,6 +437,11 @@ public final class PlannerPort implements BatchWay.Planner {
         if (g == null) {
             if ("feet".equals(f.field()) && kept instanceof int[] a && now instanceof int[] b && a.length >= 3 && b.length >= 3
                     && dist(a, b) <= feetBound(nodes.minGap())) return Sort.IGNORED;
+            // game 2026-12-20 (iron, first 9 min: 53 of 178 drops "estimate [1, 75, -1]: 0.62 -> 0.55", the need's ranking
+            // reads Baritone's estimate FROM THE FEET): the same bound in seconds - a feet move under the bound changes an
+            // estimate by at most that walk; a change past it (or to or from not known) is stale
+            if ("estimate".equals(f.field()) && kept instanceof Number a && now instanceof Number b && Double.isFinite(a.doubleValue())
+                    && Double.isFinite(b.doubleValue()) && Math.abs(a.doubleValue() - b.doubleValue()) <= estimateBound(nodes.minGap())) return Sort.IGNORED;
             return Sort.STALE;
         }
         if (g.minKnown() < gapS()) return Sort.STALE;
@@ -475,6 +480,9 @@ public final class PlannerPort implements BatchWay.Planner {
         return perBlock > 0 ? Math.max(slack, minGap / (2 * perBlock)) : slack;
     }
 
+    /** The estimate change tolerated: the feet bound's walk in seconds (half the smallest loss, at least planner.feetSlack blocks' walk). */
+    static double estimateBound(double minGap) { return feetBound(minGap) * io.github.mojolowjo.entropybot.aa.brain.Unit.seconds(1); }
+
     private static double dist(int[] a, int[] b) {
         double dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
@@ -489,7 +497,7 @@ public final class PlannerPort implements BatchWay.Planner {
     static double gapS() { return io.github.mojolowjo.entropybot.aa.brain.Tuning.get("planner.gapS"); }
 
     private static String gapWords(PlanNodes.Gap g, PlanNodes.Fact f, Object kept, Object now) {
-        if (g == null) return "the feet moved under the smallest loss's walk";
+        if (g == null) return "feet".equals(f.field()) ? "the feet moved under the smallest loss's walk" : "an estimate from the feet moved under the smallest loss's walk";
         String lost = Double.isInfinite(g.minKnown()) ? "" : "lost by " + Math.round(g.minKnown()) + " s";
         if (newSeen(f, kept, now)) return "seen for the first time" + (lost.isEmpty() ? "" : ", " + lost);
         if (g.unknown()) return (lost.isEmpty() ? "" : lost + "; ") + "a way's loss not known";

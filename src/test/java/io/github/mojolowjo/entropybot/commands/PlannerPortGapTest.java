@@ -83,6 +83,16 @@ class PlannerPortGapTest {
         assertEquals(PlannerPort.Sort.STALE, PlannerPort.gapSort(FEET, new int[]{0, 64, 0}, new int[]{far + 2, 64, 0}, nodes(40)));
     }
 
+    @Test
+    void winnerEstimate_toleratedUnderTheFeetBoundsWalk() {
+        var est = f("estimate", "[1, 75, -1]");
+        double perBlock = io.github.mojolowjo.entropybot.aa.brain.Unit.seconds(1);
+        assertEquals(6 * perBlock, PlannerPort.estimateBound(Double.NaN), 1e-9);
+        assertEquals(PlannerPort.Sort.IGNORED, PlannerPort.gapSort(est, 0.62, 0.55, nodes(Double.NaN)), "the game's 0.07 s drift");
+        assertEquals(PlannerPort.Sort.STALE, PlannerPort.gapSort(est, 0.6, 0.6 + 6 * perBlock + 0.1, nodes(Double.NaN)), "past the bound");
+        assertEquals(PlannerPort.Sort.STALE, PlannerPort.gapSort(est, Double.NaN, 0.5, nodes(Double.NaN)), "from not known");
+    }
+
     /** A worker result that read {@code facts} with the tree {@code n} (no bag read), its snapshot holding each fact. */
     static PlannerWorker.Done done(Map<PlanNodes.Fact, Object> facts, PlanNodes.FactNodes n, NeedChain.World w) {
         NeedChain.Read read = new NeedChain.Read(new LinkedHashMap<>(facts), Map.of(), Map.of(), null, List.of(), PlanNodes.Stats.NONE, n);
