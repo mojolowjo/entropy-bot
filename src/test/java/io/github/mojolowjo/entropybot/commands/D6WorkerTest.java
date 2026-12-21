@@ -45,6 +45,9 @@ class D6WorkerTest {
         // its moment) - the gap check keeps an answer when only a way that lost by the margin changed (its own test below)
         Tuning.set("planner.gapCheck", 0);
         Tuning.set("planner.offers", 0);
+        // todo 6b B4: a walk price that landed keeps the answer and asks again (a note) - the exact rule holds with it off;
+        // its twin below holds the rule with it on: the trip reaches the resolve of the facts now once the asked answer lands
+        Tuning.set("planner.awaitedPrices", 0);
     }
 
     @AfterEach
@@ -226,6 +229,34 @@ class D6WorkerTest {
             applied++;
         }
         assertEquals(24, applied);
+    }
+
+    @Test
+    void todo6b_awaitedPricesOn_theTripReachesTheResolveOfTheFactsNow() throws InterruptedException {
+        Tuning.set("planner.awaitedPrices", 1);
+        data();
+        Live live = new Live();
+        PlannerWorker worker = new PlannerWorker();
+        PlannerPort port = new PlannerPort(worker, () -> 0, l -> {});
+        Playbook pb = Playbook.derive(KIT, Playbook.facts(live.world(), null));
+        Random r = new Random(7);
+        for (int i = 0; i < 24; i++) {
+            switch (r.nextInt(4)) {
+                case 0 -> live.walks.put((r.nextBoolean() ? 12 : 25) + ",64,0", PathPrice.Answer.priced(new PathPrice.Walk(1 + r.nextInt(60))));
+                case 1 -> live.walks.put("12,64,0", r.nextBoolean() ? PathPrice.Answer.computing(null) : PathPrice.Answer.unreachable("no path"));
+                case 2 -> live.bag.put("minecraft:coal", 2 + r.nextInt(8));
+                default -> live.walks.clear();
+            }
+            NeedChain.Legs l = untilApplied(port, worker, pb, live, 30);
+            World now = live.world();
+            // a kept answer whose awaited price landed stands while the planner is asked again; its answer replaces it
+            for (int k = 0; k < 20 && !Deep.equal(l, PlanNodes.old(() -> NeedChain.resolvePlaybookLegs(pb, now))); k++) {
+                long seen = worker.landed();
+                if (worker.inFlight() > 0) awaitLanding(worker, seen);
+                l = untilApplied(port, worker, pb, live, 30);
+            }
+            assertTrue(Deep.equal(l, PlanNodes.old(() -> NeedChain.resolvePlaybookLegs(pb, now))), "round " + i + ": the trip reaches the resolve on the facts now");
+        }
     }
 
     @Test

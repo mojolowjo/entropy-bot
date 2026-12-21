@@ -1788,6 +1788,33 @@ public final class NeedChain {
          */
         public String bagChanged(Map<String, Integer> start) { return NeedChain.bagChanged(start, bag, scans, wholeBag); }
 
+        /**
+         * todo 6b B5 (design 06b part 3): every bag word whose count differs on {@code start} from what the resolve read -
+         * word -> {read, now} (0: none) - the words it read, the words a scan of it found or finds now, the whole bag where
+         * it read that. Empty while {@link #bagChanged(Map)} is null.
+         */
+        public Map<String, int[]> bagDiffs(Map<String, Integer> start) {
+            Map<String, int[]> out = new LinkedHashMap<>();
+            for (var e : bag.entrySet()) {
+                Integer now = start.get(e.getKey());
+                if (!java.util.Objects.equals(now, e.getValue())) out.put(e.getKey(), new int[]{e.getValue() == null ? 0 : e.getValue(), now == null ? 0 : now});
+            }
+            for (var e : scans.entrySet()) {
+                Set<String> then = new java.util.HashSet<>(e.getValue().words());
+                for (String k : start.keySet()) if (e.getValue().test().test(k) && !then.contains(k)) out.putIfAbsent(k, new int[]{0, start.get(k)});
+                for (String k : then) if (!start.containsKey(k)) out.putIfAbsent(k, new int[]{1, 0});    // structural: a scan read the word as there
+            }
+            if (wholeBag != null) {
+                Set<String> keys = new java.util.LinkedHashSet<>(wholeBag.keySet());
+                keys.addAll(start.keySet());
+                for (String k : keys) {
+                    Integer a = wholeBag.get(k), b = start.get(k);
+                    if (!java.util.Objects.equals(a, b)) out.putIfAbsent(k, new int[]{a == null ? 0 : a, b == null ? 0 : b});
+                }
+            }
+            return out;
+        }
+
         /** Runs the kept effects (the strip yield facts, the ranked-out walks) on the client tick, {@code path} the live provider. */
         public void runEffects(PathPrice path) { for (PlanNodes.Effect e : effects) e.run(path); }
 
