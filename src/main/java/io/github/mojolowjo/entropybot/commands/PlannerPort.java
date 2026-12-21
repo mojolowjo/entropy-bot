@@ -356,7 +356,13 @@ public final class PlannerPort implements BatchWay.Planner {
             List<String> changed = vd.stale();
             laps.split("check", System.nanoTime() - t0);
             vd.changes().forEach((k, n) -> changesByKind.merge(k, n, Integer::sum));       // todo 6b B0: every change a worker answer met
-            s.keys = r.read().facts().keySet();
+            boolean fetchRound = false;
+            for (String c : changed) fetchRound |= c.startsWith(MISS);
+            // todo 13 part F (armor 13 game: 428 fetch asks, the same "(41 keys kept)" round again and again): a fetch round's
+            // read set is what the resolve read with facts missing - a branch it could not see into. Its keys are added to the
+            // copy's keys, never put in their place, so the next round holds both sides and the rounds settle; an answer that
+            // is taken or dropped for a moved fact starts the keys again from its own read set
+            s.keys = fetchRound && !s.keys.isEmpty() ? union(new java.util.HashSet<>(s.keys), r.read().facts().keySet()) : r.read().facts().keySet();
             // job-freeze (run JAP: 293 results in a row dropped, the trip stood 2:28 until it parked): results dropped
             // planner.dropsBeforeTake times in a row - this answer is taken, said once (rule 7: a planner that cannot
             // settle says so and acts). A fetch (a fact the snapshot lacked) is never counted: its next round settles it.
