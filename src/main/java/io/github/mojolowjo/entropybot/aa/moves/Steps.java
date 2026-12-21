@@ -1136,7 +1136,10 @@ public final class Steps {
     }
 
     /** todo 13: planner.oneDoor (D1, D2). */
-    public static boolean oneDoor() { return io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.oneDoor") != 0; }
+    public static boolean oneDoor() {
+        // review (Sonnet 1, finding 6): the door is one with the take rule - planner.takeIfWorks 0 restores 06b whatever this says
+        return io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.oneDoor") != 0 && io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.takeIfWorks") != 0;
+    }
 
     /** 0.39.z77 seen: the seen fact whose re-price waited on its walk's price ({@link FactChange#SEEN_WAITS}), null: none. */
     private FactChange.Fact seenWait;
@@ -1976,7 +1979,7 @@ public final class Steps {
 
     /** One tick: follows the running step. Returns the phase after it. */
     public Phase tick(long tick) {
-        if (phase == Phase.RUNNING && !paused && idx >= 0 && idx < steps.size() && steps.get(idx) instanceof Step.AwaitPaths && tick > now)
+        if (phase == Phase.RUNNING && !paused && idx >= 0 && idx < steps.size() && steps.get(idx) instanceof Step.AwaitPaths && now > 0 && tick > now)
             STOOD_TICKS.addAndGet(tick - now);            // todo 13 (commit 1): the seconds the bot stood for prices
         now = tick;
         if (phase != Phase.RUNNING || paused) return phase;

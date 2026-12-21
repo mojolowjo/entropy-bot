@@ -93,4 +93,31 @@ class AnswerWorksTest {
         assertEquals(1, AnswerWorks.indexOf(PLAN, new Step.Collect("raw_iron", 4, new int[]{59, 13, 35})));
         assertEquals(-1, AnswerWorks.indexOf(PLAN, new Step.Collect("raw_iron", 4, new int[]{1, 2, 3})));
     }
+
+    /** Review (Sonnet 1, finding 4): a seen list is the nearest spots - a spot past its edge now may still be there. */
+    @Test void w2_aSpotPastTheNearestWindowIsNotGone() {
+        Map<PlanNodes.Fact, Object> now = kept();
+        now.put(IRON, List.of(new NeedChain.Spot(5, 12, 5, 8, "minecraft:iron_ore", 4, "minecraft:raw_iron", 0, false, 0, null, 0)));
+        assertNull(AnswerWorks.check(PLAN, USES, BAG, kept(), now, 0), "the list now ends at 8 m, the spot was 20 m: past the window");
+        now.put(IRON, List.of(new NeedChain.Spot(5, 12, 5, 30, "minecraft:iron_ore", 4, "minecraft:raw_iron", 0, false, 0, null, 0)));
+        assertNotNull(AnswerWorks.check(PLAN, USES, BAG, kept(), now, 0), "the list reaches 30 m and lacks it: gone");
+    }
+
+    /** Review (Sonnet 1, finding 5): the running step's own walk going unreachable is its own failure, not W4's. */
+    @Test void w4_theRunningWalksOwnPriceIsNotJudged() {
+        Map<PlanNodes.Fact, Object> now = kept();
+        now.put(WALK, PathPrice.Answer.unreachable("no path"));
+        List<Step> plan = List.of(new Step.Walk(59, 13, 35, 3), new Step.Craft("minecraft:stick", 4, false));
+        List<Map<String, Integer>> uses = java.util.Arrays.asList(null, Map.of("minecraft:oak_planks", 2));
+        assertNull(AnswerWorks.check(plan, uses, BAG, kept(), now, 0, true), "the walk runs");
+        assertNotNull(AnswerWorks.check(plan, uses, BAG, kept(), now, 0, false), "not yet running: judged");
+    }
+
+    /** Review (Sonnet 1, finding 2): two equal steps, the second running - the runner's index picks it. */
+    @Test void twoEqualSteps_theRunnersIndexPicksTheRunningOne() {
+        Step c = new Step.Craft("minecraft:stick", 4, false);
+        List<Step> plan = List.of(c, new Step.Walk(1, 2, 3, 0), new Step.Craft("minecraft:stick", 4, false));
+        assertEquals(2, AnswerWorks.indexOf(plan, c, 2));
+        assertEquals(0, AnswerWorks.indexOf(plan, c, 1), "the hint is not that step: the first equal one");
+    }
 }

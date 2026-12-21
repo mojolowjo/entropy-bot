@@ -372,7 +372,8 @@ public final class PlannerPort implements BatchWay.Planner {
             s.dropReason = why;
             s.sameDropsInRow = why == null ? 0 : s.sameDropsInRow + 1;
             // todo 13: with planner.takeIfWorks the rule-7 take is gone - an answer that works is taken, one that does not never is
-            boolean take = !takeIfWorks() && why != null && s.sameDropsInRow > dropsBeforeTake();
+            // review (Sonnet 1, finding 1): an answer with no steps keeps the old rule, its rule-7 take included
+            boolean take = (!takeIfWorks() || !hasSteps(r)) && why != null && s.sameDropsInRow > dropsBeforeTake();
             if (take) {
                 log.accept("planner: trip " + key + ": the facts kept changing " + (s.sameDropsInRow - 1) + " times (last: " + first
                         + "); this answer is taken (rule 7)");
@@ -1080,8 +1081,7 @@ public final class PlannerPort implements BatchWay.Planner {
         }
         // an answer with no steps (no way, too large, a park) has nothing that works: any fact it read moving asks again,
         // as before (PlanBudgetTest: a tree seen deep in the cut tree)
-        NeedChain.Chain ch = r.legs() == null ? null : r.legs().chain();
-        if (ch == null || ch.steps() == null || ch.steps().isEmpty()) return vd;
+        if (!hasSteps(r)) return vd;
         String why = works(r, w, live, pr, applied);
         List<String> ignored = new ArrayList<>(vd.ignored());
         if (why != null) return new Verdict(List.of("does not work: " + why), vd.notes(), ignored, List.of(FactKinds.Kind.BROKEN), vd.noteKinds(), vd.changes(), vd.progressFacts());
@@ -1106,8 +1106,11 @@ public final class PlannerPort implements BatchWay.Planner {
         if (ch == null) return null;
         int from = 0;
         boolean running = false;
-        if (applied && pr != null && pr.healthy()) {
-            int i = AnswerWorks.indexOf(ch.steps(), pr.running());
+        // review (Sonnet 1, finding 3): an applied answer with no healthy progress (between runs, a gap) is not judged - its
+        // done steps would be dry-run against a bag they already spent; the steps' own checks are
+        if (applied && (pr == null || !pr.healthy())) return null;
+        if (applied) {
+            int i = AnswerWorks.indexOf(ch.steps(), pr.running(), pr.index());
             if (i < 0) {
                 unmatched++;                 // the running step is not one of this answer's (another order's, or expanded): nothing judged, its steps' own checks are
                 return AnswerWorks.check(ch.steps(), ch.uses(), null, kept, live, ch.steps().size());
@@ -1126,6 +1129,11 @@ public final class PlannerPort implements BatchWay.Planner {
 
     /** todo 13 A2: the fields of the facts fetch rounds found missing from the copy, summed. */
     private final Map<String, Integer> fetchFields = new java.util.TreeMap<>();
+
+    static boolean hasSteps(PlannerWorker.Done r) {
+        NeedChain.Chain ch = r.legs() == null ? null : r.legs().chain();
+        return ch != null && ch.steps() != null && !ch.steps().isEmpty();
+    }
 
     static int moved(Verdict vd) {
         int n = 0;

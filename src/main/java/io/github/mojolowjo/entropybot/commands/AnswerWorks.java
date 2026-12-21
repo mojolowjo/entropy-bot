@@ -51,7 +51,8 @@ public final class AnswerWorks {
         int start = Math.max(0, from);
         // W4: a walk the steps take (its cell is a step's cell) that was a walk is no walk now; a losing way's walk is not judged
         java.util.Set<List<Integer>> cells = new java.util.HashSet<>();
-        for (int i = start; i < steps.size(); i++) {
+        // review (Sonnet 1, finding 5): the running step's own walk is its own check (its end, its failure), never W4's
+        for (int i = running ? start + 1 : start; i < steps.size(); i++) {
             List<Integer> c = Steps.wantedCell(steps.get(i));
             if (c != null) cells.add(c);
         }
@@ -100,8 +101,15 @@ public final class AnswerWorks {
     }
 
     /** The index of {@code running} in {@code steps} (by value, arrays by content), -1: not one of them. Pure. */
-    public static int indexOf(List<Step> steps, Step running) {
+    public static int indexOf(List<Step> steps, Step running) { return indexOf(steps, running, -1); }
+
+    /**
+     * As above; {@code hint}: the runner's own index - taken when the step there is the running one (review, Sonnet 1,
+     * finding 2: two equal steps in one chain, the second running, matched the first). Pure.
+     */
+    public static int indexOf(List<Step> steps, Step running, int hint) {
         if (steps == null || running == null) return -1;
+        if (hint >= 0 && hint < steps.size() && io.github.mojolowjo.entropybot.aa.Deep.equal(steps.get(hint), running)) return hint;
         for (int i = 0; i < steps.size(); i++) if (io.github.mojolowjo.entropybot.aa.Deep.equal(steps.get(i), running)) return i;
         return -1;
     }
@@ -112,9 +120,25 @@ public final class AnswerWorks {
             if (!"seen".equals(e.getKey().field()) || !(e.getValue() instanceof List<?> was) || !now.containsKey(e.getKey())) continue;
             if (!has(was, cell)) continue;
             Object n = now.get(e.getKey());
-            if (!(n instanceof List<?> is) || !has(is, cell)) return "seen " + e.getKey().key();
+            // review (Sonnet 1, finding 4; 06b: a seen list is the nearest spots, a window that slides as the bot walks): gone
+            // only when the list now still reaches as far as the spot was - a spot past the window's edge may still be there
+            if (!(n instanceof List<?> is) || !has(is, cell) && reaches(is, distAt(was, cell))) return "seen " + e.getKey().key();
         }
         return null;
+    }
+
+    /** The spot's distance at {@code cell} in {@code spots} (as read), NaN: none. */
+    private static double distAt(List<?> spots, List<Integer> cell) {
+        for (Object o : spots)
+            if (o instanceof NeedChain.Spot sp && sp.x() == cell.get(0) && sp.y() == cell.get(1) && sp.z() == cell.get(2)) return sp.dist();
+        return Double.NaN;
+    }
+
+    /** The list holds a spot at least {@code d} away (or is empty: nothing seen at all). NaN: not known, judged as reaching. */
+    private static boolean reaches(List<?> spots, double d) {
+        if (spots.isEmpty() || Double.isNaN(d)) return true;
+        for (Object o : spots) if (o instanceof NeedChain.Spot sp && sp.dist() >= d) return true;
+        return false;
     }
 
     private static boolean has(List<?> spots, List<Integer> cell) {
