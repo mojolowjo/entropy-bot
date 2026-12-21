@@ -113,6 +113,7 @@ class D6ReplayTest {
         // todo 5: this test holds D6's exact rule (an applied trip equals the resolve on the facts now, every distance too);
         // planner.factsNoPosition 1 lets an answer from a few blocks back stand (its "walk to the known table 14 m" vs 15 m now)
         Tuning.set("planner.factsNoPosition", 0);
+        Tuning.set("planner.takeIfWorks", 0);           // todo 13: the exact rule (its twin: AnswerWorksPortTest)
         Z77PlaybookTest.data();
         PlanNodes.forgetMine();
         PlanNodes.on(true);

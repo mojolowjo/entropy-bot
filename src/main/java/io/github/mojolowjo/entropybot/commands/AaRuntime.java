@@ -2647,7 +2647,8 @@ public final class AaRuntime implements JobPort {
         long v = LivePathPrice.INSTANCE.landed();
         if (v == pathLandedSeen) return;
         pathLandedSeen = v;
-        if (ownTyped() && taskReplan != null) c.stepRun.steps.repriceAtNextStep(io.github.mojolowjo.entropybot.aa.moves.FactChange.priced(LivePathPrice.INSTANCE.lastLanded()));
+        // todo 13 D2: a landed walk price opens the door only for the stand that waits on it (planner.oneDoor)
+        if (ownTyped() && taskReplan != null) c.stepRun.steps.walkPriceLanded(io.github.mojolowjo.entropybot.aa.moves.FactChange.priced(LivePathPrice.INSTANCE.lastLanded()));
     }
 
     /** 0.39.z30: the running task's re-plan on a changed fact (an order's), null: none. */

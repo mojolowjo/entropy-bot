@@ -61,7 +61,7 @@ public final class PlannerPort implements BatchWay.Planner {
 
     /** todo 6b (design "how to measure"): the counts by kind and cause, in one line. */
     public String counts() {
-        return "changes by kind " + changesByKind + ", drops by kind " + dropsByKind + ", asks by cause " + asksByCause
+        return "changes by kind " + changesByKind + ", drops by kind " + dropsByKind + ", asks by cause " + asksByCause + ", unmatched " + unmatched
                 + ", " + io.github.mojolowjo.entropybot.aa.moves.Steps.doorCounts();
     }
 
@@ -188,6 +188,8 @@ public final class PlannerPort implements BatchWay.Planner {
         long lastBgAskTick = -1_000_000_000L;
         long bgRun = -1;
         int bgIndex = -1;
+        /** todo 13 D1: why the last pace let an ask through (the ask's cause), null: held or not paced. */
+        String paceCause;
         /** review 1 (06b): by the note's fact (its words before ": "), so a note held over many checks counts once. */
         Map<String, FactKinds.Kind> pendingNotes = new LinkedHashMap<>();
     }
@@ -271,16 +273,17 @@ public final class PlannerPort implements BatchWay.Planner {
         if (!(Deep.equal(pb, s.appliedPb) && Deep.equal(kept, s.appliedKept) && Deep.equal(own, s.appliedOwn))) return null;
         FactKinds.Progress pr = progressNow();
         rebase(s, w, live, pr);
-        Verdict vd = epochHolds(s.applied, w) ? verdict(s.applied, w, live, s.progressBase, s.progressBag, pr) : new Verdict(List.of("game data"), List.of(), List.of());
+        Verdict vd = epochHolds(s.applied, w) ? judge(s.applied, w, live, s.progressBase, s.progressBag, pr, true) : new Verdict(List.of("game data"), List.of(), List.of());
         s.lastProgress = union(s.lastProgress, vd.progressFacts());
         if (!vd.kept()) {
+            if (takeIfWorks()) log.accept("planner: the answer standing in stopped working: " + vd.stale().get(0));
             s.applied = null;
             return null;
         }
         s.applied.read().runEffects(w.path());
         kepts++;
         long v = s.applied.job().version();
-        served(v, true, "planner answer " + v + " standing in while the planner thinks (its facts hold by the gap check)");
+        served(v, true, "planner answer " + v + " standing in while the planner thinks (" + (takeIfWorks() ? "it still works" : "its facts hold by the gap check") + ")");
         return NeedChain.fresh(s.applied.legs());
     }
 
@@ -335,7 +338,7 @@ public final class PlannerPort implements BatchWay.Planner {
             // review: a result priced in other game data (items, tiers, Tuning, the loot book) than the snapshot's and the live
             // one's - changed while it thought - is dropped as any changed fact
             boolean data = epochHolds(r, w);
-            Verdict vd = data ? verdict(r, w, live, null, null, progressNow()) : new Verdict(List.of("game data (items, tiers, Tuning or the loot book changed while it thought)"), List.of(), List.of());
+            Verdict vd = data ? judge(r, w, live, null, null, progressNow(), false) : new Verdict(List.of("game data (items, tiers, Tuning or the loot book changed while it thought)"), List.of(), List.of());
             List<String> changed = vd.stale();
             laps.split("check", System.nanoTime() - t0);
             vd.changes().forEach((k, n) -> changesByKind.merge(k, n, Integer::sum));       // todo 6b B0: every change a worker answer met
@@ -348,7 +351,8 @@ public final class PlannerPort implements BatchWay.Planner {
             for (String c : changed) if (!c.startsWith(MISS)) { why = reason(c); first = c; break; }
             s.dropReason = why;
             s.sameDropsInRow = why == null ? 0 : s.sameDropsInRow + 1;
-            boolean take = why != null && s.sameDropsInRow > dropsBeforeTake();
+            // todo 13: with planner.takeIfWorks the rule-7 take is gone - an answer that works is taken, one that does not never is
+            boolean take = !takeIfWorks() && why != null && s.sameDropsInRow > dropsBeforeTake();
             if (take) {
                 log.accept("planner: trip " + key + ": the facts kept changing " + (s.sameDropsInRow - 1) + " times (last: " + first
                         + "); this answer is taken (rule 7)");
@@ -376,7 +380,10 @@ public final class PlannerPort implements BatchWay.Planner {
                 s.dropsInRow = 0;
                 if (!take) { s.dropReason = null; s.sameDropsInRow = 0; }
                 long v = r.job().version();
-                served(v, !take, take ? "planner answer " + v + " taken stale (rule 7)" : "planner answer " + v);
+                int moved = moved(vd);
+                if (moved > 0) log.accept("planner: trip " + key + ": answer " + v + " taken: it works; " + moved + " fact" + (moved == 1 ? "" : "s")
+                        + " moved while it thought (first: " + firstMoved(vd) + ")");
+                served(v, !take, take ? "planner answer " + v + " taken stale (rule 7)" : moved > 0 ? "planner answer " + v + " (works; " + moved + " facts moved while it thought)" : "planner answer " + v);
                 return r.legs();
             }
             String said = null;
@@ -418,7 +425,7 @@ public final class PlannerPort implements BatchWay.Planner {
                 long c0 = System.nanoTime();
                 FactKinds.Progress pr = progressNow();
                 rebase(s, w, live, pr);
-                Verdict vd = epochHolds(s.applied, w) ? verdict(s.applied, w, live, s.progressBase, s.progressBag, pr) : new Verdict(List.of("game data"), List.of(), List.of());
+                Verdict vd = epochHolds(s.applied, w) ? judge(s.applied, w, live, s.progressBase, s.progressBag, pr, true) : new Verdict(List.of("game data"), List.of(), List.of());
                 s.lastProgress = union(s.lastProgress, vd.progressFacts());
                 io.github.mojolowjo.entropybot.aa.core.TickLaps.AA.split("check", System.nanoTime() - c0);
                 long v = s.applied.job().version();
@@ -438,10 +445,12 @@ public final class PlannerPort implements BatchWay.Planner {
                     // answer; this answer stands in (standIn) until one that holds lands
                     sayGap(key, v, vd);
                     s.notedVersion = v;
-                    cause = vd.noteKinds().contains(FactKinds.Kind.NEWS) ? "news" : !vd.noteKinds().isEmpty() && vd.noteKinds().stream().allMatch(k -> k == FactKinds.Kind.AWAITED) ? "awaited" : "notes";
+                    cause = door() && s.paceCause != null ? s.paceCause
+                            : vd.noteKinds().contains(FactKinds.Kind.NEWS) ? "news" : !vd.noteKinds().isEmpty() && vd.noteKinds().stream().allMatch(k -> k == FactKinds.Kind.AWAITED) ? "awaited" : "notes";
                 } else {
+                    if (takeIfWorks()) log.accept("planner: trip " + key + ": answer " + v + " stopped working: " + vd.stale().get(0));
                     s.applied = null;
-                    cause = "stale";
+                    cause = takeIfWorks() ? "broken" : "stale";
                 }
             }
             s.dropsInRow = 0;
@@ -457,6 +466,14 @@ public final class PlannerPort implements BatchWay.Planner {
         PlannerSnapshot snap = PlannerSnapshot.take(w, s.keys, live, s.version, tick.getAsLong());
         worker.submit(new PlannerWorker.Job(key, s.version, pb, s.kept, snap, own));
         asksByCause.merge(cause, 1, Integer::sum);
+        if (door()) {
+            // todo 13 D1: every ask is "the last ask" of the pace - the next note waits for a step's end, news or the timer
+            // from here, not from the last background one (an answer just asked for is the plan at this step)
+            FactKinds.Progress pr = progressNow();
+            s.bgRun = pr.runId();
+            s.bgIndex = pr.index();
+            s.lastBgAskTick = tick.getAsLong();
+        }
         s.forgot = false;
         sayCounts();
         lastSnapNs = System.nanoTime() - t0;
@@ -956,12 +973,16 @@ public final class PlannerPort implements BatchWay.Planner {
      */
     private boolean pace(State s, FactKinds.Progress p, boolean news, Verdict vd) {
         long now = tick.getAsLong();
-        if (io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.askPacing") != 0) {
+        s.paceCause = null;
+        // todo 13 D1: with the one door the pacing is the only gate, whatever planner.askPacing says
+        if (door() || io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.askPacing") != 0) {
             FactKinds.Progress pr = p == null ? FactKinds.Progress.NONE : p;
-            if (!paceAllows(now, s.lastBgAskTick, s.bgRun, s.bgIndex, pr, news)) {
+            String why = paceCause(now, s.lastBgAskTick, s.bgRun, s.bgIndex, pr, news);
+            if (why == null) {
                 hold(s, vd);
                 return false;
             }
+            s.paceCause = why;
             s.bgRun = pr.runId();
             s.bgIndex = pr.index();
         }
@@ -981,9 +1002,89 @@ public final class PlannerPort implements BatchWay.Planner {
 
     /** todo 6b B6 (pure): a background ask is allowed at {@code now} - a step's end since the last, news, or planner.offerEveryS passed. */
     static boolean paceAllows(long now, long lastTick, long bgRun, int bgIndex, FactKinds.Progress p, boolean news) {
-        boolean stepEnd = p.runId() >= 0 && (p.runId() != bgRun || p.index() > bgIndex);
+        return paceCause(now, lastTick, bgRun, bgIndex, p, news) != null;
+    }
+
+    /** todo 13 D1 (pure): the ask's cause words - "step end", "event" (news), "timer" - or null: held. */
+    static String paceCause(long now, long lastTick, long bgRun, int bgIndex, FactKinds.Progress p, boolean news) {
+        if (p.runId() >= 0 && (p.runId() != bgRun || p.index() > bgIndex)) return "step end";
+        if (news) return "event";
         boolean due = now - lastTick >= io.github.mojolowjo.entropybot.aa.brain.Tuning.get("planner.offerEveryS") * io.github.mojolowjo.entropybot.aa.brain.GameTimes.TPS;
-        return stepEnd || news || due;
+        return due ? "timer" : null;
+    }
+
+    /** todo 13: the one door is on (planner.oneDoor with planner.takeIfWorks). */
+    static boolean door() { return takeIfWorks() && io.github.mojolowjo.entropybot.aa.moves.Steps.oneDoor(); }
+
+    /** todo 13: planner.takeIfWorks - an answer is taken when it still works (AnswerWorks), not only when nothing it read moved. */
+    static boolean takeIfWorks() { return io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.takeIfWorks") != 0; }
+
+    /** structural: the words an ignored line ends with when its fact moved but the answer still works */
+    static final String MOVED = " (moved; the answer still works)";
+
+    /**
+     * todo 13 (design part W): {@link #verdict} (its counts and notes, as ever) then, with planner.takeIfWorks, the one
+     * question that decides: does the answer still work ({@link AnswerWorks})? A fetch (a fact its copy lacked) is as
+     * before: it goes around. Works: nothing stale, every moved fact said as ignored. Does not: one stale line "does not
+     * work: ...", kind BROKEN. {@code applied}: the answer is the one running (checked from the running step on).
+     */
+    Verdict judge(PlannerWorker.Done r, NeedChain.World w, Map<PlanNodes.Fact, Object> live, Map<PlanNodes.Fact, Object> base,
+                  Map<String, Integer> baseBag, FactKinds.Progress pr, boolean applied) {
+        Verdict vd = verdict(r, w, live, base, baseBag, pr);
+        if (!takeIfWorks()) return vd;
+        for (String c : vd.stale()) if (c.startsWith(MISS)) return vd;
+        // an answer with no steps (no way, too large, a park) has nothing that works: any fact it read moving asks again,
+        // as before (PlanBudgetTest: a tree seen deep in the cut tree)
+        NeedChain.Chain ch = r.legs() == null ? null : r.legs().chain();
+        if (ch == null || ch.steps() == null || ch.steps().isEmpty()) return vd;
+        String why = works(r, w, live, pr, applied);
+        List<String> ignored = new ArrayList<>(vd.ignored());
+        if (why != null) return new Verdict(List.of("does not work: " + why), vd.notes(), ignored, List.of(FactKinds.Kind.BROKEN), vd.noteKinds(), vd.changes(), vd.progressFacts());
+        if (applied && io.github.mojolowjo.entropybot.aa.moves.Steps.oneDoor()) {
+            // todo 13 D1: a fact the running answer read moved and it still works - a note: the planner is asked again
+            // at the next door (a step's end, news, the timer), never at once
+            List<String> notes = new ArrayList<>(vd.notes());
+            List<FactKinds.Kind> kinds = new ArrayList<>(vd.noteKinds());
+            while (kinds.size() < notes.size()) kinds.add(FactKinds.Kind.OTHER);
+            for (int i = 0; i < vd.stale().size(); i++) { notes.add(vd.stale().get(i) + MOVED); kinds.add(vd.staleKind(i)); }
+            return new Verdict(List.of(), notes, ignored, List.of(), kinds, vd.changes(), vd.progressFacts());
+        }
+        for (String c : vd.stale()) ignored.add(c + MOVED);
+        return new Verdict(List.of(), vd.notes(), ignored, List.of(), vd.noteKinds(), vd.changes(), vd.progressFacts());
+    }
+
+    /** todo 13: the AnswerWorks sentence for {@code r} now (null: it works); {@code live} holds every fact's answer now (verdict asked them). */
+    String works(PlannerWorker.Done r, NeedChain.World w, Map<PlanNodes.Fact, Object> live, FactKinds.Progress pr, boolean applied) {
+        Map<PlanNodes.Fact, Object> kept = new HashMap<>();
+        for (var e : r.read().facts().entrySet()) kept.put(e.getKey(), PlanNodes.unboxed(e.getValue()));
+        NeedChain.Chain ch = r.legs() == null ? null : r.legs().chain();
+        if (ch == null) return null;
+        int from = 0;
+        boolean running = false;
+        if (applied && pr != null && pr.healthy()) {
+            int i = AnswerWorks.indexOf(ch.steps(), pr.running());
+            if (i < 0) {
+                unmatched++;                 // the running step is not one of this answer's (another order's, or expanded): nothing judged, its steps' own checks are
+                return AnswerWorks.check(ch.steps(), ch.uses(), null, kept, live, ch.steps().size());
+            }
+            from = i;
+            running = true;
+        }
+        return AnswerWorks.check(ch.steps(), ch.uses(), startBag(r.job(), w), kept, live, from, running);
+    }
+
+    /** todo 13: checks of an applied answer whose running step was not among its steps (the report's count). */
+    private long unmatched;
+
+    static int moved(Verdict vd) {
+        int n = 0;
+        for (String c : vd.ignored()) if (c.endsWith(MOVED)) n++;
+        return n;
+    }
+
+    static String firstMoved(Verdict vd) {
+        for (String c : vd.ignored()) if (c.endsWith(MOVED)) return c.substring(0, c.length() - MOVED.length());
+        return "";
     }
 
     /** The game data's epoch of {@code r} (snapshot, start, end) is the live one now. */

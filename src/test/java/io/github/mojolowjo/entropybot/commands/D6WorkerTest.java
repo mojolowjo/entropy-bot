@@ -48,6 +48,8 @@ class D6WorkerTest {
         // todo 6b B4: a walk price that landed keeps the answer and asks again (a note) - the exact rule holds with it off;
         // its twin below holds the rule with it on: the trip reaches the resolve of the facts now once the asked answer lands
         Tuning.set("planner.awaitedPrices", 0);
+        // todo 13: these hold the old rule (a moved read fact drops the answer); planner.takeIfWorks's twins: AnswerWorksPortTest
+        Tuning.set("planner.takeIfWorks", 0);
     }
 
     @AfterEach

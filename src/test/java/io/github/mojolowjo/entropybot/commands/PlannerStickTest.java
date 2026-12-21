@@ -30,6 +30,8 @@ class PlannerStickTest {
     void on() {
         PlanNodes.forgetMine();
         PlanNodes.on(true);
+        // todo 13: the rule-7 take exists only with planner.takeIfWorks 0 (its twins: AnswerWorksPortTest)
+        io.github.mojolowjo.entropybot.aa.brain.Tuning.set("planner.takeIfWorks", 0);
     }
 
     @AfterEach

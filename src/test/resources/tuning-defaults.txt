@@ -616,10 +616,12 @@ planner.gapS	10.0
 planner.maxWays	20000.0
 planner.offerEveryS	15.0
 planner.offers	1.0
+planner.oneDoor	1.0
 planner.ownProgress	1.0
 planner.progressReach	6.0
 planner.rankFact	1.0
 planner.smallChanges	1.0
+planner.takeIfWorks	1.0
 pointS	6.0
 policyRuntime.waterColumnMax	32.0
 predictions.last	20.0

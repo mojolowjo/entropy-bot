@@ -1121,6 +1121,23 @@ public final class Steps {
         priceAsk = !FactChange.isSeen(f) && seenWait != null && f.key().equals(FactChange.PRICE + "walk") ? seenWait : f;
     }
 
+    /**
+     * todo 13 (design D2, planner.oneDoor; six 06b games: 620 re-prices of the running order on a walk price landing): a
+     * landed walk price opens the door only while the running step is the stand that waits for it, or while a seen source's
+     * re-price waits on its walk's price (seenWait). Any other landing is held: the price is read at the next step's own
+     * re-price. Counted as "walk price landed: held". Setting 0: every landing re-prices at the next step, as before.
+     */
+    public void walkPriceLanded(FactChange.Fact f) {
+        if (oneDoor() && !standsOnItsOwnBound() && seenWait == null) {
+            if (phase == Phase.RUNNING && replanner != null) DOOR.merge("walk price landed: held", 1, Integer::sum);
+            return;
+        }
+        repriceAtNextStep(f);
+    }
+
+    /** todo 13: planner.oneDoor (D1, D2). */
+    public static boolean oneDoor() { return io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.oneDoor") != 0; }
+
     /** 0.39.z77 seen: the seen fact whose re-price waited on its walk's price ({@link FactChange#SEEN_WAITS}), null: none. */
     private FactChange.Fact seenWait;
 
