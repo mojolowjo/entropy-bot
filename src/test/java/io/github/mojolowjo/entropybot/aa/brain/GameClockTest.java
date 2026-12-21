@@ -58,4 +58,23 @@ class GameClockTest {
         GameClock.tick();
         assertEquals(30, GameClock.latencyTicks(30), "under 20 a second: never shorter than written");
     }
+
+    /** Save points: a loaded game's clock goes on from the saved time, in both modes and across a switch. */
+    @Test
+    void aLoadedClock_goesOnFromTheSavedTime() {
+        long[] wall = {9_000_000};
+        GameClock.testWall(() -> wall[0]);
+        GameClock.restore(1_000_000);
+        wall[0] += 300;
+        assertEquals(1_000_300, GameClock.ms(), "behind the wall clock, at its pace");
+        Tuning.set("clock.gameTicks", 1);
+        GameClock.tick();
+        assertEquals(1_000_350, GameClock.ms(), "the switch is continuous");
+        GameClock.restore(2_000_000);
+        GameClock.tick();
+        assertEquals(2_000_050, GameClock.ms());
+        Tuning.set("clock.gameTicks", 0);
+        GameClock.tick();
+        assertEquals(2_000_050, GameClock.ms(), "and back to the wall's pace, still behind it");
+    }
 }

@@ -67,6 +67,8 @@ final class AaCommands {
         v("resume", (c, aa, vb, a) -> aa.resume(), f(O, "resume", "the held orders run again"));
         v("clear", (c, aa, vb, a) -> aa.stopAll(), f(O, "clear", "pause's second word: clear every order, then clean up"));
         v("notes", (c, aa, vb, a) -> aa.notesText(a), f(O, "notes [clear]", "what I skipped and why (no material found)"));
+        v("save", (c, aa, vb, a) -> SavePointLive.INSTANCE.byHand(a), f(O, "save [note]", "make and keep a save point (single player)"));
+        v("saves", (c, aa, vb, a) -> SavePointLive.INSTANCE.list(), f(O, "saves", "the save points and the troubles"));
         v("spot", (c, aa, vb, a) -> aa.spot(a), f(O, "spot [here|clear]", "where done orders come back to when I can't see you"));
         // kept short: the aa help is at the whisper cap. "all" = the whole bag; a -d order's amount stays (DropPlan)
         v("drop", (c, aa, vb, a) -> aa.dropItems(a), f(O, "drop <item|all> [n]", "throw it on the floor (-d items stay)"));

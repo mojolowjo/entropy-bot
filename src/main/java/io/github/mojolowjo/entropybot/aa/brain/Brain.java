@@ -363,6 +363,7 @@ public final class Brain extends Node {
         long restMs = (long) (io.github.mojolowjo.entropybot.aa.judge.CutCounter.restS() * 1000);   // structural: s to ms
         String why = "cut " + n + " times by " + kind + " with nothing gained";
         failures.rest(order, restMs, now, why);
+        io.github.mojolowjo.entropybot.save.SaveHook.trouble("stuck", why, order);
         String line = "order " + order + ": " + why + "; held " + Math.round(restMs / 60000.0) + " min, the next order runs (aa skip drops it)";   // structural: ms per minute
         bb.port.log("brain: " + line);
         bb.port.tellOwner(line);
@@ -428,6 +429,7 @@ public final class Brain extends Node {
         // step 6b: one mark per danger episode (a way out that ended with the line still on is the same episode: safeFails)
         if (safeFails == 0) cutOrder(bb, v.call().name().toLowerCase(java.util.Locale.ROOT), now);
         stack.push(SAFE_HELPER, v.call().name().toLowerCase(java.util.Locale.ROOT) + ": " + v.why());
+        io.github.mojolowjo.entropybot.save.SaveHook.trouble("danger", v.call().name().toLowerCase(java.util.Locale.ROOT) + ": " + v.why(), firstOrder() == null ? null : firstOrder().id);
         return true;
     }
 
@@ -878,6 +880,7 @@ public final class Brain extends Node {
         String why = "stuck: " + cur.id + " made no progress for " + (now - lastProgressAt) / 1000 + "s" + (fast ? " (no move, no bag change)" : "");  // structural: milliseconds per second
         bb.port.log("brain " + why + " - halted, cooling down, the next desire runs");
         bb.port.incident("aa " + why);
+        io.github.mojolowjo.entropybot.save.SaveHook.trouble("stuck", why, cur.id);
         cur.node.halt(why);
         failed(bb, cur.id, why, now);
         cur.failedRun(bb, why);                            // orders-tier: an owner order parks itself (said once, no retry)

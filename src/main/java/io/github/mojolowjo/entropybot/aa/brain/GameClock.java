@@ -98,9 +98,20 @@ public final class GameClock {
             anchor = now;
             ticks = 0;
         } else {
-            skew = Math.max(0, now - wall.getAsLong());      // never backwards: what the ticks gained is kept
+            skew = skew < 0 ? now - wall.getAsLong() : Math.max(0, now - wall.getAsLong());      // never backwards: what the ticks gained is kept (a loaded save's clock is behind the wall)
         }
         ticking = on;
+    }
+
+    /**
+     * Save points (plans/save-points.md section 7): a loaded save's clock goes on from {@code t}, in either mode, so every
+     * "wait until" time saved with it is still right. The one place the clock may be set back: before a loaded game's brain runs.
+     */
+    public static synchronized void restore(long t) {
+        if (ticking) {
+            anchor = t;
+            ticks = 0;
+        } else skew = t - wall.getAsLong();
     }
 
     /** One line for aa status / the log: the mode and, ticking, how far the clock runs ahead of the wall. */

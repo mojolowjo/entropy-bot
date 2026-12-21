@@ -713,6 +713,11 @@ rungOptions.skyWalk	2.0
 safetyRules.netAt	100.0
 safetyRules.netEvery	200.0
 safetyRules.protectEvery	200.0
+save.everyS	30.0
+save.keep	30.0
+save.minGapS	10.0
+save.on	0.0
+save.pinMax	20.0
 seen.coneDeg	60.0
 seen.range	24.0
 seen.raysPerSec	128.0
