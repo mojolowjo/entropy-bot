@@ -134,7 +134,7 @@ public final class Core {
     }
 
     /** 0.31.0 (c): everything world-bound written to the old folder before it changes. */
-    private void flushWorld() {
+    public void flushWorld() {
         knowledge.flush();
         pois.flushIfDue(Long.MAX_VALUE);
         mineNotes.flush();
@@ -201,6 +201,8 @@ public final class Core {
             Minecraft mc = Minecraft.getInstance();
             reconnect.tick(tick);                         // B6: also outside a world
             io.github.mojolowjo.entropybot.commands.LoadProbe.lap("reconnect");
+            io.github.mojolowjo.entropybot.commands.SaveLoadLive.INSTANCE.tick();      // save points: a load holds the body still; never throws
+            io.github.mojolowjo.entropybot.commands.SavePointLive.INSTANCE.tick(commands);     // save points: made before the brain runs (save.on 0: a field read); never throws
             commands.tick(tick);                          // B7a: state.json says "not in a world" too
             boolean lp = io.github.mojolowjo.entropybot.commands.LoadProbe.active;    // 0.39.z56 item 3: the slow tick's sections (a field read when off)
             if (lp) io.github.mojolowjo.entropybot.commands.LoadProbe.mark(0);

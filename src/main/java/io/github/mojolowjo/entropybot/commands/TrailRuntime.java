@@ -90,10 +90,21 @@ public final class TrailRuntime {
         }
         if (ts.dirty() && tick - lastSave >= 20L * Tuning.get("trail.saveS")) {   // structural: 20 ticks a second
             lastSave = tick;
-            String r = files.writeJson(Trails.FILE, ts.save());
-            if (r.startsWith("ok")) ts.written();
-            else LOG.warn("[entropybot] trail: couldn't write {}: {}", Trails.FILE, r);
+            write(ts, files);
         }
+    }
+
+    private static void write(Trails ts, io.github.mojolowjo.entropybot.io.BotFiles files) {
+        String r = files.writeJson(Trails.FILE, ts.save());
+        if (r.startsWith("ok")) ts.written();
+        else LOG.warn("[entropybot] trail: couldn't write {}: {}", Trails.FILE, r);
+    }
+
+    /** Save points: the trail as it is now, written now. */
+    static void flushNow() {
+        Trails ts = trails();
+        var files = Core.INSTANCE.files();
+        if (ts != null && files != null && ts.loaded() && ts.dirty()) write(ts, files);
     }
 
     static boolean probe() { return Tuning.get("debug.trailProbe") > 0; }

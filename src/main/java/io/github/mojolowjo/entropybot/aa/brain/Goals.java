@@ -753,6 +753,7 @@ public final class Goals {
                 g.switches++;
                 if (reprice) g.repriceSwitches++;
                 g.stepsChanged += d.changed();
+                io.github.mojolowjo.entropybot.save.SaveHook.planChanged(g.id());
             }
 
             @Override public void parked(io.github.mojolowjo.entropybot.aa.moves.Steps.Attempt a) { g.loopAttempt = a; }
@@ -1268,11 +1269,14 @@ public final class Goals {
         Thing.Result r = new Thing.Result(DEPOSIT_KEY, DEPOSIT_KEY, false, List.of(), List.of(), 0, null, "the line's deposit to the main chest", null);
         Goal g = new Goal(r, 1, 0, now);
         g.depositGoal = true;
-        g.owedNone = () -> owed(bb).isEmpty();
+        owedNone(bb, g);
         of(bb).removeIf(x -> x.depositGoal);
         of(bb).add(g);
         return g;
     }
+
+    /** What a deposit goal is met by, wired to this board (also for one read back from a save point). */
+    public static void owedNone(Blackboard bb, Goal g) { g.owedNone = () -> owed(bb).isEmpty(); }
 
     /** deposit-goal: the deposit goal among the goals, null: none. */
     public static Goal depositGoal(Blackboard bb) {
@@ -1338,6 +1342,7 @@ public final class Goals {
                 ? "the line's deposit stopped: " + g.parked + " (the items stay kept and owed: " + Step.Deposit.onlyText(owed(bb)) + again + ")"
                 : "order " + g.r.key() + " stopped: " + g.parked + " (aa want " + g.r.word().trim() + " to try again, aa cancel " + g.r.key() + " to clear it" + again + ")";
         bb.port.log(line);
+        io.github.mojolowjo.entropybot.save.SaveHook.trouble("parked", g.parked, g.id());     // save points: the spot is kept
         if (tell) bb.port.tellOwner(line);
         return true;
     }

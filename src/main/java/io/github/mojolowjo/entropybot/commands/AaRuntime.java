@@ -1901,6 +1901,7 @@ public final class AaRuntime implements JobPort {
         respawnAsked = false;
         aliveSinceMs = -1;
         LOG.info("[entropybot] aa: died at {} in {} ({}) on order {}", Jobs.fmt(death.at()), death.dim(), cause, order);
+        io.github.mojolowjo.entropybot.save.SaveHook.trouble("died", String.valueOf(cause), order);
     }
 
     /** m0j Q6 "respawn and tell": after judge.respawnS on the death screen, respawn (once; the game's own button does the same). */
@@ -1985,6 +1986,12 @@ public final class AaRuntime implements JobPort {
     /** run HV: the bag lease's own tick count (the client tick here is 2 mod 5). */
     private int bagTicks;
 
+    /** Save points: the brain's memory of this game as JSON, and put back (SaveMemory; client thread). */
+    com.google.gson.JsonObject saveMemory() { return SaveMemory.write(this, planner); }
+    /** What the brain's facts still lack in this world (gate: the item data is there), or null: ready. */
+    String notReadyToLoad() { return sensed == null || sensed.feas == null ? sensesNotReady() : currentLootBook() == null ? "the loot book" : null; }
+    SaveMemory.Loaded loadMemory(com.google.gson.JsonObject in) { return SaveMemory.read(in, this, planner, lineDeposits); }
+
     /** Every 5 client ticks from Commands.tick, in a world. Never throws. */
     void tick(long tick) {
         if (!on()) return;
@@ -2048,6 +2055,11 @@ public final class AaRuntime implements JobPort {
             if (itemDataPending(now)) {     // job-tick2 (rule 22): no tech tree yet, built off the tick: stand, said once
                 tracer.beginTick();
                 snapshot(now, "item data");
+                return;
+            }
+            if (SaveLoadLive.INSTANCE.gate(this)) {       // save points: a loaded game's brain waits until its memory is back
+                tracer.beginTick();
+                snapshot(now, "save point loading");
                 return;
             }
             goalsTick(p, tick);

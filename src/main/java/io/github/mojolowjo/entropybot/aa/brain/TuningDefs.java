@@ -1025,6 +1025,12 @@ final class TuningDefs {
         // brain plan 6 step 1 (m0j 2026-11-28: the planner must not loop or freeze on a big modpack; keep the old search behind a switch)
         Tuning.def("recipeMap.on", 1, "brain plan step 1 (m0j 2026-11-28)", "1: an item's recipes are trimmed by the bottom-up recipe map (the cheapest recipeMap.ways by the map's price kept, ties too; ones it cannot price kept after) before the planner prices them; 0: every recipe, the old search");
         Tuning.def("recipeMap.ways", 4, "brain plan step 1, a guess (keeps coal and charcoal both in for a torch)", "recipes of one item the planner still prices by time after the recipe map's trim");
+        // save points (plans/save-points.md): test games only, off by default
+        Tuning.def("save.on", 0, "save points (m0j 2026-12-21: built apart, off in the bot)", "1: a test game (single player only) saves its world and the brain's memory as it goes, to replay a problem spot on another build");
+        Tuning.def("save.everyS", 30, "save points, a guess", "seconds between two rolling save points");
+        Tuning.def("save.minGapS", 10, "save points, a guess", "no two save points nearer in time than this, however many walks start");
+        Tuning.def("save.keep", 30, "save points, a guess (about 15 min of play)", "rolling save points on disk; the oldest goes");
+        Tuning.def("save.pinMax", 20, "save points, a guess", "troubles in one game that keep their save points");
         Tuning.def("strip.areaMinFactor", 0.5, "0.39.z64 review 5 (a vein is several ore blocks together - 1.21 ore_iron_middle size 9 - so one vein in few faces is clumping, not a richer area)", "the lowest an area's seen yield may scale the band's blocks per ore: 0.5 = at most twice as rich as the band says, so one vein cannot make a strip look 30x richer");
     }
 }

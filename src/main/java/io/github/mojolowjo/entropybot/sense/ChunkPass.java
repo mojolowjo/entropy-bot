@@ -617,6 +617,16 @@ public final class ChunkPass {
         }
     }
 
+    /** Save points: chunks that arrived and are not read yet. */
+    public int arrivalsPending() { return schedule.pendingArrivals(); }
+
+    /** Save points: every unsaid chunk summary, sighting and count written now; waits for the writer (at most 5 s). */
+    public void flushNow() throws Exception {
+        writeDue(System.currentTimeMillis(), true);
+        saveStats();
+        worker().submit(() -> { }).get(5, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
     private void saveStats() {
         saveSightings();
         try {

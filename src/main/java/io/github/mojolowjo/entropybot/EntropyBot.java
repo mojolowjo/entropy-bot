@@ -44,6 +44,9 @@ public final class EntropyBot {
         container.registerExtensionPoint(net.neoforged.neoforge.client.gui.IConfigScreenFactory.class,
                 (net.neoforged.neoforge.client.gui.IConfigScreenFactory) (mod, parent) -> new io.github.mojolowjo.entropybot.screen.ConfigScreen(parent));
         NeoForge.EVENT_BUS.addListener(EntropyBot::onChat);
+        // save points: a game started on a save point stands still from the server's first tick (NeoForge ServerStartedEvent)
+        NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.server.ServerStartedEvent.class,
+                e -> io.github.mojolowjo.entropybot.commands.SaveLoadLive.INSTANCE.serverStarted(e.getServer()));
         // 0.35.2: /ai and /bot in the bot's own window (client commands: NeoForge RegisterClientCommandsEvent, never sent to the server)
         NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.client.event.RegisterClientCommandsEvent.class,
                 e -> io.github.mojolowjo.entropybot.commands.LocalCommands.register(e.getDispatcher()));

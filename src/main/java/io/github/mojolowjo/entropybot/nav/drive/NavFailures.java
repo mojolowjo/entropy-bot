@@ -26,6 +26,7 @@ public final class NavFailures {
             return null;
         }
         counts.merge(t.stage(), 1, Integer::sum);
+        io.github.mojolowjo.entropybot.save.SaveHook.trouble("walk", Trip.text(t.stage()) + ": " + t.why(), null);
         JsonObject o = new JsonObject();
         o.addProperty("ms", wallMs);
         o.addProperty("trip", t.name());

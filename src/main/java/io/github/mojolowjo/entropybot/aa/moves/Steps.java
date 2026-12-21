@@ -856,6 +856,7 @@ public final class Steps {
         String lack = toolLack(s);
         if (lack != null) { failOrReplan(lack); return; }
         FactChange.Fact threw = null;
+        io.github.mojolowjo.entropybot.save.SaveHook.stepStarts(s.text(), s instanceof Step.Walk);
         try {
             r = hands.start(s);
         } catch (RuntimeException e) {
@@ -1439,6 +1440,7 @@ public final class Steps {
             reason = reason + "; " + refusedNow;
             fact = withRefused(fact, refusedNow);
         }
+        io.github.mojolowjo.entropybot.save.SaveHook.trouble("step", (idx >= 0 && idx < steps.size() ? steps.get(idx).text() : "?") + ": " + reason, null);
         if (fact == null || replanner == null || idx < 0 || idx >= steps.size()) { fail(reason); return; }
         door("step failed", "new plan", reason == null ? "" : reason);   // todo 13 (D4)
         Step failed = steps.get(idx);
