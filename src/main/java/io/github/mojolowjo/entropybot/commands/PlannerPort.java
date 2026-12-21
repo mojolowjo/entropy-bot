@@ -187,7 +187,8 @@ public final class PlannerPort implements BatchWay.Planner {
         long lastBgAskTick = -1_000_000_000L;
         long bgRun = -1;
         int bgIndex = -1;
-        Map<FactKinds.Kind, Integer> pendingNotes = new java.util.EnumMap<>(FactKinds.Kind.class);
+        /** review 1 (06b): by the note's fact (its words before ": "), so a note held over many checks counts once. */
+        Map<String, FactKinds.Kind> pendingNotes = new LinkedHashMap<>();
     }
 
     /** structural: results of one trip dropped in a row before the trip stands with the reason (a fetch round or two is normal) */
@@ -270,7 +271,7 @@ public final class PlannerPort implements BatchWay.Planner {
         FactKinds.Progress pr = progressNow();
         rebase(s, w, live, pr);
         Verdict vd = epochHolds(s.applied, w) ? verdict(s.applied, w, live, s.progressBase, s.progressBag, pr) : new Verdict(List.of("game data"), List.of(), List.of());
-        s.lastProgress = vd.progressFacts();
+        s.lastProgress = union(s.lastProgress, vd.progressFacts());
         if (!vd.kept()) {
             s.applied = null;
             return null;
@@ -417,7 +418,7 @@ public final class PlannerPort implements BatchWay.Planner {
                 FactKinds.Progress pr = progressNow();
                 rebase(s, w, live, pr);
                 Verdict vd = epochHolds(s.applied, w) ? verdict(s.applied, w, live, s.progressBase, s.progressBag, pr) : new Verdict(List.of("game data"), List.of(), List.of());
-                s.lastProgress = vd.progressFacts();
+                s.lastProgress = union(s.lastProgress, vd.progressFacts());
                 io.github.mojolowjo.entropybot.aa.core.TickLaps.AA.split("check", System.nanoTime() - c0);
                 long v = s.applied.job().version();
                 boolean news = vd.noteKinds().contains(FactKinds.Kind.NEWS);
@@ -577,14 +578,15 @@ public final class PlannerPort implements BatchWay.Planner {
             boolean any = false;
             for (var d : diffs.entrySet()) {
                 int then = d.getValue()[0], now = d.getValue()[1];
-                if (baseBag != null) {
+                if (baseBag != null && baseBag.containsKey(d.getKey())) {     // review 1: a word rebased at a step end
                     Integer b = baseBag.get(d.getKey());
-                    if (java.util.Objects.equals(b, start.get(d.getKey()))) continue;     // as at the base
+                    if (java.util.Objects.equals(b, start.getOrDefault(d.getKey(), 0))) continue;     // as at the base
                     then = b == null ? 0 : b;
                 }
                 any = true;
                 String line = "bag " + d.getKey();
                 if (mine.contains(FactKinds.word(d.getKey()))) {
+                    progressFacts.add(new PlanNodes.Fact(BAG, d.getKey()));
                     ignored.add(line + " [PROGRESS]: " + then + " -> " + now + " (the running step's own progress)");
                     changes.merge(FactKinds.Kind.PROGRESS, 1, Integer::sum);
                 } else if (now > then) {
@@ -597,7 +599,7 @@ public final class PlannerPort implements BatchWay.Planner {
                     changes.merge(FactKinds.Kind.OTHER, 1, Integer::sum);
                 }
             }
-            if (!any && baseBag == null) {                 // a change no word names (design 3.1: the fallback, stale as today)
+            if (!any && diffs.isEmpty()) {                 // a change no word names (design 3.1: the fallback, stale as today)
                 out.add(bag);
                 outKinds.add(FactKinds.Kind.OTHER);
                 changes.merge(FactKinds.Kind.OTHER, 1, Integer::sum);
@@ -903,18 +905,38 @@ public final class PlannerPort implements BatchWay.Planner {
             s.progressIndex = p.index();
             return;
         }
+        if (p.index() < s.progressIndex) s.progressIndex = p.index();           // review 1: the run's steps started over
         if (p.index() <= s.progressIndex) return;
         s.progressIndex = p.index();
         if (s.applied == null) return;
+        // review 1 (06b): only what the step itself changed is rebased - its facts and its bag words ("bag" facts), never
+        // the whole bag (an unplanned loss in the same check interval would be baked in)
         Map<PlanNodes.Fact, Object> base = s.progressBase == null ? new HashMap<>() : new HashMap<>(s.progressBase);
+        Map<String, Integer> bagBase = s.progressBag == null ? new HashMap<>() : new HashMap<>(s.progressBag);
+        Map<String, Integer> bagNow = startBag(s.applied.job(), w);
         for (PlanNodes.Fact f : s.lastProgress) {
+            if (BAG.equals(f.field())) {
+                bagBase.put((String) f.key(), bagNow.getOrDefault((String) f.key(), 0));
+                continue;
+            }
             Object v = live.containsKey(f) ? live.get(f) : timedAsk(w, f);
             live.put(f, v);
             base.put(f, v);
         }
         s.progressBase = base.isEmpty() ? null : base;
-        s.progressBag = startBag(s.applied.job(), w);
-        if (!s.lastProgress.isEmpty()) log.accept("planner: step " + p.index() + " began: " + s.lastProgress.size() + " fact(s) the last step changed itself and the bag rebased");
+        s.progressBag = bagBase.isEmpty() ? null : bagBase;
+        if (!s.lastProgress.isEmpty()) log.accept("planner: step " + p.index() + " began: " + s.lastProgress.size() + " fact(s) and bag word(s) the last step changed itself rebased");
+        s.lastProgress = Set.of();
+    }
+
+    /** review 1 (06b): the field a bag word the running step changed is kept under in a verdict's progress facts. */
+    static final String BAG = "bag";
+
+    private static Set<PlanNodes.Fact> union(Set<PlanNodes.Fact> a, Set<PlanNodes.Fact> b) {
+        if (b.isEmpty()) return a;
+        Set<PlanNodes.Fact> out = new java.util.HashSet<>(a);
+        out.addAll(b);
+        return out;
     }
 
     private static void resetProgress(State s) {
@@ -936,20 +958,24 @@ public final class PlannerPort implements BatchWay.Planner {
         if (io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.askPacing") != 0) {
             FactKinds.Progress pr = p == null ? FactKinds.Progress.NONE : p;
             if (!paceAllows(now, s.lastBgAskTick, s.bgRun, s.bgIndex, pr, news)) {
-                for (FactKinds.Kind k : vd.noteKinds()) s.pendingNotes.merge(k, 1, Integer::sum);
+                hold(s, vd);
                 return false;
             }
             s.bgRun = pr.runId();
             s.bgIndex = pr.index();
         }
-        for (FactKinds.Kind k : vd.noteKinds()) s.pendingNotes.merge(k, 1, Integer::sum);
-        int n = 0;
-        for (int c : s.pendingNotes.values()) n += c;
-        int aw = s.pendingNotes.getOrDefault(FactKinds.Kind.AWAITED, 0), nw = s.pendingNotes.getOrDefault(FactKinds.Kind.NEWS, 0);
+        hold(s, vd);
+        int n = s.pendingNotes.size(), aw = 0, nw = 0;
+        for (FactKinds.Kind k : s.pendingNotes.values()) { if (k == FactKinds.Kind.AWAITED) aw++; else if (k == FactKinds.Kind.NEWS) nw++; }
         log.accept("planner asked again: " + n + " note" + (n == 1 ? "" : "s") + " (" + aw + " awaited prices, " + nw + " new sources or gains, " + (n - aw - nw) + " other)");
         s.pendingNotes.clear();
         s.lastBgAskTick = now;
         return true;
+    }
+
+    private static void hold(State s, Verdict vd) {
+        for (int i = 0; i < vd.notes().size(); i++)
+            s.pendingNotes.put(reason(vd.notes().get(i)), i < vd.noteKinds().size() ? vd.noteKinds().get(i) : FactKinds.Kind.OTHER);
     }
 
     /** todo 6b B6 (pure): a background ask is allowed at {@code now} - a step's end since the last, news, or planner.offerEveryS passed. */

@@ -56,8 +56,10 @@ public final class FactKinds {
             return Kind.OTHER;
         }
         if (pr.healthy() && on("planner.ownProgress")) {
-            if ("uses".equals(field) && f.key() instanceof String tool && (progressItems(pr).contains(word(tool)) || isTool(tool))) return Kind.PROGRESS;
-            if ("seen".equals(field) && kept instanceof List<?> a && now instanceof List<?> b && allNear(a, b, near(pr))) return Kind.PROGRESS;
+            // review 1 (06b): a worn tool is progress only going down (a new or better tool is not the step's own); a source
+            // seen for the first time is news even next to the step
+            if ("uses".equals(field) && f.key() instanceof String tool && (progressItems(pr).contains(word(tool)) || isTool(tool) && worn(kept, now))) return Kind.PROGRESS;
+            if ("seen".equals(field) && kept instanceof List<?> a && now instanceof List<?> b && added(a, b).isEmpty() && allNear(a, b, near(pr))) return Kind.PROGRESS;
             if (isStation(field) && stationStep(pr.running())) return Kind.PROGRESS;
         }
         if ("estimate".equals(field) && kept instanceof Number a && now instanceof Number b && Double.isFinite(a.doubleValue()) && Double.isFinite(b.doubleValue())) {
@@ -94,6 +96,9 @@ public final class FactKinds {
         if (kept instanceof PathPrice.Answer a && now instanceof PathPrice.Answer b && a.walk() != null && b.walk() != null) return Math.abs(a.walk().seconds() - b.walk().seconds());
         return Double.NaN;
     }
+
+    /** A tool's uses went down (wear), both known. */
+    static boolean worn(Object kept, Object now) { return kept instanceof Number a && now instanceof Number b && b.intValue() < a.intValue(); }
 
     /** A price the answer waited for has landed: computing then, priced or estimated now. */
     public static boolean landed(PathPrice.Answer a, PathPrice.Answer b) {

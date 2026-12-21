@@ -72,6 +72,8 @@ class FactKindsTest {
         assertEquals(NEWS, FactKinds.kindOf(logs, List.of(spot(5, 65, 5, 4)), List.of(spot(5, 65, 5, 4), spot(40, 70, 40, 6)), null, p, Double.NaN),
                 "a tree far from the step: real news");
         assertEquals(NEWS, FactKinds.kindOf(logs, List.of(spot(5, 65, 5, 4)), List.of(spot(5, 65, 5, 4), spot(40, 70, 40, 6)), null, null, Double.NaN));
+        assertEquals(NEWS, FactKinds.kindOf(logs, List.of(spot(5, 65, 5, 4)), List.of(spot(5, 65, 5, 4), spot(6, 64, 5, 2)), null, p, Double.NaN),
+                "review 1: a source seen for the first time next to the step is still news");
         var paused = new FactKinds.Progress(false, 1, 2, p.running(), p.uses(), tree, p.feetNow());
         assertEquals(OTHER, FactKinds.kindOf(fact("uses", "minecraft:oak_log"), 0, 4, null, paused, Double.NaN), "no healthy step: off");
         Tuning.set("planner.ownProgress", 0);
