@@ -26,7 +26,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * dropped when the bot stands more than pathCost.reuseBlocks from where it was asked, the bag changed (its contents'
  * hash: Baritone's throwaway blocks and tools change its costs) or the level, or it is older than pathCost.keepS (z57: that
  * cache is the z41 route's only, pricedPath.on 0; the priced path asks the fork's path memory every time: {@link #pricedAsk}). Rule 2: Baritone
- * prices the walk, nothing here re-computes a path. Loader notes: Minecraft#isSameThread / #execute (the client thread);
+ * prices the walk, nothing here re-computes a path. todo 2 ({@code nav.price} 1): a walk to stand by a cell is priced by our
+ * own nav, which walks it ({@link NavPricedPath} over {@code NavPricing}); a walk INTO a cell (the dig legs, the walk up to
+ * the surface) stays priced by the fork, because Baritone still walks those ({@link #priced}). Loader notes: Minecraft#isSameThread / #execute (the client thread);
  * Level#isLoaded; the fork's IPathCost.estimateInBackground (baritone-unoptimized-neoforge-1.11.3-entropy, z41).
  */
 public final class LivePathPrice implements PathPrice {
@@ -180,6 +182,28 @@ public final class LivePathPrice implements PathPrice {
         return Answer.computing(null);
     }
 
+    // ---- todo 2: which nav prices a walk ----
+
+    /** Our nav's pricing, spoken to as the fork's. */
+    private static final NavPricedPath NAV = new NavPricedPath(() -> io.github.mojolowjo.entropybot.nav.drive.NavPricing.INSTANCE.queue());
+
+    /** Our nav prices this ask: {@code nav.price} 1 and a walk to stand by the cell (the walk INTO one is Baritone's to walk). */
+    static boolean ours(String key) { return io.github.mojolowjo.entropybot.nav.drive.NavPricing.on() && !key.startsWith(INTO); }
+
+    private static baritone.api.pathing.calc.IPricedPath priced(IBaritone b, String key) { return ours(key) ? NAV : b.getPricedPath(); }
+
+    /** The kept path's cells of the walk to stand by {@code pos}, from the nav that priced it; null: the fork cannot say. */
+    static java.util.List<BlockPos> keptCells(IBaritone b, BlockPos pos) {
+        if (io.github.mojolowjo.entropybot.nav.drive.NavPricing.on()) return NAV.keptCells(goal(pos));
+        java.util.List<BlockPos> out = new java.util.ArrayList<>();
+        try {
+            for (baritone.api.pathing.calc.IPath seg : b.getPricedPath().keptSegments(goal(pos))) out.addAll(seg.positions());
+        } catch (LinkageError e) {
+            return null;                     // a fork without kept segments: no walk cells known (said by the probe's install line)
+        }
+        return out;
+    }
+
     // ---- 0.39.z76 J3-mod item 2: rank rough (the estimate), withdraw what nobody wants (IPricedPath.cancel) ----
 
     /** Goal keys asked (this window and the one before) / ranked out since the last {@link #sweep} (game thread). */
@@ -246,7 +270,7 @@ public final class LivePathPrice implements PathPrice {
             for (String key : window.sweep(open, Jobs.here(mc.player), io.github.mojolowjo.entropybot.aa.brain.Failures.movedV(), run)) {
                 boolean out;
                 try {
-                    out = b.getPricedPath().cancel(goalOf(key));
+                    out = priced(b, key).cancel(goalOf(key));
                 } catch (LinkageError e) {
                     none("this Baritone has no IPricedPath.cancel (an older fork? install the entropy fork J3): asks nobody wants run to their end; " + e);
                     return;
@@ -286,7 +310,7 @@ public final class LivePathPrice implements PathPrice {
         if (running != null && !running.future().isDone()) return Answer.computing(null);
         java.util.concurrent.CompletableFuture<IPathCost.Answer> f;
         try {
-            f = b.getPricedPath().price(goalOf(key), limits());
+            f = priced(b, key).price(goalOf(key), limits());
         } catch (LinkageError e) {
             return none("this Baritone has no IPricedPath.price(Goal, Limits) (an older fork? install the entropy fork z57): " + e);
         } catch (RuntimeException e) {
@@ -308,7 +332,7 @@ public final class LivePathPrice implements PathPrice {
             if (wait != null) { holdIfResearchAgain(mc, key, a); return wait; }
             notKnown.researchEnded(key);
             holdIfTimedOut(mc, key, a);
-            return answer(mc, b, a, key, pos);
+            return told(mc, pos, key, answer(mc, b, a, key, pos));
         }
         pending.put(key, new Pending(f, me));
         started++;                                       // 0.39.z56 item 3: the load probe's count (game thread)
@@ -351,11 +375,14 @@ public final class LivePathPrice implements PathPrice {
         IBaritone b = Jobs.baritone();
         if (b == null) return;
         // review 3: told again when the fork instance changed (a world change or reconnect gives a new Baritone)
-        Object fork = b.getPricedPath();
-        String k = at == null ? null : key(at.getX(), at.getY(), at.getZ(), into);
+        String p = at == null ? null : key(at.getX(), at.getY(), at.getZ(), into);
+        Object fork = p == null ? b.getPricedPath() : priced(b, p);
+        String k = p;
         if (runningSet && fork == runningFork && java.util.Objects.equals(k, runningTold)) return;
         try {
-            b.getPricedPath().runningGoal(k == null ? null : goalOf(k));
+            boolean ours = k != null && ours(k);
+            b.getPricedPath().runningGoal(k == null || ours ? null : goalOf(k));
+            if (io.github.mojolowjo.entropybot.nav.drive.NavPricing.on()) NAV.runningGoal(ours ? goalOf(k) : null);
         } catch (LinkageError e) {
             none("this Baritone has no IPricedPath.runningGoal (an older fork? install the entropy fork z58): " + e);
             return;
@@ -374,6 +401,7 @@ public final class LivePathPrice implements PathPrice {
         if (b == null) return;
         try {
             b.getPricedPath().orderStarted();
+            if (io.github.mojolowjo.entropybot.nav.drive.NavPricing.on()) NAV.orderStarted();
         } catch (LinkageError e) {
             none("this Baritone has no IPricedPath.orderStarted (an older fork? install the entropy fork z58): " + e);
         }
@@ -388,7 +416,8 @@ public final class LivePathPrice implements PathPrice {
         IBaritone b = Jobs.baritone();
         if (b == null) return -1;
         try {
-            return b.getPricedPath().firstAnswersPending();
+            int fork = b.getPricedPath().firstAnswersPending();
+            return fork < 0 || !io.github.mojolowjo.entropybot.nav.drive.NavPricing.on() ? fork : fork + NAV.firstAnswersPending();
         } catch (LinkageError e) {
             none("this Baritone has no IPricedPath.firstAnswersPending (an older fork? install the entropy fork z58): " + e);
             return -1;
@@ -401,7 +430,7 @@ public final class LivePathPrice implements PathPrice {
         IBaritone b = Jobs.baritone();
         if (b == null) return 0;
         try {
-            return b.getPricedPath().queueLandings();
+            return b.getPricedPath().queueLandings() + (io.github.mojolowjo.entropybot.nav.drive.NavPricing.on() ? NAV.queueLandings() : 0);
         } catch (LinkageError e) {
             return 0;                                    // an older fork: said once by running()/orderStarted()
         }
@@ -412,6 +441,10 @@ public final class LivePathPrice implements PathPrice {
         java.util.List<String> lines;
         try {
             lines = b.getPricedPath().drainDrops();
+            if (io.github.mojolowjo.entropybot.nav.drive.NavPricing.on()) {
+                lines = new java.util.ArrayList<>(lines);
+                lines.addAll(NAV.drainDrops());
+            }
         } catch (LinkageError e) {
             return;                                      // a fork without the memory: none to say (said once by pricedAsk)
         }
@@ -444,7 +477,7 @@ public final class LivePathPrice implements PathPrice {
         } else {
             Answer wait = a == null ? null : PricedAnswers.notYet(a.reason, baritone.api.pathing.calc.IPricedPath.QUEUED, baritone.api.pathing.calc.IPricedPath.RESEARCH_WAIT,
                     baritone.api.pathing.calc.IPricedPath.WITHDRAWN, PathPrice.maxPending());
-            out = wait != null ? wait : answer(mc, b, a, key, goal);
+            out = wait != null ? wait : told(mc, goal, key, answer(mc, b, a, key, goal));
             if (wait == null) { notKnown.researchEnded(key); holdIfTimedOut(mc, key, a); }
             else holdIfResearchAgain(mc, key, a);
         }
@@ -515,6 +548,7 @@ public final class LivePathPrice implements PathPrice {
             return SegmentPicks.wayS(estimate(p.getX(), p.getY(), p.getZ()), feetY, p.getY(), pk, tr);
         });
         if (best == null) return null;
+        if (ours(best)) return null;                     // todo 2: only Baritone walks a first segment, and it is not the one that prices this way
         baritone.api.pathing.calc.IPricedPath.FirstSegment fs;
         try {
             fs = b.getPricedPath().firstSegment(goalOf(best));
@@ -559,7 +593,7 @@ public final class LivePathPrice implements PathPrice {
             // J6b (job-vein a2d4e1c8): the priced search's own stop decides "no path" (exhausted) or "not known" (budget)
             baritone.api.pathing.calc.IPricedPath.SearchCalc calc = null;
             try {
-                calc = b.getPricedPath().lastCalc(goalOf(key));
+                calc = priced(b, key).lastCalc(goalOf(key));
             } catch (LinkageError e) {
                 calc = null;                             // an older fork: the stop is not known (PricedAnswers.NO_STOP_KEPT)
             }
@@ -569,13 +603,20 @@ public final class LivePathPrice implements PathPrice {
         for (BlockPos q : a.path) cells.add(new int[]{q.getX(), q.getY(), q.getZ()});
         long landing;
         try {
-            landing = b.getPricedPath().landingOf(goalOf(key));
+            landing = priced(b, key).landingOf(goalOf(key));
         } catch (LinkageError e) {
             landing = -1;                                // an older fork: read every time (said once by pricedAsk's install line)
         }
         double lava = lavaKept.lava(key, landing, PricedAnswers.cells(cells), () -> lavaCells(mc, cells));
         var dug = pickBreaks(mc, a.path);
         return Answer.priced(new Walk(TickPrice.walkS(a.ticks), TickPrice.walkS(lava), count(dug), dug));
+    }
+
+    /** todo 2: the answer the chain gets for a walk to stand by a cell, told to the "priced, then no route" counter. */
+    private static Answer told(Minecraft mc, BlockPos pos, String key, Answer a) {
+        if (mc.level != null && !key.startsWith(INTO))
+            io.github.mojolowjo.entropybot.nav.drive.NavPricing.INSTANCE.walks.answered(pos.getX(), pos.getY(), pos.getZ(), a.walk() == null ? Double.NaN : a.walk().seconds(), mc.level.getGameTime());
+        return a;
     }
 
     /** structural: goal keys whose lava parts are kept (a chain asks a few dozen; past this they are read again) */
@@ -647,7 +688,11 @@ public final class LivePathPrice implements PathPrice {
             WalkProbe.walked(false);                         // 0.39.z54 B
             return false;
         }
-        boolean kept = b.getPricedPath().walk(g);
+        // todo 2: a walk our nav priced but Baritone walks (a vein's walk, a strip's, a deposit's): Baritone has no price of it, so
+        // it is told to steer a dig as the price did
+        Boolean steered = io.github.mojolowjo.entropybot.nav.drive.NavPricing.on() && Boolean.TRUE.equals(io.github.mojolowjo.entropybot.nav.drive.NavPricing.INSTANCE.queue().steered(NavPricedPath.goal(g)))
+                ? steeredWalk(b.getPricedPath(), g) : null;                  // null too from a fork without the steered walk: the plain one
+        boolean kept = steered != null ? steered : b.getPricedPath().walk(g);
         drops(b);                            // 0.39.z57: a kept path the walk found stale is said (probe reuse)
         WalkProbe.walked(kept);                              // 0.39.z54 B: the walk's kept / fresh answer for the probe line
         // 0.39.z55 item 2 (run N 21:25:33: "no kept path from here" with no reason; the bot had put a crafting table on the

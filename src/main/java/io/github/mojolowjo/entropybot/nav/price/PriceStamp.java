@@ -46,6 +46,11 @@ public final class PriceStamp {
 
     /** The stamp of a search built from {@code c} for {@code body}. */
     public static PathMemory.Stamp of(SearchContext c, BodySnapshot body) {
+        return of(c, body, Map.of());
+    }
+
+    /** The same with {@code more} facts every price used (todo 2: the walk's drop cap, jumps, hazard cells). */
+    public static PathMemory.Stamp of(SearchContext c, BodySnapshot body, Map<String, Object> more) {
         Map<String, Object> all = new LinkedHashMap<>(), breaking = new LinkedHashMap<>(), placing = new LinkedHashMap<>();
         all.put("rules epoch", c.advisor == null ? 0L : c.advisor.rulesEpoch());
         all.put("canSprint", c.canSprint);
@@ -55,6 +60,7 @@ public final class PriceStamp {
         all.put("moves", c.config.moves());
         all.put("backtrackCostFavoringCoefficient", c.config.search().backtrackCostFavoringCoefficient());
         all.put("pathThroughCachedOnly", c.config.search().pathThroughCachedOnly());
+        all.putAll(more);
         breaking.put("breaking", c.config.breaking());
         TreeSet<String> tools = new TreeSet<>();
         for (ItemStack st : body.hotbar()) {

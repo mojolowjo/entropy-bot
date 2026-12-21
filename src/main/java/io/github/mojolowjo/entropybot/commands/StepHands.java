@@ -1878,7 +1878,10 @@ public final class StepHands implements Steps.Hands {
 
     // ---- walk: the travel job's one Baritone goal ----
 
-    private String walk(Step.Walk w) {
+    private String walk(Step.Walk w) { return walk(w, false); }
+
+    /** todo 2: {@code beside} - the cell is a block (a station), the walk ends standing by it, as its price does. */
+    private String walk(Step.Walk w, boolean beside) {
         LocalPlayer p = Minecraft.getInstance().player;
         if (p == null) return "error: not in a world";
         // run JAF (2026-11-04): a "near" walk (the chain's walk to within the mine's sight of a spot) goes to the cell itself,
@@ -1886,7 +1889,7 @@ public final class StepHands implements Steps.Hands {
         // job-side (run JAY 07:27: the band way's side-step "goto -165 19 -41 ... inside stone and there's no free spot within
         // 3 blocks"): every Step.Walk is a mod step, so none runs walkTo's free-spot test (a chooser, RULES); the owner's typed
         // goto keeps it
-        String r = follow(w.text(), () -> c.stepJob(w.text(), () -> c.walkNearTo(p, w.x(), w.y(), w.z(), w.near())));
+        String r = follow(w.text(), () -> c.stepJob(w.text(), () -> c.walkNearTo(p, w.x(), w.y(), w.z(), w.near(), beside)));
         if (r != null) return r;
         // front door F3: a walk on our nav already has its goal (GoalNear for a near walk); Baritone's goals below are for
         // a walk Baritone took (nav.front 0, or our nav refused it at the start)
@@ -2106,7 +2109,7 @@ public final class StepHands implements Steps.Hands {
         // 0.39.z78 J5 slice 1 (audit D2): already in reach - no walk, done
         String reach = inReachOf(t);
         if (reach != null) { instant = reach; return null; }
-        String r = walk(new Step.Walk(t.x(), t.y(), t.z(), 0));
+        String r = walk(new Step.Walk(t.x(), t.y(), t.z(), 0), true);
         return r == null ? null : "error: " + stationRefused(t, "the walk to it did not start: " + r);
     }
 
@@ -2804,13 +2807,10 @@ public final class StepHands implements Steps.Hands {
                 c.nearby::blocksOfKind, io.github.mojolowjo.entropybot.clear.OwnStations.placed()));
         List<int[]> walk = io.github.mojolowjo.entropybot.aa.moves.KeepClear.cells(run.steps(), idx + 1, feet, r, goal -> {
             if (b == null) return null;
+            List<BlockPos> kept = LivePathPrice.keptCells(b, new BlockPos(goal[0], goal[1], goal[2]));
+            if (kept == null) return null;
             List<int[]> out = new ArrayList<>();
-            try {
-                for (baritone.api.pathing.calc.IPath seg : b.getPricedPath().keptSegments(LivePathPrice.goal(new BlockPos(goal[0], goal[1], goal[2]))))
-                    for (var q : seg.positions()) out.add(new int[]{q.getX(), q.getY(), q.getZ()});
-            } catch (LinkageError e) {
-                return null;                     // a fork without kept segments: no walk cells known (said by the probe's install line)
-            }
+            for (BlockPos q : kept) out.add(new int[]{q.getX(), q.getY(), q.getZ()});
             return out;
         });
         for (int[] w : walk) {

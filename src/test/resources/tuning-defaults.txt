@@ -527,6 +527,7 @@ nav.diagLetGo	1.0
 nav.fallback	0.0
 nav.front	1.0
 nav.hands	1.0
+nav.inGoalArrives	1.0
 nav.longJump	0.0
 nav.parkour	1.0
 nav.plug	1.0
@@ -537,6 +538,7 @@ nav.plugReach	4.5
 nav.plugSources	2.0
 nav.plugTicks	40.0
 nav.plugWait	100.0
+nav.price	0.0
 nav.retries	3.0
 nearZone.defaultR	16.0
 nearZone.maxR	64.0

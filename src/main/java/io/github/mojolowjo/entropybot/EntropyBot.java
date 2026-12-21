@@ -19,6 +19,7 @@ public final class EntropyBot {
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Pre.class, e -> io.github.mojolowjo.entropybot.blind.BlindRuntime.INSTANCE.preTick());
         // nav step 8: our driver's keys, look and hands, before vanilla's keybinds in the same tick (as Baritone's tick)
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Pre.class, e -> {
+            try { io.github.mojolowjo.entropybot.nav.drive.NavPricing.INSTANCE.tick(); } catch (RuntimeException caught) { Quiet.warn("NavPricing.tick failed, this tick's walk prices wait", caught); }
             try { io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.preTick(); } catch (Throwable caught) { Quiet.warn("nav DriveLive.preTick failed, the driver stops and lets go", caught); io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.panic(caught); }
         });
         // 0.39.z56 item 3 (the owner sees very low frame rates at times): the load probe's window around the whole client
@@ -61,6 +62,7 @@ public final class EntropyBot {
         // 0.28.0: the one chunk pass hears every block change first (before the recorder's filters); no new mixin
         io.github.mojolowjo.entropybot.recorder.FlightRecorder.chunkPassListener = (level, pos, from, to) -> {
             io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE.blockChanged(level, pos, from, to);
+            if (level == net.minecraft.client.Minecraft.getInstance().level) io.github.mojolowjo.entropybot.nav.drive.NavPricing.INSTANCE.blockChanged(pos, to);   // todo 2
             // 0.33.0 review: a station of mine that loses its block is not mine when a same-kind block comes back
             if (from != null && to != null && from.getBlock() != to.getBlock())
                 io.github.mojolowjo.entropybot.commands.RestoreLive.INSTANCE.blockChanged(io.github.mojolowjo.entropybot.guard.Guard.dimOf(level), pos.getX(), pos.getY(), pos.getZ(),
@@ -76,6 +78,8 @@ public final class EntropyBot {
     }
 
     private static void onChunkLoad(net.neoforged.neoforge.event.level.ChunkEvent.Load event) {
+        if (event.getLevel() == net.minecraft.client.Minecraft.getInstance().level)
+            io.github.mojolowjo.entropybot.nav.drive.NavPricing.INSTANCE.chunkLoaded(event.getChunk().getPos().x, event.getChunk().getPos().z);   // todo 2
         // 0.28.0: the chunk pass (first loads and resends; never throws)
         if (event.getLevel().isClientSide()) io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE.chunkLoaded(event.getLevel(), event.getChunk());
         try {

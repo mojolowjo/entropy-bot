@@ -1261,11 +1261,14 @@ public final class Commands implements Chains.Env {
     }
 
     /** Front door F3: the same, ending within {@code near} blocks (our nav's GoalNear; Baritone's goal is set by the step). */
-    String walkNearTo(LocalPlayer player, int gx, int gy, int gz, int near) {
+    String walkNearTo(LocalPlayer player, int gx, int gy, int gz, int near) { return walkNearTo(player, gx, gy, gz, near, false); }
+
+    /** todo 2: the same; {@code beside}: the cell is a block, the walk ends standing by it (GoalGetToBlock, the goal it was priced with). */
+    String walkNearTo(LocalPlayer player, int gx, int gy, int gz, int near, boolean beside) {
         String at = gx + " " + gy + " " + gz;
         String shaftNo = shaftRefusal(player, at);
         if (shaftNo != null) return shaftNo;
-        return jobs.startTravel("goto " + at, "going to " + at, null, null, false, near);
+        return jobs.startTravel("goto " + at, "going to " + at, null, null, false, near, beside);
     }
 
     /** The walk to a player (in view, else the companion mod's fresh position), the travel job. */
