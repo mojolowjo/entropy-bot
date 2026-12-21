@@ -118,7 +118,8 @@ public final class AaRuntime implements JobPort {
         bb.fact(io.github.mojolowjo.entropybot.aa.brain.BatchWay.PLANNER_FACT, planner);     // 0.39.z78 D6: the trips are resolved off the render thread
         bb.fact(io.github.mojolowjo.entropybot.aa.brain.BatchWay.SURFACE_AT_FACT, (java.util.function.Function<int[], io.github.mojolowjo.entropybot.aa.NeedChain.Surface>) this::surfaceAt);   // D11 fix: the surface over a trip's anchor
         LoadProbe.planner = planner::probe;                                                    // 0.39.z78 D6: its numbers on the load line
-        planner.progress(this::stepProgress);                                                  // todo 6b B1: what the running step is doing
+        planner.progress(this::stepProgress);
+        io.github.mojolowjo.entropybot.aa.moves.Steps.DOOR_LOG = line -> LOG.info("[entropybot] steps: {}", line);     // todo 13 (D4)                                                  // todo 6b B1: what the running step is doing
         bb.fact(io.github.mojolowjo.entropybot.aa.FoodOptions.FACTS, (java.util.function.Supplier<io.github.mojolowjo.entropybot.aa.FoodOptions.FoodFacts>) this::foodFacts);
         bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.STATS_FACT, tree.brain.stats);
         applyFair(!d.has("fair") || d.get("fair").getAsBoolean());     // AA_ROUND3 3: default on

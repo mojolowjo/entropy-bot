@@ -725,6 +725,7 @@ public final class Steps {
         }
         if (skipAhead()) return;                 // 0.39.z73 (D2 3.4): a later suffix already possible from the bag
         Step s = steps.get(idx);
+        if (s instanceof Step.AwaitPaths) STANDS.incrementAndGet();      // todo 13 (commit 1)
         monitorOn = false;                       // 0.39.z71: on again at the step's start (begin)
         FactChange.clear();
         lookNeeds(s);
@@ -1198,6 +1199,7 @@ public final class Steps {
         // 2026-11-03 (runs JU, JV, JW, JAB): an answer whose reason is a walk still computing keeps the stand standing (StandWait.stillComputing)
         if (running && at instanceof Step.AwaitPaths && r != null && (r.steps() == null || r.steps().isEmpty())
                 && !(r.why() != null && r.why().startsWith(FactChange.SEEN_WAITS)) && !StandWait.stillComputing(r.why())) {
+            door(f, "stand ended");
             pushReserve(held);                   // the stand's end re-plan releases the table itself
             String landed = StandWait.landedWords(f.text(), r.why());
             safeCancel(landed);
@@ -1207,6 +1209,7 @@ public final class Steps {
         }
         // 0.39.z70 (D2 3.1, design 1.8): the same steps by identity (a record's array field compares by reference)
         if (r == null || r.steps() == null || r.steps().isEmpty() || StepId.same(r.steps(), left)) {
+            door(f, "kept");
             pushReserve(held);                   // the run goes on as planned: its table back
             if (r != null && r.steps() == null && r.why() != null && !running) why = stage() + ": " + r.why();
             return false;
@@ -1233,10 +1236,10 @@ public final class Steps {
                 r = again;
                 standsForFound = false;
                 foundFast = " - taken at once on Baritone's estimate (ranked, not priced; no stand for its price)";
-                if (StepId.same(r.steps(), left)) { pushReserve(held); return false; }
+                if (StepId.same(r.steps(), left)) { door(f, "kept"); pushReserve(held); return false; }
             }
         }
-        if (running && waitsOnPaths(r.steps()) && !standsForFound) { pushReserve(held); return false; }
+        if (running && waitsOnPaths(r.steps()) && !standsForFound) { door(f, "kept"); pushReserve(held); return false; }
         if (running) safeCancel(RE_PRICED + f.text() + (standsForFound ? " - standing for its walk's price (rule 22)" : foundFast != null ? foundFast : " - the pick changed"));
         String diff = planDiff(left, r.steps(), true);
         splice(idx, r.steps(), r.uses(), steps.size());
@@ -1245,9 +1248,44 @@ public final class Steps {
         // todo 6 (design 06 B.5): every taken offer said with where it was taken (the grep: mid-step only for a step whose end is the find)
         hands.log(OFFER_TAKEN + (running ? "where " + at.text() + " runs (its end is this answer: " + at.getClass().getSimpleName() + ")" : "at a step end, before " + at.text())
                 + ": " + r.steps().get(0).text() + " first (" + f.text() + ")");
+        door(f, "took the offer");
         idx--;
         next();
         return true;
+    }
+
+    /**
+     * todo 13 (commit 1, design D4): the door's counts - each look at the running plan by its cause (a walk price landed, a
+     * planner answer landed, a source found or seen, a step failed) and what it did; the stands and the seconds stood (the
+     * game ticks a {@link Step.AwaitPaths} step ran). Read by the planner's counts line; cleared with it (a new world).
+     */
+    public static final java.util.Map<String, Integer> DOOR = new java.util.concurrent.ConcurrentHashMap<>();
+    public static final java.util.concurrent.atomic.AtomicLong STOOD_TICKS = new java.util.concurrent.atomic.AtomicLong();
+    public static final java.util.concurrent.atomic.AtomicInteger STANDS = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** todo 13: where the door's lines go (AaRuntime: the log; tests: nowhere, so the step logs they pin stay as they are). */
+    public static volatile java.util.function.Consumer<String> DOOR_LOG = l -> {};
+
+    /** The cause words of a re-price fact (the door's line and count). Pure. */
+    public static String doorCause(FactChange.Fact f) {
+        if (f == null) return "none";
+        if (FactChange.isSeen(f)) return "seen";
+        if (FactChange.isFound(f)) return "found";
+        if (f.key().equals(FactChange.PRICE + "walk")) return f.text() != null && f.text().contains("planner's answer") ? "answer landed" : "walk price landed";
+        return "other";
+    }
+
+    private void door(FactChange.Fact f, String outcome) { door(doorCause(f), outcome, f == null ? "" : f.text()); }
+
+    private void door(String cause, String outcome, String text) {
+        DOOR.merge(cause, 1, Integer::sum);
+        DOOR_LOG.accept("door: " + cause + " -> " + outcome + (text == null || text.isEmpty() ? "" : " (" + text + ")"));
+    }
+
+    /** todo 13: the door's counts in words (the "planner counts:" line). */
+    public static String doorCounts() {
+        return "door by cause " + new java.util.TreeMap<>(DOOR) + ", stood: " + STANDS.get() + " stands, "
+                + Math.round(STOOD_TICKS.get() / (double) io.github.mojolowjo.entropybot.aa.brain.GameTimes.TPS) + " s";
     }
 
     /** todo 6: the start of the line said for each offer taken (a switch of the running steps by a re-price). */
@@ -1382,6 +1420,7 @@ public final class Steps {
             fact = withRefused(fact, refusedNow);
         }
         if (fact == null || replanner == null || idx < 0 || idx >= steps.size()) { fail(reason); return; }
+        door("step failed", "new plan", reason == null ? "" : reason);   // todo 13 (D4)
         Step failed = steps.get(idx);
         String clean = reason.replaceFirst("^error: ", "");
         failReason = clean;
@@ -1920,6 +1959,8 @@ public final class Steps {
 
     /** One tick: follows the running step. Returns the phase after it. */
     public Phase tick(long tick) {
+        if (phase == Phase.RUNNING && !paused && idx >= 0 && idx < steps.size() && steps.get(idx) instanceof Step.AwaitPaths && tick > now)
+            STOOD_TICKS.addAndGet(tick - now);            // todo 13 (commit 1): the seconds the bot stood for prices
         now = tick;
         if (phase != Phase.RUNNING || paused) return phase;
         if (dryHold != null) { if (now - stepStart < io.github.mojolowjo.entropybot.aa.brain.GameClock.latencyTicks(1)) return phase; dryAgain(); return phase; }     // 0.39.z62 item 3a: the held step's second look

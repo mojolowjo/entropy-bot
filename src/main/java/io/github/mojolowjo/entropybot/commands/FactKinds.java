@@ -28,7 +28,7 @@ public final class FactKinds {
     private FactKinds() {}
 
     /** The kinds of change (design 06b parts 0-5). */
-    public enum Kind { POSITION, PROGRESS, AWAITED, SMALL, NEWS, OTHER }
+    public enum Kind { POSITION, PROGRESS, AWAITED, SMALL, NEWS, OTHER, BROKEN }     // todo 13: BROKEN, an answer that does not work (AnswerWorks)
 
     /**
      * What the bot is doing now, handed in by AaRuntime (design B1): {@code healthy} - a step of the running plan runs (not

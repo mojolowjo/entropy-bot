@@ -61,7 +61,8 @@ public final class PlannerPort implements BatchWay.Planner {
 
     /** todo 6b (design "how to measure"): the counts by kind and cause, in one line. */
     public String counts() {
-        return "changes by kind " + changesByKind + ", drops by kind " + dropsByKind + ", asks by cause " + asksByCause;
+        return "changes by kind " + changesByKind + ", drops by kind " + dropsByKind + ", asks by cause " + asksByCause
+                + ", " + io.github.mojolowjo.entropybot.aa.moves.Steps.doorCounts();
     }
 
     /** The counts line, said when they changed and COUNTS_S passed since the last (the measure of each game rerun). */
@@ -1005,6 +1006,9 @@ public final class PlannerPort implements BatchWay.Planner {
         changesByKind.clear();
         dropsByKind.clear();
         asksByCause.clear();
+        io.github.mojolowjo.entropybot.aa.moves.Steps.DOOR.clear();
+        io.github.mojolowjo.entropybot.aa.moves.Steps.STOOD_TICKS.set(0);
+        io.github.mojolowjo.entropybot.aa.moves.Steps.STANDS.set(0);
         countsSaid = "";
         countsSaidAt = -1_000_000_000L;
     }
