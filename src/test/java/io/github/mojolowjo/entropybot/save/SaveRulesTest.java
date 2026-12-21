@@ -105,9 +105,12 @@ class SaveRulesTest {
 
     @Test
     void savesOnDisk_giveTheNextNumber_andStay() {
-        r.found(new SaveRules.Made(41, 0, "041-120000-timer"), true);
+        r.found(new SaveRules.Made(41, SaveRules.EARLIER, "041-120000-timer"), true);
         assertEquals(42, r.next());
         assertTrue(r.pinned(41));
+        assertEquals(List.of(), r.trouble("parked", "a", "x", here, 1).saves, "an earlier game's save shows nothing of this trouble");
+        save(5);
+        assertEquals(List.of(42), r.trouble("parked", "b", "x", here, 9).saves);
     }
 
     @Test

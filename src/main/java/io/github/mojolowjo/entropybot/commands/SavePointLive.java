@@ -78,11 +78,12 @@ public final class SavePointLive implements SaveHook.Ear {
     private boolean listening;
     private Path root, last;
     private String asked, notNow;
-    private boolean keep;
+    private boolean keep, broken;
     private long askedAt, walkTroubleAt;
 
     /** Once per client tick, before the brain. */
     public void tick(Commands c) {
+        if (broken) return;
         if (!listening && Tuning.get("save.on") < 1 && asked == null) return;
         try {
             Minecraft mc = Minecraft.getInstance();
@@ -128,7 +129,7 @@ public final class SavePointLive implements SaveHook.Ear {
                 String n = p.getFileName().toString();
                 int dash = n.indexOf('-');
                 if (dash > 0 && n.substring(0, dash).chars().allMatch(Character::isDigit))
-                    rules.found(new SaveRules.Made(Integer.parseInt(n.substring(0, dash)), 0, n), true);
+                    rules.found(new SaveRules.Made(Integer.parseInt(n.substring(0, dash)), SaveRules.EARLIER, n), true);
             }
         } catch (IOException e) {
             Quiet.warn("SavePointLive.open: the saves folder is unreadable", e);
@@ -142,6 +143,8 @@ public final class SavePointLive implements SaveHook.Ear {
         if (mc.screen != null) return "a screen is open (" + mc.screen.getClass().getSimpleName() + ")";
         if (p.containerMenu != p.inventoryMenu) return "a container is open";
         if (!p.inventoryMenu.getCarried().isEmpty()) return "an item is on the cursor";
+        if (!c.aaOn()) return "aa is off (a load waits for its brain)";
+        if (c.aaRuntime.bb.in.otherJob != null || !c.vocab.queued.isEmpty()) return "a job outside the aa orders runs or waits (it is not saved)";
         if (!Blueprint.of(c.aaRuntime.bb).isEmpty()) return "an aa build is open (its plan is not saved)";
         return null;
     }
@@ -194,7 +197,10 @@ public final class SavePointLive implements SaveHook.Ear {
         } finally {
             go.countDown();
         }
-        if (!done.await(WORK_S, TimeUnit.SECONDS)) throw new IOException("the world was not copied within " + WORK_S + " s");
+        if (!done.await(WORK_S, TimeUnit.SECONDS)) {
+            broken = true;                                        // the server may still be writing there: no second save on top of it
+            throw new IOException("the world was not copied within " + WORK_S + " s: no more save points in this game");
+        }
         if (failed.get() != null) throw new IOException("the world was not saved: " + failed.get(), failed.get());
         // the learned times are written on their own cadence: the copy gets them as they are now
         Files.writeString(fresh(tmp.resolve("bot").resolve("aa-stats.json")), c.aaRuntime.tree.brain.stats.toJson(), StandardCharsets.UTF_8);

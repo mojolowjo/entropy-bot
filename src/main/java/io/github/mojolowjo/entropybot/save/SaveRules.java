@@ -30,6 +30,9 @@ public final class SaveRules {
     static final double SLOW_EVERY_S = 60;  // structural: ... and then the timer's least gap (design section 5)
     static final int NAME_CHARS = 110;      // structural: a trouble's name is a list entry, not the whole reason
 
+    /** The time of a save an earlier game left on disk: no trouble of this game keeps it. */
+    public static final long EARLIER = Long.MIN_VALUE;
+
     /** One save made: its number, when (wall ms), its folder's name. */
     public record Made(int number, long at, String folder) {}
 
@@ -145,8 +148,8 @@ public final class SaveRules {
         boolean ofStep = kind.equals("walk") || kind.equals("step");
         long before = ofStep ? Math.min(now, stepSince + STEP_START_MS) : now;
         for (int i = made.size() - 1; i >= 0 && t.saves.size() < 2; i--)          // structural: the spot, and how it got there
-            if (made.get(i).at() <= before) t.saves.add(0, made.get(i).number());
-        if (t.saves.isEmpty() && !made.isEmpty()) t.saves.add(made.get(made.size() - 1).number());   // none before the step: the nearest there is
+            if (made.get(i).at() != EARLIER && made.get(i).at() <= before) t.saves.add(0, made.get(i).number());
+        if (t.saves.isEmpty() && !made.isEmpty() && made.get(made.size() - 1).at() != EARLIER) t.saves.add(made.get(made.size() - 1).number());   // none before the step: the nearest there is
         for (int n : t.saves) pinned.put(n, true);
         return t;
     }

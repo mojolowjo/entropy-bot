@@ -113,7 +113,7 @@ public final class StateCodec {
                     a.add(p);
                 }
             }
-            return a;
+            return ordered(v) ? a : sorted(a);
         }
         if (v instanceof Collection<?> l) {
             JsonArray a = new JsonArray();
@@ -121,7 +121,7 @@ public final class StateCodec {
                 int i = 0;
                 for (Object x : l) a.add(value(x, arg(declared, 0), at + "[" + i++ + "]"));
             }
-            return a;
+            return ordered(v) ? a : sorted(a);
         }
         if (SaveParts.SHARED.contains(c)) {
             Integer id = ids.get(v);
@@ -154,6 +154,21 @@ public final class StateCodec {
         return o;
     }
 
+    /** False: a hash set or map, whose order is chance (Set.copyOf's differs from one start of Java to the next). */
+    private static boolean ordered(Object v) {
+        return v instanceof java.util.SequencedCollection<?> || v instanceof java.util.SequencedMap<?, ?> || v instanceof java.util.EnumMap<?, ?>
+                || v instanceof Collection<?> && !(v instanceof Set<?>);
+    }
+
+    /** By their text, so the same memory is the same JSON in every game. */
+    private static JsonArray sorted(JsonArray a) {
+        List<JsonElement> l = new ArrayList<>(a.asList());
+        l.sort(java.util.Comparator.comparing(JsonElement::toString));
+        JsonArray out = new JsonArray();
+        l.forEach(out::add);
+        return out;
+    }
+
     private static String brief(Object k) { String s = k instanceof String t ? t : k.getClass().getSimpleName(); return s.length() > 60 ? s.substring(0, 60) : s; }
 
     // ---- reading ----
@@ -183,8 +198,8 @@ public final class StateCodec {
                     if (e.isJsonNull() && !fin) { f.set(o, null); continue; }
                     fill(now, e, f.getGenericType(), at);
                 } else f.set(o, make(e, f.getGenericType(), at));
-            } catch (IllegalAccessException | IllegalArgumentException e) {
-                throw new Unreadable(at + " cannot be set: " + e, e);
+            } catch (Unreadable | IllegalAccessException | IllegalArgumentException | IllegalStateException e) {
+                problems.add(at + " stays at its default: " + e.getMessage());      // a step type or name this build lacks: the rest still loads
             }
         }
         if (j != null) for (String k : j.keySet())

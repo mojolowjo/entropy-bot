@@ -106,6 +106,27 @@ class SaveMemoryTest {
         assertEquals(List.of("aa.brain.Goals$Goal.replans"), l.defaults());
     }
 
+    /** A step type the new build no longer has: that field alone is lost, and said. */
+    @Test
+    void aStepThisBuildLacks_isSaid_andTheOrderStillLoads() {
+        JsonObject saved = played(board(), new Brain("b", "b", safe()));
+        saved.getAsJsonObject("objects").getAsJsonObject("2").getAsJsonObject("awayLeg").addProperty("#t", "aa.moves.Step$Gone");
+        Blackboard bb = board();
+        var l = SaveMemory.read(saved, SaveMemory.codec(saved), bb, new Brain("b", "b", safe()));
+        assertEquals(2, l.orders());
+        assertNull(Goals.of(bb).get(1).awayLeg);
+        assertEquals(1, l.problems().size(), l.problems().toString());
+        assertTrue(l.problems().get(0).contains("awayLeg"));
+    }
+
+    /** Sets and maps with no order of their own come out sorted: the load check compares two games. */
+    @Test
+    void aHashSet_isWrittenInOneOrder() {
+        StateCodec c = new StateCodec(new JsonObject());
+        assertEquals("[\"a\",\"b\",\"c\",\"d\"]", c.value(Set.of("d", "b", "a", "c"), Set.class, "t").toString());
+        assertEquals("[\"d\",\"a\"]", c.value(new java.util.LinkedHashSet<>(List.of("d", "a")), Set.class, "t").toString());
+    }
+
     @Test
     void anOrderThatCannotBeRead_stopsTheLoad() {
         JsonObject saved = played(board(), new Brain("b", "b", safe()));
