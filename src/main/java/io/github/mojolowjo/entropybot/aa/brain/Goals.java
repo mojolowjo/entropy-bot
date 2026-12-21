@@ -741,6 +741,10 @@ public final class Goals {
             @Override public void wantFresh(String why) {
                 BatchWay.Planner p = planner(bb);
                 if (p != null) p.forgetAnswers(g.r.key() + ": " + why);
+                // todo 13 (armor game 2026-12-21 09:57: "collect 4 birch_planks" failed 5,300 times in 2 min on answer 334):
+                // the order's kept trip and own chain are forgotten too - else the re-plan reads them from the batch's cache
+                // and never asks the planner, so no fresh answer ever comes and the failure never counts
+                if (p != null) BatchWay.forget(g);
             }
 
             @Override public String orderState() { return Goals.orderState(g); }

@@ -61,7 +61,7 @@ public final class PlannerPort implements BatchWay.Planner {
 
     /** todo 6b (design "how to measure"): the counts by kind and cause, in one line. */
     public String counts() {
-        return "changes by kind " + changesByKind + ", drops by kind " + dropsByKind + ", asks by cause " + asksByCause + ", unmatched " + unmatched + ", taken with moved facts " + takenMoved + " (ended by a failed step " + takenFailed + ")"
+        return "changes by kind " + changesByKind + ", drops by kind " + dropsByKind + ", asks by cause " + asksByCause + ", unmatched " + unmatched + ", fetch fields " + fetchFields + ", taken with moved facts " + takenMoved + " (ended by a failed step " + takenFailed + ")"
                 + ", " + io.github.mojolowjo.entropybot.aa.moves.Steps.doorCounts();
     }
 
@@ -410,7 +410,19 @@ public final class PlannerPort implements BatchWay.Planner {
                 dropsByKind.merge(saidKind, 1, Integer::sum);
                 cause = "stale";
                 log.accept("planner: trip " + key + ": re-planned while thinking: " + said + (changed.size() > 1 ? " (+" + (changed.size() - 1) + " more)" : ""));
-            } else { fetches++; cause = "fetch"; }
+            } else {
+                fetches++;
+                cause = "fetch";
+                // todo 13 A2 (design: report the top fetch fields before Part F): which facts the copy lacked
+                Map<String, Integer> fields = new java.util.TreeMap<>();
+                for (String c : changed) if (c.startsWith(MISS)) {
+                    String rest = c.substring(MISS.length());
+                    int sp = rest.indexOf(' ');
+                    fields.merge(sp < 0 ? rest : rest.substring(0, sp), 1, Integer::sum);
+                }
+                fields.forEach((k, n) -> fetchFields.merge(k, n, Integer::sum));
+                log.accept("planner: trip " + key + ": fetch round: " + fields + (s.keys.isEmpty() ? " (no keys kept)" : " (" + s.keys.size() + " keys kept)"));
+            }
             // review (rule 14, rule 15): the rounds are counted against a structural cap, never a price. Run DR round (manager
             // 2026-10-27; runs DQ/DR: the fallback's full resolve on the client tick was the 870 ms tick, 16 of them in DR):
             // past it the trip is never resolved on the client tick - it stands with the reason (rule 22; its leaf is "not
@@ -1048,7 +1060,18 @@ public final class PlannerPort implements BatchWay.Planner {
                   Map<String, Integer> baseBag, FactKinds.Progress pr, boolean applied) {
         Verdict vd = verdict(r, w, live, base, baseBag, pr);
         if (!takeIfWorks()) return vd;
-        for (String c : vd.stale()) if (c.startsWith(MISS)) return vd;
+        boolean fetch = false;
+        for (String c : vd.stale()) fetch |= c.startsWith(MISS);
+        if (fetch) {
+            // a fetch round goes around whatever else moved: said and counted as the fetch it is (the moved facts are no drop)
+            List<String> miss = new ArrayList<>(), ign = new ArrayList<>(vd.ignored());
+            List<FactKinds.Kind> kinds = new ArrayList<>();
+            for (int i = 0; i < vd.stale().size(); i++) {
+                String c = vd.stale().get(i);
+                if (c.startsWith(MISS)) { miss.add(c); kinds.add(vd.staleKind(i)); } else ign.add(c + MOVED);
+            }
+            return new Verdict(miss, vd.notes(), ign, kinds, vd.noteKinds(), vd.changes(), vd.progressFacts());
+        }
         // an answer with no steps (no way, too large, a park) has nothing that works: any fact it read moving asks again,
         // as before (PlanBudgetTest: a tree seen deep in the cut tree)
         NeedChain.Chain ch = r.legs() == null ? null : r.legs().chain();
@@ -1095,6 +1118,9 @@ public final class PlannerPort implements BatchWay.Planner {
     /** todo 13: answers taken with facts moved, and of them those a failed step ended (wrong take candidates, said each). */
     private long takenMoved, takenFailed;
 
+    /** todo 13 A2: the fields of the facts fetch rounds found missing from the copy, summed. */
+    private final Map<String, Integer> fetchFields = new java.util.TreeMap<>();
+
     static int moved(Verdict vd) {
         int n = 0;
         for (String c : vd.ignored()) if (c.endsWith(MOVED)) n++;
@@ -1128,6 +1154,7 @@ public final class PlannerPort implements BatchWay.Planner {
         asksByCause.clear();
         takenMoved = 0;
         takenFailed = 0;
+        fetchFields.clear();
         unmatched = 0;
         io.github.mojolowjo.entropybot.aa.moves.Steps.DOOR.clear();
         io.github.mojolowjo.entropybot.aa.moves.Steps.STOOD_TICKS.set(0);
