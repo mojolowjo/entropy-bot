@@ -755,7 +755,10 @@ public final class PriceQueue implements IPricedPath {
     }
 
     /** todo 2: the kept path handed to the walk: its part from the feet to the end of the segment they are on, or why there is none. */
-    public record Offer(Path path, String why) {}
+    /** The part to walk now ({@code path}) and the ticks of the whole kept way to the goal from here ({@code whole}). */
+    public record Offer(Path path, String why, double whole) {
+        Offer(String why) { this(null, why, Double.POSITIVE_INFINITY); }
+    }
 
     /**
      * todo 2 ("walk what was priced"): the goal's kept path from where a search would start now, checked as an ask checks it
@@ -765,14 +768,14 @@ public final class PriceQueue implements IPricedPath {
         gameThread("offer");
         BetterBlockPos start = world.start();
         if (goal == null || start == null || world.world() == null) {
-            return new Offer(null, "no player or world");
+            return new Offer("no player or world");
         }
         PathMemory.Walk<Seen> w = memory.walk(goal, kept.now(goal, start, tick), limits);
         if (w.path() == null) {
-            return new Offer(null, w.why() == null ? "none kept for this goal" : w.why());
+            return new Offer(w.why() == null ? "none kept for this goal" : w.why());
         }
         List<Path> rest = w.extra() instanceof SegInfo s ? s.suffix(w.index()) : List.of();
-        return rest.isEmpty() ? new Offer(null, "the feet are at the kept path's end") : new Offer(rest.get(0), null);
+        return rest.isEmpty() ? new Offer("the feet are at the kept path's end") : new Offer(rest.get(0), null, w.path().rest(w.index()));
     }
 
     @Override

@@ -429,15 +429,21 @@ public final class DriveLive {
             say(there);
             return there;
         }
+        var stand = pricedCell == null ? null : new io.github.mojolowjo.entropybot.nav.search.goals.GoalGetToBlock(pricedCell);
         // todo 2: the walk goes the way its price found, while that is still kept from here; else it searches as before
-        var offer = pricedCell == null ? null : NavPricing.INSTANCE.offer(pricedCell);
+        // (not after a failed move: the same kept path would run into the same move, review 1)
+        var offer = pricedCell == null || retries > 0 ? null : NavPricing.INSTANCE.offer(pricedCell);
         var path = offer == null ? null : offer.path();
         String how = "the priced path";
         String failed = "";
         if (path == null) {
-            var r = route.plan(feet, pricedCell == null ? goal : new io.github.mojolowjo.entropybot.nav.search.goals.GoalGetToBlock(pricedCell));
+            var r = route.plan(feet, stand == null ? goal : stand);
             path = r.getPath().orElse(null);
             how = offer == null ? "" : "its own search: " + offer.why();
+            if (path == null && stand != null && !stand.equals(goal)) {           // no way to stand by the cell: within reach of it will do (review 1)
+                r = route.plan(feet, goal);
+                path = r.getPath().orElse(null);
+            }
             failed = r.getType().name().toLowerCase(java.util.Locale.ROOT) + (r.failure() == null ? "" : ", " + r.failure());
         }
         if (path != null && NavPricing.on()) path = WalkRules.endAt(path, goal);
@@ -446,21 +452,23 @@ public final class DriveLive {
         PlugPlan plugPlan = null;
         String plugNote = null;
         boolean toGoal = path != null && !path.steps().isEmpty() && goal.isInGoal(path.getDest().x, path.getDest().y, path.getDest().z);
-        if (plugAllowed(p) && (!toGoal || wet(path))) {
+        // a priced path is driven one part at a time, but it is known to reach the goal: its whole cost is what a plugged way must beat
+        double whole = toGoal ? path.ticksRemainingFrom(0) : path != null && offer != null && offer.path() != null ? offer.whole() : Double.POSITIVE_INFINITY;
+        if (plugAllowed(p) && (whole == Double.POSITIVE_INFINITY || wet(path))) {
             LiveRoute pr = LiveRoute.of(p, parkour, walkOnly, true);
             var r2 = pr.plan(feet, goal);
             var path2 = r2.getPath().orElse(null);
             if (path2 != null && !path2.steps().isEmpty()) {
                 PlugPlan pp = PlugPlan.of(path2.steps(), pr.plugView.dried(), io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugReach"));
                 boolean toGoal2 = r2.getType() == io.github.mojolowjo.entropybot.nav.search.PathCalculationResult.Type.SUCCESS_TO_GOAL;
-                double c1 = toGoal ? path.ticksRemainingFrom(0) : Double.POSITIVE_INFINITY;
+                double c1 = whole;
                 double c2 = path2.ticksRemainingFrom(0) + pp.sources * (io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugTicks")
                         + io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugCost"));
                 if (!pp.ok()) {
                     plugNote = "plug: not used, " + pp.why;
                 } else if (pp.sources > 0 && toGoal2 && c2 < c1) {
                     plugNote = String.format(java.util.Locale.ROOT, "plug: %d hole%s to plug, %.0f ticks priced with the plugging, against %s without", pp.sources,
-                            pp.sources == 1 ? "" : "s", c2, toGoal ? String.format(java.util.Locale.ROOT, "%.0f", c1) : "no route to the goal");
+                            pp.sources == 1 ? "" : "s", c2, c1 < Double.POSITIVE_INFINITY ? String.format(java.util.Locale.ROOT, "%.0f", c1) : "no route to the goal");
                     route = pr;
                     toGoal = true;
                     how = "plugged";

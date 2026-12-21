@@ -147,6 +147,25 @@ class OneContextTest {
         assertNotNull(same("a canal", v, new BetterBlockPos(0, 64, 0), new GoalGetToBlock(new BlockPos(14, 64, 0)), 20));
     }
 
+    @Test void anOfferIsTheKeptPathAndItsWholeCost() {
+        GridView v = GridView.flat();
+        BetterBlockPos feet = new BetterBlockPos(0, 64, 0);
+        Goal g = new GoalGetToBlock(new BlockPos(12, 64, 0));
+        FakePriceWorld w = new FakePriceWorld(v, feet);
+        w.made = WalkRules.rules(true, false);
+        w.maker = () -> WalkRules.context(v, BODY, 20, null, true, false);
+        w.favour = WalkRules::hazards;
+        PriceQueue q = new PriceQueue(w, NO_CLOCK);
+        assertNull(q.offer(g).path(), "nothing priced yet");
+        assertEquals(Double.POSITIVE_INFINITY, q.offer(g).whole());
+        CompletableFuture<IPathCost.Answer> f = q.price(g, LIM);
+        for (int i = 0; i < 50 && !f.isDone(); i++) q.tick();
+        PriceQueue.Offer o = q.offer(g);
+        assertNotNull(o.path(), o.why());
+        assertEquals(feet, o.path().getSrc());
+        assertEquals(f.join().ticks, o.whole(), 1e-6);
+    }
+
     @Test void aNearWalkEndsAtItsFirstCellInReach() {
         GridView v = GridView.flat();
         BlockPos at = new BlockPos(20, 64, 0);
