@@ -180,6 +180,14 @@ public final class PlannerPort implements BatchWay.Planner {
         int progressIndex = -1;
         /** The facts of the applied answer the last check found changed by the running step itself. */
         Set<PlanNodes.Fact> lastProgress = Set.of();
+        /**
+         * todo 6b B6 (design part 5): the last background ask (a note's) - its tick, run and step - and the notes held back
+         * since, by kind (said when the planner is asked again).
+         */
+        long lastBgAskTick = -1_000_000_000L;
+        long bgRun = -1;
+        int bgIndex = -1;
+        Map<FactKinds.Kind, Integer> pendingNotes = new java.util.EnumMap<>(FactKinds.Kind.class);
     }
 
     /** structural: results of one trip dropped in a row before the trip stands with the reason (a fetch round or two is normal) */
@@ -412,7 +420,9 @@ public final class PlannerPort implements BatchWay.Planner {
                 s.lastProgress = vd.progressFacts();
                 io.github.mojolowjo.entropybot.aa.core.TickLaps.AA.split("check", System.nanoTime() - c0);
                 long v = s.applied.job().version();
-                if (vd.kept() && (vd.notes().isEmpty() || v == s.notedVersion)) {
+                boolean news = vd.noteKinds().contains(FactKinds.Kind.NEWS);
+                boolean paced = vd.kept() && !vd.notes().isEmpty() && v != s.notedVersion && !pace(s, pr, news, vd);
+                if (vd.kept() && (vd.notes().isEmpty() || v == s.notedVersion || paced)) {
                     long a0 = System.nanoTime();
                     s.applied.read().runEffects(w.path());
                     io.github.mojolowjo.entropybot.aa.core.TickLaps.AA.split("apply", System.nanoTime() - a0);
@@ -913,6 +923,40 @@ public final class PlannerPort implements BatchWay.Planner {
         s.lastProgress = Set.of();
         s.progressIndex = -1;
         s.progressRun = -1;
+    }
+
+    /**
+     * todo 6b B6 (design part 5; armor 06: 1734 asks): may a kept answer's notes ask the planner again now - at a step's
+     * end (a new run or a later step), for news (a source seen for the first time, a gain), or planner.offerEveryS after
+     * the last such ask. No: the notes are held (counted), the kept answer is served. Yes: said with what was held.
+     * Never asked for a stale answer, a failed step or the first ask of a trip (those are not notes).
+     */
+    private boolean pace(State s, FactKinds.Progress p, boolean news, Verdict vd) {
+        long now = tick.getAsLong();
+        if (io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.askPacing") != 0) {
+            FactKinds.Progress pr = p == null ? FactKinds.Progress.NONE : p;
+            if (!paceAllows(now, s.lastBgAskTick, s.bgRun, s.bgIndex, pr, news)) {
+                for (FactKinds.Kind k : vd.noteKinds()) s.pendingNotes.merge(k, 1, Integer::sum);
+                return false;
+            }
+            s.bgRun = pr.runId();
+            s.bgIndex = pr.index();
+        }
+        for (FactKinds.Kind k : vd.noteKinds()) s.pendingNotes.merge(k, 1, Integer::sum);
+        int n = 0;
+        for (int c : s.pendingNotes.values()) n += c;
+        int aw = s.pendingNotes.getOrDefault(FactKinds.Kind.AWAITED, 0), nw = s.pendingNotes.getOrDefault(FactKinds.Kind.NEWS, 0);
+        log.accept("planner asked again: " + n + " note" + (n == 1 ? "" : "s") + " (" + aw + " awaited prices, " + nw + " new sources or gains, " + (n - aw - nw) + " other)");
+        s.pendingNotes.clear();
+        s.lastBgAskTick = now;
+        return true;
+    }
+
+    /** todo 6b B6 (pure): a background ask is allowed at {@code now} - a step's end since the last, news, or planner.offerEveryS passed. */
+    static boolean paceAllows(long now, long lastTick, long bgRun, int bgIndex, FactKinds.Progress p, boolean news) {
+        boolean stepEnd = p.runId() >= 0 && (p.runId() != bgRun || p.index() > bgIndex);
+        boolean due = now - lastTick >= io.github.mojolowjo.entropybot.aa.brain.Tuning.get("planner.offerEveryS") * io.github.mojolowjo.entropybot.aa.brain.GameTimes.TPS;
+        return stepEnd || news || due;
     }
 
     /** The game data's epoch of {@code r} (snapshot, start, end) is the live one now. */

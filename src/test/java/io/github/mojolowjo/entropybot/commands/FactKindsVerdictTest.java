@@ -110,4 +110,20 @@ class FactKindsVerdictTest {
         assertFalse(bagVerdict(Map.of("minecraft:oak_planks", 0), Map.of("minecraft:oak_planks", 4), p, null).kept());
         assertFalse(bagVerdict(Map.of("minecraft:coal", 0), Map.of("minecraft:coal", 5), p, null).kept(), "off: a gain drops it too, as in item 06");
     }
+
+    // ---- B6: pacing ----
+
+    @Test void twentyNotesInFiveSecondsMidStep_askOnceAtTheStepEndOrAt15s() {
+        var mid = new FactKinds.Progress(true, 3, 2, null, Map.of(), null, null);
+        long last = 100;                                              // the last background ask, in this run's step 2
+        int asks = 0;
+        for (int t = 1; t <= 20; t++) if (PlannerPort.paceAllows(last + t * 5, last, 3, 2, mid, false)) asks++;    // every 0.25 s for 5 s
+        assertEquals(0, asks, "held: the same step, no news, under 15 s");
+        assertTrue(PlannerPort.paceAllows(last + 15 * 20, last, 3, 2, mid, false), "15 s after the last ask");
+        assertTrue(PlannerPort.paceAllows(last + 10, last, 3, 2, new FactKinds.Progress(true, 3, 3, null, Map.of(), null, null), false), "the next step began");
+        assertTrue(PlannerPort.paceAllows(last + 10, last, 3, 2, new FactKinds.Progress(true, 4, 0, null, Map.of(), null, null), false), "a new run");
+        assertTrue(PlannerPort.paceAllows(last + 10, last, 3, 2, mid, true), "news asks at once");
+        Tuning.set("planner.offerEveryS", 5);
+        assertTrue(PlannerPort.paceAllows(last + 5 * 20, last, 3, 2, mid, false));
+    }
 }
