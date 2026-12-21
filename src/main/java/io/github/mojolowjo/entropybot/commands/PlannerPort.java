@@ -61,7 +61,7 @@ public final class PlannerPort implements BatchWay.Planner {
 
     /** todo 6b (design "how to measure"): the counts by kind and cause, in one line. */
     public String counts() {
-        return "changes by kind " + changesByKind + ", drops by kind " + dropsByKind + ", asks by cause " + asksByCause + ", unmatched " + unmatched
+        return "changes by kind " + changesByKind + ", drops by kind " + dropsByKind + ", asks by cause " + asksByCause + ", unmatched " + unmatched + ", taken with moved facts " + takenMoved + " (ended by a failed step " + takenFailed + ")"
                 + ", " + io.github.mojolowjo.entropybot.aa.moves.Steps.doorCounts();
     }
 
@@ -116,8 +116,18 @@ public final class PlannerPort implements BatchWay.Planner {
     @Override
     public void forgetAnswers(String why) {
         int n = 0;
+        FactKinds.Progress now = progressNow();
         for (State s : states.values()) {
             if (s.applied != null) n++;
+            if (s.applied != null && s.takenMoved != null) {
+                // todo 13 (m0j 2026-12-21: "getting data is perfect" - counted and said, never a limit): an answer taken with
+                // facts moved, ended by a failed step - a wrong take when the step that failed is its first (same run, index)
+                boolean first = now.runId() == s.takenRun && now.index() <= s.takenIndex + 1;      // a hint only: the report reads the times
+                takenFailed++;
+                log.accept("planner: wrong take? answer " + s.applied.job().version() + " was taken with " + s.takenMoved + " at run " + s.takenRun
+                        + " step " + s.takenIndex + "; a step failed at run " + now.runId() + " step " + now.index() + (first ? " (its first steps)" : "") + ": " + why);
+            }
+            s.takenMoved = null;
             s.applied = null;
             s.appliedLive = null;
             s.appliedBag = null;
@@ -188,6 +198,10 @@ public final class PlannerPort implements BatchWay.Planner {
         long lastBgAskTick = -1_000_000_000L;
         long bgRun = -1;
         int bgIndex = -1;
+        /** todo 13: the applied answer was taken with facts moved - how many and the first (null: taken unmoved), and the run's step then. */
+        String takenMoved;
+        long takenRun = -1;
+        int takenIndex = -1;
         /** todo 13 D1: why the last pace let an ask through (the ask's cause), null: held or not paced. */
         String paceCause;
         /** review 1 (06b): by the note's fact (its words before ": "), so a note held over many checks counts once. */
@@ -381,6 +395,8 @@ public final class PlannerPort implements BatchWay.Planner {
                 if (!take) { s.dropReason = null; s.sameDropsInRow = 0; }
                 long v = r.job().version();
                 int moved = moved(vd);
+                s.takenMoved = moved > 0 ? moved + " moved fact" + (moved == 1 ? "" : "s") + " (first: " + firstMoved(vd) + ")" : null;
+                if (moved > 0) { takenMoved++; FactKinds.Progress tp = progressNow(); s.takenRun = tp.runId(); s.takenIndex = tp.index(); }
                 if (moved > 0) log.accept("planner: trip " + key + ": answer " + v + " taken: it works; " + moved + " fact" + (moved == 1 ? "" : "s")
                         + " moved while it thought (first: " + firstMoved(vd) + ")");
                 served(v, !take, take ? "planner answer " + v + " taken stale (rule 7)" : moved > 0 ? "planner answer " + v + " (works; " + moved + " facts moved while it thought)" : "planner answer " + v);
@@ -1076,6 +1092,9 @@ public final class PlannerPort implements BatchWay.Planner {
     /** todo 13: checks of an applied answer whose running step was not among its steps (the report's count). */
     private long unmatched;
 
+    /** todo 13: answers taken with facts moved, and of them those a failed step ended (wrong take candidates, said each). */
+    private long takenMoved, takenFailed;
+
     static int moved(Verdict vd) {
         int n = 0;
         for (String c : vd.ignored()) if (c.endsWith(MOVED)) n++;
@@ -1107,6 +1126,9 @@ public final class PlannerPort implements BatchWay.Planner {
         changesByKind.clear();
         dropsByKind.clear();
         asksByCause.clear();
+        takenMoved = 0;
+        takenFailed = 0;
+        unmatched = 0;
         io.github.mojolowjo.entropybot.aa.moves.Steps.DOOR.clear();
         io.github.mojolowjo.entropybot.aa.moves.Steps.STOOD_TICKS.set(0);
         io.github.mojolowjo.entropybot.aa.moves.Steps.STANDS.set(0);
