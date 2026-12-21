@@ -617,6 +617,7 @@ planner.smallChanges	1.0
 planner.awaitedPrices	1.0
 planner.ownProgress	1.0
 planner.progressReach	6.0
+planner.rankFact	1.0
 pointS	6.0
 policyRuntime.waterColumnMax	32.0
 predictions.last	20.0

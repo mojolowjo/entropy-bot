@@ -1900,6 +1900,9 @@ public final class NeedChain {
         Map<String, Integer> fills() { return rec("fills", null, w.fills()); }
         Rooms rooms() { return rec("rooms", null, w.rooms()); }
         boolean tableNear() { return rec("tableNear", null, w.tableNear()); }
+
+        /** todo 6b B3: the rank of the cells (in straight-metres order) by the quiet estimates, recorded as ONE fact. */
+        List<String> rank(List<List<Integer>> cells) { return rec("rank", cells, rankView(path, cells)); }
         boolean furnaceNear() { return rec("furnaceNear", null, w.furnaceNear()); }
 
         io.github.mojolowjo.entropybot.aa.brain.StripAreas.Yield along(int x, int y, int z, String heading, java.util.Collection<String> ores) {
@@ -1941,6 +1944,7 @@ public final class NeedChain {
                     yield p == null ? null : q.into() ? p.priceInto(q.x(), q.y(), q.z(), q.dist()) : p.price(q.x(), q.y(), q.z(), q.dist());
                 }
                 case "estimate" -> { List<Integer> q = (List<Integer>) k; yield p == null ? null : p.estimate(q.get(0), q.get(1), q.get(2)); }
+                case "rank" -> rankView(p, (List<List<Integer>>) k);
                 case "estimateFrom" -> { List<Integer> q = (List<Integer>) k; yield p == null ? null : p.estimateFrom(new int[]{q.get(0), q.get(1), q.get(2)}, q.get(3), q.get(4), q.get(5)); }
                 case "toBlock" -> { List<Integer> q = (List<Integer>) k; yield p == null ? null : p.toBlock(q.get(0), q.get(1), q.get(2)); }
                 case "pending" -> p != null && p.pending();
@@ -1967,6 +1971,8 @@ public final class NeedChain {
             @Override public Answer priceInto(int x, int y, int z, double dist) { return rec("price", new PathKey(x, y, z, dist, true), p.priceInto(x, y, z, dist)); }
 
             @Override public double estimate(int x, int y, int z) { return rec("estimate", List.of(x, y, z), p.estimate(x, y, z)); }
+
+            @Override public double estimateQuiet(int x, int y, int z) { return p.estimateQuiet(x, y, z); }     // todo 6b B3: the rank fact holds it
 
             @Override public double estimateFrom(int[] from, int x, int y, int z) {
                 return rec("estimateFrom", List.of(from[0], from[1], from[2], x, y, z), p.estimateFrom(from, x, y, z));
@@ -5539,6 +5545,13 @@ public final class NeedChain {
 
         Ranks(Ctx c, List<Spot> byDist) {
             this.c = c;
+            // todo 6b B3 (design 06b part 1; game 06 runs: "estimate [-5, 71, 8]: 1.07 -> 0.89 -> 0.71" dropped answers as the
+            // bot walked): the order is the fact the answer stands on, not each estimate - recorded once, read quietly
+            if (rankFact() && byDist.size() >= 2) {
+                List<List<Integer>> cells = new ArrayList<>();
+                for (Spot sp : byDist) cells.add(List.of(sp.x(), sp.y(), sp.z()));
+                c.w.rank(cells);
+            }
             this.order = rank(c.w.path(), byDist);
         }
 
@@ -5557,7 +5570,7 @@ public final class NeedChain {
                 // job-start (run JAK: 7 first answers pending while it stood 40 s): the slots by value - a way whose estimate is
                 // past pathCost.askFactor x the first asked way's is ranked, not asked (rule 18: rank rough)
                 PathPrice pp0 = c.w.path();
-                double est = pp0 == null ? Double.NaN : pp0.estimate(first.x(), first.y(), first.z());
+                double est = pp0 == null ? Double.NaN : rankFact() ? pp0.estimateQuiet(first.x(), first.y(), first.z()) : pp0.estimate(first.x(), first.y(), first.z());
                 if (pastFactor(est, ref)) {
                     c.effect(new RankedOut(first.x(), first.y(), first.z()));
                     c.fail = RANKED + " number " + (order.indexOf(first) + 1) + " of " + order.size() + " by Baritone's estimate (no search, not a price): "
@@ -5584,12 +5597,42 @@ public final class NeedChain {
         return est > io.github.mojolowjo.entropybot.aa.brain.Tuning.get("pathCost.askFactor") * Math.max(1, ref);
     }
 
+    /** todo 6b B3: the estimates are read quietly and the rank recorded as one fact (planner.rankFact). */
+    static boolean rankFact() { return io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.rankFact") != 0; }
+
+    /**
+     * todo 6b B3 (design 06b): what the rank of {@code cells} (x y z, in straight-metres order) is on {@code pp} now - the
+     * cells as "x y z" in {@link #rank}'s order (by the quiet estimates when every cell has one, else as given). Equal
+     * while the order holds, however the estimates count down. Not in it (a change from the design's "|out" mark, test
+     * RankFactTest: the mark flipped as the bot walked toward the first source, its estimate shrinking under the
+     * others' - the bot's own position again): which losing ways Ranks.run's slot test (pastFactor) leaves unpriced. Pure.
+     */
+    public static List<String> rankView(PathPrice pp, List<List<Integer>> cells) {
+        List<String> out = new ArrayList<>();
+        if (cells == null) return out;
+        double[] est = new double[cells.size()];
+        boolean all = pp != null && cells.size() >= 2;
+        for (int i = 0; i < cells.size(); i++) {
+            List<Integer> q = cells.get(i);
+            est[i] = pp == null ? Double.NaN : pp.estimateQuiet(q.get(0), q.get(1), q.get(2));
+            if (Double.isNaN(est[i])) all = false;
+        }
+        List<Integer> idx = new ArrayList<>();
+        for (int i = 0; i < cells.size(); i++) idx.add(i);
+        if (all) idx.sort(Comparator.comparingDouble(i -> est[i]));     // stable, as rank()
+        for (int i : idx) {
+            List<Integer> q = cells.get(i);
+            out.add(q.get(0) + " " + q.get(1) + " " + q.get(2));
+        }
+        return out;
+    }
+
     /** The spots by Baritone's estimate from the feet when every one has one, else as given (straight metres); ties keep the given order. Pure. */
     static List<Spot> rank(PathPrice pp, List<Spot> byDist) {
         if (pp == null || byDist.size() < 2) return byDist;
         Map<Spot, Double> est = new java.util.IdentityHashMap<>();
         for (Spot sp : byDist) {
-            double e = pp.estimate(sp.x(), sp.y(), sp.z());
+            double e = rankFact() ? pp.estimateQuiet(sp.x(), sp.y(), sp.z()) : pp.estimate(sp.x(), sp.y(), sp.z());
             if (Double.isNaN(e)) return byDist;          // rule 15: one not known - the straight metres for all (one unit)
             est.put(sp, e);
         }
@@ -5804,6 +5847,7 @@ public final class NeedChain {
             @Override public Answer price(int x, int y, int z, double dist) { String w = why(x, y, z); return w != null ? Answer.unreachable(w) : p.price(x, y, z, dist); }
             @Override public Answer priceInto(int x, int y, int z, double dist) { String w = why(x, y, z); return w != null ? Answer.unreachable(w) : p.priceInto(x, y, z, dist); }
             @Override public double estimate(int x, int y, int z) { return why(x, y, z) != null ? Double.NaN : p.estimate(x, y, z); }
+            @Override public double estimateQuiet(int x, int y, int z) { return why(x, y, z) != null ? Double.NaN : p.estimateQuiet(x, y, z); }
             @Override public double estimateFrom(int[] from, int x, int y, int z) { return p.estimateFrom(from, x, y, z); }
             @Override public Walk toBlock(int x, int y, int z) { return why(x, y, z) != null ? null : p.toBlock(x, y, z); }
             @Override public void rankedOut(int x, int y, int z) { p.rankedOut(x, y, z); }

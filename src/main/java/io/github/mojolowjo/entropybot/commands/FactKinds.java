@@ -65,10 +65,34 @@ public final class FactKinds {
             if (slack > 0 && feetThen != null && pr.feetNow() != null
                     && Math.abs(a.doubleValue() - b.doubleValue()) <= dist(feetThen, pr.feetNow()) * Unit.seconds(1) * slack) return Kind.POSITION;
         }
-        if (kept instanceof Number a && now instanceof Number b && Double.isFinite(a.doubleValue()) && Double.isFinite(b.doubleValue())
+        // design B2 rule 3 ("any Number"), kept to the facts in seconds: the gap is seconds, a count (uses), a tick (landed)
+        // or a number of pending answers is not - a pickaxe's uses 1 -> 0 is never "small"
+        if (SECONDS.contains(field) && kept instanceof Number a && now instanceof Number b && Double.isFinite(a.doubleValue()) && Double.isFinite(b.doubleValue())
                 && small(Math.abs(a.doubleValue() - b.doubleValue()), minGap)) return Kind.SMALL;
+        if (kept instanceof PathPrice.Walk a && now instanceof PathPrice.Walk b && small(Math.abs(a.seconds() - b.seconds()), minGap)) return Kind.SMALL;
         if ("seen".equals(field) && kept instanceof List<?> a && now instanceof List<?> b && !added(a, b).isEmpty()) return Kind.NEWS;
         return Kind.OTHER;
+    }
+
+    /** The number facts that are walk seconds (the ones a gap in seconds can be held against). */
+    static final Set<String> SECONDS = Set.of("estimate", "estimateFrom");
+
+    /** Design 06b B2: the words an ignored POSITION or SMALL change is said with (null: another kind). */
+    public static String ignoredWords(Kind k, PlanNodes.Fact f, Object kept, Object now, int[] feetThen, Progress p, double minGap) {
+        Progress pr = p == null ? Progress.NONE : p;
+        return switch (k) {
+            case POSITION -> String.format(java.util.Locale.ROOT, "position: the feet moved %.0f blocks",
+                    feetThen == null || pr.feetNow() == null ? Double.NaN : dist(feetThen, pr.feetNow()));
+            case SMALL -> String.format(java.util.Locale.ROOT, "small: moved %.1f s, half the smallest gap is %.1f s", delta(kept, now), minGap / 2);
+            default -> null;
+        };
+    }
+
+    private static double delta(Object kept, Object now) {
+        if (kept instanceof Number a && now instanceof Number b) return Math.abs(a.doubleValue() - b.doubleValue());
+        if (kept instanceof PathPrice.Walk a && now instanceof PathPrice.Walk b) return Math.abs(a.seconds() - b.seconds());
+        if (kept instanceof PathPrice.Answer a && now instanceof PathPrice.Answer b && a.walk() != null && b.walk() != null) return Math.abs(a.walk().seconds() - b.walk().seconds());
+        return Double.NaN;
     }
 
     /** A price the answer waited for has landed: computing then, priced or estimated now. */

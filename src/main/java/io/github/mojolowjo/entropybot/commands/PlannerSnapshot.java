@@ -90,6 +90,16 @@ public final class PlannerSnapshot {
             PlanNodes.Fact f = new PlanNodes.Fact("uses", id);
             if (!a.containsKey(f) && MiningTiers.toolTier(id, "pickaxe") > 0) a.put(f, known != null && known.containsKey(f) ? known.get(f) : PlannerPort.timedAsk(live, f));
         }
+        // todo 6b B3: a "rank" fact's cells are ranked by estimates the worker reads quietly (not recorded): their live
+        // estimates are copied with it, so the frozen rank is the live one
+        if (live.path() != null) for (PlanNodes.Fact f : keys) {
+            if (!"rank".equals(f.field()) || !(f.key() instanceof List<?> cells)) continue;
+            for (Object o : cells) {
+                if (!(o instanceof List<?> q) || q.size() < 3) continue;
+                PlanNodes.Fact e = new PlanNodes.Fact("estimate", List.of(q.get(0), q.get(1), q.get(2)));
+                if (!a.containsKey(e)) a.put(e, known != null && known.containsKey(e) ? known.get(e) : PlannerPort.timedAsk(live, e));
+            }
+        }
         NeedChain.World w = new NeedChain.World(live.bag(), live.tableNear(), live.furnaceNear(),
                 // second review of w058-2 (rule 23 (2)): the frozen lookup is a Lookup as the live one is, so the "source
                 // refused" fact (Lookup#refused, the owner's logs kind) reaches the worker from its copy - a plain function

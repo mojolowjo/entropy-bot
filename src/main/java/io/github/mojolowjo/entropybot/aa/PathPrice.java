@@ -77,6 +77,13 @@ public interface PathPrice {
     default double estimate(int x, int y, int z) { return Double.NaN; }
 
     /**
+     * todo 6b (design 06b B3): {@link #estimate} not recorded as a planner fact - for ranking only; the order it gives is
+     * recorded once as the "rank" fact (NeedChain.rankView), so the estimates counting down as the bot walks change no
+     * answer while the order holds. A wrapper that changes estimates overrides this too.
+     */
+    default double estimateQuiet(int x, int y, int z) { return estimate(x, y, z); }
+
+    /**
      * 0.39.z78 J6d (the cave's price: the walk from its lip to the record's nearest unseen cell): Baritone's estimate of the
      * walk from cell {@code from} (x y z, not the feet) to stand by x y z - the same goal heuristic as {@link #estimate}, no
      * search, in seconds; a rank, never a priced path. NaN: not known (no estimate here).

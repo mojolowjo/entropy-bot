@@ -43,12 +43,13 @@ class FactKindsTest {
     }
 
     @Test void aNumberUnderHalfTheSmallestGapIsSmall() {
-        assertEquals(SMALL, FactKinds.kindOf(fact("cost", "x"), 10.0, 12.0, null, null, 6.0));
-        assertEquals(OTHER, FactKinds.kindOf(fact("cost", "x"), 10.0, 14.0, null, null, 6.0));
-        assertEquals(OTHER, FactKinds.kindOf(fact("cost", "x"), 10.0, 10.1, null, null, Double.NaN), "no gap known: nothing is small");
-        assertEquals(OTHER, FactKinds.kindOf(fact("cost", "x"), 10.0, 10.1, null, null, 0.5), "a tie: nothing is small");
+        assertEquals(SMALL, FactKinds.kindOf(fact("estimateFrom", List.of(0, 0, 0, 1, 2, 3)), 10.0, 12.0, null, null, 6.0));
+        assertEquals(OTHER, FactKinds.kindOf(fact("estimateFrom", List.of(0, 0, 0, 1, 2, 3)), 10.0, 14.0, null, null, 6.0));
+        assertEquals(OTHER, FactKinds.kindOf(fact("estimateFrom", List.of(0, 0, 0, 1, 2, 3)), 10.0, 10.1, null, null, Double.NaN), "no gap known: nothing is small");
+        assertEquals(OTHER, FactKinds.kindOf(fact("estimateFrom", List.of(0, 0, 0, 1, 2, 3)), 10.0, 10.1, null, null, 0.5), "a tie: nothing is small");
+        assertEquals(OTHER, FactKinds.kindOf(fact("uses", "minecraft:stone_pickaxe"), 1, 0, null, null, 6.0), "a count is not seconds: never small");
         Tuning.set("planner.smallChanges", 0);
-        assertEquals(OTHER, FactKinds.kindOf(fact("cost", "x"), 10.0, 12.0, null, null, 6.0));
+        assertEquals(OTHER, FactKinds.kindOf(fact("estimateFrom", List.of(0, 0, 0, 1, 2, 3)), 10.0, 12.0, null, null, 6.0));
     }
 
     @Test void pricesLandingOrSearchedAgainAreAwaitedAndALostWalkIsOther() {

@@ -483,6 +483,12 @@ public final class PlannerPort implements BatchWay.Planner {
             FactKinds.Kind kind = FactKinds.kindOf(f, kept, now, feetThen, p, nodes.minGap());
             changes.merge(kind, 1, Integer::sum);
             String line = (copied ? "" : MISS) + f.field() + (f.key() == null ? "" : " " + f.key()) + " [" + kind + "]: " + String.join(", ", FactKinds.fieldDiff(kept, now));
+            // todo 6b B2 (design parts 1, 2): the bot's own position and a number too small to flip the pick are never news -
+            // ignored for winner and loser facts alike, before the gap check
+            if (copied && (kind == FactKinds.Kind.POSITION || kind == FactKinds.Kind.SMALL)) {
+                ignored.add(line + " (" + FactKinds.ignoredWords(kind, f, kept, now, feetThen, p, nodes.minGap()) + ")");
+                continue;
+            }
             // review 2: the feet bound is the drift from where the answer was priced (its own read), never from a rebased take
             Object from = "feet".equals(f.field()) ? PlanNodes.unboxed(e.getValue()) : kept;
             switch (copied && gaps ? gapSort(f, from, now, nodes) : Sort.STALE) {
