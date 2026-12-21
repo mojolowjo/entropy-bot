@@ -37,10 +37,13 @@ public final class PlannerSnapshot {
     private final Map<PlanNodes.Fact, Object> answers;
     private final long version, takenAt;
     private final Object epoch;
+    /** todo 6b (design B0): the feet when the snapshot was taken (null: not known) - how far the bot moved since the answer read. */
+    private final int[] feet;
 
     private PlannerSnapshot(NeedChain.World world, LinkedHashMap<String, Integer> bag, NeedChain.Extras extras, Map<PlanNodes.Fact, Object> answers,
-                            long version, long takenAt, Object epoch) {
+                            long version, long takenAt, Object epoch, int[] feet) {
         this.epoch = epoch;
+        this.feet = feet;
         this.world = world;
         this.bag = bag;
         this.extras = extras;
@@ -62,6 +65,9 @@ public final class PlannerSnapshot {
 
     /** 0.39.z78 D6 review: the game data's epoch when the snapshot was taken (NeedChain.dataEpoch on the live World). */
     public Object epoch() { return epoch; }
+
+    /** todo 6b: the feet the answer's snapshot was taken at (a copy; null: not known). */
+    public int[] feet() { return feet == null ? null : feet.clone(); }
 
     /** The fact was copied into this snapshot (a fact read that was not is a "not known" answer, a miss). */
     public boolean copied(PlanNodes.Fact f) { return answers.containsKey(f); }
@@ -112,7 +118,14 @@ public final class PlannerSnapshot {
                 live.reserves(),
                 // job-kept-crafts review 3: the other orders' holds that fill from what comes in, a plain fact like the reserves
                 live.fills());
-        return new PlannerSnapshot(w, NeedChain.liveBag(live), new FrozenExtras(a), Map.copyOf(withNulls(a)), version, takenAt, NeedChain.dataEpoch(live));
+        return new PlannerSnapshot(w, NeedChain.liveBag(live), new FrozenExtras(a), Map.copyOf(withNulls(a)), version, takenAt, NeedChain.dataEpoch(live), feetOf(live));
+    }
+
+    /** todo 6b (design B0): the live feet, null-safe (no where facts, no feet supplier, no answer). */
+    static int[] feetOf(NeedChain.World live) {
+        if (live == null || live.where() == null || live.where().feet() == null) return null;
+        int[] f = live.where().feet().get();
+        return f == null || f.length < 3 ? null : f.clone();
     }
 
     /** Map.copyOf refuses nulls: the copied answers with each null kept as a marker. */

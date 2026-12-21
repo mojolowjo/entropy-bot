@@ -43,6 +43,30 @@ public final class PlannerPort implements BatchWay.Planner {
     private PlanNodes.Stats lastStats = PlanNodes.Stats.NONE;
     private long lastResolveNs, lastApplyNs, lastSnapNs, resolves, drops, fetches, caps, kepts, takes;
 
+    /**
+     * todo 6b (design 06b B0/B1): what the bot is doing now (AaRuntime hands it in; NONE: nothing known) and the counts by
+     * kind - every changed fact seen when a worker answer is checked, the kind each drop was said for, and what made the
+     * port ask the planner (first, failed step, news, notes, awaited, stale, fetch, new request). Said by {@link #probe}.
+     */
+    private java.util.function.Supplier<FactKinds.Progress> progress = () -> FactKinds.Progress.NONE;
+    private final Map<FactKinds.Kind, Integer> changesByKind = new java.util.EnumMap<>(FactKinds.Kind.class);
+    private final Map<FactKinds.Kind, Integer> dropsByKind = new java.util.EnumMap<>(FactKinds.Kind.class);
+    private final Map<String, Integer> asksByCause = new java.util.TreeMap<>();
+
+    /** todo 6b (design B1): AaRuntime's view of the running step (game thread only). */
+    public void progress(java.util.function.Supplier<FactKinds.Progress> p) { this.progress = p == null ? () -> FactKinds.Progress.NONE : p; }
+
+    /** The progress now, never null (a supplier that throws is said and read as nothing known: rule 7). */
+    FactKinds.Progress progressNow() {
+        try {
+            FactKinds.Progress p = progress.get();
+            return p == null ? FactKinds.Progress.NONE : p;
+        } catch (RuntimeException e) {
+            io.github.mojolowjo.entropybot.Quiet.warn("PlannerPort.progressNow: the running step could not be read", e);
+            return FactKinds.Progress.NONE;
+        }
+    }
+
     /** todo 7 (d): the answer served last (its serial, fresh or not) and the client tick it was served on; null: none. */
     private io.github.mojolowjo.entropybot.aa.moves.Steps.Answer served;
     private long servedTick = -1;
@@ -77,6 +101,7 @@ public final class PlannerPort implements BatchWay.Planner {
             s.version = -1;
             s.sameDropsInRow = 0;
             s.dropReason = null;
+            s.forgot = true;
         }
         served = null;                                  // review 7: a forgotten answer is never served again
         log.accept("planner: " + n + " kept answer" + (n == 1 ? "" : "s") + " forgotten, a fresh answer is asked (" + why + ")");
@@ -120,6 +145,8 @@ public final class PlannerPort implements BatchWay.Planner {
         BatchWay.OwnAsk own, appliedOwn;
         /** todo 6: the applied answer whose gap-check note was said and asked again (once per answer). */
         long notedVersion = -1;
+        /** todo 6b B0: the answers were forgotten (a failed step) since this trip last asked - its next ask is counted so. */
+        boolean forgot;
     }
 
     /** structural: results of one trip dropped in a row before the trip stands with the reason (a fetch round or two is normal) */
@@ -199,7 +226,7 @@ public final class PlannerPort implements BatchWay.Planner {
     private NeedChain.Legs standIn(State s, Playbook pb, Set<String> kept, BatchWay.OwnAsk own, NeedChain.World w, Map<PlanNodes.Fact, Object> live) {
         if (s == null || s.applied == null || s.appliedLive != null || io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.offers") == 0) return null;
         if (!(Deep.equal(pb, s.appliedPb) && Deep.equal(kept, s.appliedKept) && Deep.equal(own, s.appliedOwn))) return null;
-        Verdict vd = epochHolds(s.applied, w) ? verdict(s.applied, w, live, null, null) : new Verdict(List.of("game data"), List.of(), List.of());
+        Verdict vd = epochHolds(s.applied, w) ? verdict(s.applied, w, live, null, null, progressNow()) : new Verdict(List.of("game data"), List.of(), List.of());
         if (!vd.kept()) {
             s.applied = null;
             return null;
@@ -216,7 +243,7 @@ public final class PlannerPort implements BatchWay.Planner {
         if (s == null || s.applied == null || s.appliedLive == null) return null;
         if (!(Deep.equal(pb, s.appliedPb) && Deep.equal(kept, s.appliedKept) && Deep.equal(own, s.appliedOwn))) return null;
         long c0 = System.nanoTime();
-        List<String> changed = epochHolds(s.applied, w) ? check(s.applied, w, live, s.appliedLive, s.appliedBag) : List.of("game data");
+        List<String> changed = epochHolds(s.applied, w) ? verdict(s.applied, w, live, s.appliedLive, s.appliedBag, progressNow()).stale() : List.of("game data");
         io.github.mojolowjo.entropybot.aa.core.TickLaps.AA.split("check", System.nanoTime() - c0);
         if (!changed.isEmpty()) {
             s.applied = null;
@@ -236,6 +263,7 @@ public final class PlannerPort implements BatchWay.Planner {
         PlannerWorker.Done d = worker.poll(key);
         if (d != null) s.ready = d;
         boolean same = s.version >= 0 && Deep.equal(pb, s.pb) && Deep.equal(kept, s.kept) && Deep.equal(own, s.own);
+        String cause = same ? "again" : s.keys.isEmpty() ? "first" : s.applied == null && s.forgot ? "failed step" : "new request";    // todo 6b B0
         PlannerWorker.Done r = s.ready;
         s.ready = null;
         if (r != null && same && r.job().version() == s.version) {
@@ -261,9 +289,10 @@ public final class PlannerPort implements BatchWay.Planner {
             // review: a result priced in other game data (items, tiers, Tuning, the loot book) than the snapshot's and the live
             // one's - changed while it thought - is dropped as any changed fact
             boolean data = epochHolds(r, w);
-            Verdict vd = data ? verdict(r, w, live, null, null) : new Verdict(List.of("game data (items, tiers, Tuning or the loot book changed while it thought)"), List.of(), List.of());
+            Verdict vd = data ? verdict(r, w, live, null, null, progressNow()) : new Verdict(List.of("game data (items, tiers, Tuning or the loot book changed while it thought)"), List.of(), List.of());
             List<String> changed = vd.stale();
             laps.split("check", System.nanoTime() - t0);
+            vd.changes().forEach((k, n) -> changesByKind.merge(k, n, Integer::sum));       // todo 6b B0: every change a worker answer met
             s.keys = r.read().facts().keySet();
             // job-freeze (run JAP: 293 results in a row dropped, the trip stood 2:28 until it parked): results dropped
             // planner.dropsBeforeTake times in a row - this answer is taken, said once (rule 7: a planner that cannot
@@ -304,11 +333,14 @@ public final class PlannerPort implements BatchWay.Planner {
                 return r.legs();
             }
             String said = null;
-            for (String c : changed) if (!c.startsWith(MISS)) { said = c; break; }
+            FactKinds.Kind saidKind = FactKinds.Kind.OTHER;
+            for (int i = 0; i < changed.size(); i++) if (!changed.get(i).startsWith(MISS)) { said = changed.get(i); saidKind = vd.staleKind(i); break; }
             if (said != null) {
                 drops++;
+                dropsByKind.merge(saidKind, 1, Integer::sum);
+                cause = "stale";
                 log.accept("planner: trip " + key + ": re-planned while thinking: " + said + (changed.size() > 1 ? " (+" + (changed.size() - 1) + " more)" : ""));
-            } else fetches++;
+            } else { fetches++; cause = "fetch"; }
             // review (rule 14, rule 15): the rounds are counted against a structural cap, never a price. Run DR round (manager
             // 2026-10-27; runs DQ/DR: the fallback's full resolve on the client tick was the 870 ms tick, 16 of them in DR):
             // past it the trip is never resolved on the client tick - it stands with the reason (rule 22; its leaf is "not
@@ -337,7 +369,7 @@ public final class PlannerPort implements BatchWay.Planner {
             // facts and the taken answer stands in until its result lands (ask, taken)
             if (s.applied != null && s.appliedLive == null && !worker.busy(key) && Deep.equal(pb, s.appliedPb) && Deep.equal(kept, s.appliedKept) && Deep.equal(own, s.appliedOwn)) {
                 long c0 = System.nanoTime();
-                Verdict vd = epochHolds(s.applied, w) ? verdict(s.applied, w, live, null, null) : new Verdict(List.of("game data"), List.of(), List.of());
+                Verdict vd = epochHolds(s.applied, w) ? verdict(s.applied, w, live, null, null, progressNow()) : new Verdict(List.of("game data"), List.of(), List.of());
                 io.github.mojolowjo.entropybot.aa.core.TickLaps.AA.split("check", System.nanoTime() - c0);
                 long v = s.applied.job().version();
                 if (vd.kept() && (vd.notes().isEmpty() || v == s.notedVersion)) {
@@ -354,7 +386,11 @@ public final class PlannerPort implements BatchWay.Planner {
                     // answer; this answer stands in (standIn) until one that holds lands
                     sayGap(key, v, vd);
                     s.notedVersion = v;
-                } else s.applied = null;
+                    cause = vd.noteKinds().contains(FactKinds.Kind.NEWS) ? "news" : !vd.noteKinds().isEmpty() && vd.noteKinds().stream().allMatch(k -> k == FactKinds.Kind.AWAITED) ? "awaited" : "notes";
+                } else {
+                    s.applied = null;
+                    cause = "stale";
+                }
             }
             s.dropsInRow = 0;
             s.dropReason = null;
@@ -368,6 +404,8 @@ public final class PlannerPort implements BatchWay.Planner {
         s.version = ++version;
         PlannerSnapshot snap = PlannerSnapshot.take(w, s.keys, live, s.version, tick.getAsLong());
         worker.submit(new PlannerWorker.Job(key, s.version, pb, s.kept, snap, own));
+        asksByCause.merge(cause, 1, Integer::sum);
+        s.forgot = false;
         lastSnapNs = System.nanoTime() - t0;
         io.github.mojolowjo.entropybot.aa.core.TickLaps.AA.split("snapshot", lastSnapNs);
         return NeedChain.thinking(s.waitWords);
@@ -406,12 +444,31 @@ public final class PlannerPort implements BatchWay.Planner {
      * seen for the first time; {@code ignored}: changes of ways that lost by the margin or more, and feet moves under the
      * smallest loss's walk (each "field: old -> new (why)").
      */
-    public record Verdict(List<String> stale, List<String> notes, List<String> ignored) {
+    public record Verdict(List<String> stale, List<String> notes, List<String> ignored, List<FactKinds.Kind> staleKinds,
+                          List<FactKinds.Kind> noteKinds, Map<FactKinds.Kind, Integer> changes) {
+        public Verdict(List<String> stale, List<String> notes, List<String> ignored) { this(stale, notes, ignored, List.of(), List.of(), Map.of()); }
+
         public boolean kept() { return stale.isEmpty(); }
+
+        /** todo 6b: the kind of the i-th stale line (OTHER where not known: game data, the bag). */
+        public FactKinds.Kind staleKind(int i) { return i < staleKinds.size() ? staleKinds.get(i) : FactKinds.Kind.OTHER; }
     }
 
     static Verdict verdict(PlannerWorker.Done r, NeedChain.World w, Map<PlanNodes.Fact, Object> live, Map<PlanNodes.Fact, Object> base, Map<String, Integer> baseBag) {
+        return verdict(r, w, live, base, baseBag, FactKinds.Progress.NONE);
+    }
+
+    /**
+     * todo 6b (design 06b B0): {@link #verdict(PlannerWorker.Done, NeedChain.World, Map, Map, Map)} with what the bot is
+     * doing now - each changed fact's line names its kind ("field key [KIND]: what differs", FactKinds), the kinds are
+     * counted. The sorting is item 06's.
+     */
+    static Verdict verdict(PlannerWorker.Done r, NeedChain.World w, Map<PlanNodes.Fact, Object> live, Map<PlanNodes.Fact, Object> base, Map<String, Integer> baseBag,
+                           FactKinds.Progress p) {
         List<String> out = new ArrayList<>(), notes = new ArrayList<>(), ignored = new ArrayList<>();
+        List<FactKinds.Kind> outKinds = new ArrayList<>(), noteKinds = new ArrayList<>();
+        Map<FactKinds.Kind, Integer> changes = new java.util.EnumMap<>(FactKinds.Kind.class);
+        int[] feetThen = r.job().snap() == null ? null : r.job().snap().feet();
         boolean cell = usesSurfaceCell(r);                               // item 25: the surface fact matters as far as the result used it
         boolean gaps = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.gapCheck") != 0;
         PlanNodes.FactNodes nodes = r.read().nodes();
@@ -423,12 +480,14 @@ public final class PlannerPort implements BatchWay.Planner {
             if (same(f, kept, now, cell)) continue;
             // D11 fix probe (run FF: 6,801 "surface" drops the log could not explain - the fact's key alone was said): old -> new
             boolean copied = r.job().snap().copied(f);
-            String line = (copied ? "" : MISS) + f.field() + (f.key() == null ? "" : " " + f.key()) + ": " + brief(kept) + " -> " + brief(now);
+            FactKinds.Kind kind = FactKinds.kindOf(f, kept, now, feetThen, p, nodes.minGap());
+            changes.merge(kind, 1, Integer::sum);
+            String line = (copied ? "" : MISS) + f.field() + (f.key() == null ? "" : " " + f.key()) + " [" + kind + "]: " + String.join(", ", FactKinds.fieldDiff(kept, now));
             // review 2: the feet bound is the drift from where the answer was priced (its own read), never from a rebased take
             Object from = "feet".equals(f.field()) ? PlanNodes.unboxed(e.getValue()) : kept;
             switch (copied && gaps ? gapSort(f, from, now, nodes) : Sort.STALE) {
-                case STALE -> out.add(line);
-                case NOTE -> notes.add(line + " (" + gapWords(nodes.loser(f), f, kept, now) + ")");
+                case STALE -> { out.add(line); outKinds.add(kind); }
+                case NOTE -> { notes.add(line + " (" + gapWords(nodes.loser(f), f, kept, now) + ")"); noteKinds.add(kind); }
                 case IGNORED -> ignored.add(line + " (" + gapWords(nodes.loser(f), f, kept, now) + ")");
             }
         }
@@ -436,8 +495,12 @@ public final class PlannerPort implements BatchWay.Planner {
         Map<String, Integer> start = startBag(r.job(), w);
         String bag = r.read().bagChanged(start);
         if (bag != null && baseBag != null && start.equals(baseBag)) bag = null;      // the bag of the take, unchanged since
-        if (bag != null) out.add(bag);
-        return new Verdict(out, notes, ignored);
+        if (bag != null) {
+            out.add(bag);
+            outKinds.add(FactKinds.Kind.OTHER);
+            changes.merge(FactKinds.Kind.OTHER, 1, Integer::sum);
+        }
+        return new Verdict(out, notes, ignored, outKinds, noteKinds, changes);
     }
 
     /** todo 6: what one changed fact does to a kept answer. */
@@ -729,15 +792,18 @@ public final class PlannerPort implements BatchWay.Planner {
 
     /** The probe text: the last applied resolve's nodes and times, the drops, the requests in flight. */
     public String probe() {
-        return String.format(Locale.ROOT, "planner: %s, resolve %.1f ms (worker), apply %.1f ms, snapshot %.1f ms, applied %d, kept %d, dropped %d (+%d fetches), stood past the cap %d, taken after drops %d, in flight %d, kept by the gap check %d (+%d with a note), position-only changes ignored %s",
+        return String.format(Locale.ROOT, "planner: %s, resolve %.1f ms (worker), apply %.1f ms, snapshot %.1f ms, applied %d, kept %d, dropped %d (+%d fetches), stood past the cap %d, taken after drops %d, in flight %d, kept by the gap check %d (+%d with a note), position-only changes ignored %s, changes by kind %s, drops by kind %s, asks by cause %s",
                 lastStats.text(), lastResolveNs / 1e6, lastApplyNs / 1e6, lastSnapNs / 1e6, resolves, kepts, drops, fetches, caps, takes, worker.inFlight(), gapKept, gapNotes,
-                IGNORED.isEmpty() ? "none" : new java.util.TreeMap<>(IGNORED));     // structural: ns per ms
+                IGNORED.isEmpty() ? "none" : new java.util.TreeMap<>(IGNORED), changesByKind, dropsByKind, asksByCause);     // structural: ns per ms
     }
 
     /** A new world or AA off: the requests are forgotten (a late result of the old world is dropped by its version). */
     public void forget() {
         states.clear();
         IGNORED.clear();
+        changesByKind.clear();
+        dropsByKind.clear();
+        asksByCause.clear();
     }
 
     /** Tests: the trips with a request kept. */

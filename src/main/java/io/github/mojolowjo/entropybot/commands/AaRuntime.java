@@ -118,6 +118,7 @@ public final class AaRuntime implements JobPort {
         bb.fact(io.github.mojolowjo.entropybot.aa.brain.BatchWay.PLANNER_FACT, planner);     // 0.39.z78 D6: the trips are resolved off the render thread
         bb.fact(io.github.mojolowjo.entropybot.aa.brain.BatchWay.SURFACE_AT_FACT, (java.util.function.Function<int[], io.github.mojolowjo.entropybot.aa.NeedChain.Surface>) this::surfaceAt);   // D11 fix: the surface over a trip's anchor
         LoadProbe.planner = planner::probe;                                                    // 0.39.z78 D6: its numbers on the load line
+        planner.progress(this::stepProgress);                                                  // todo 6b B1: what the running step is doing
         bb.fact(io.github.mojolowjo.entropybot.aa.FoodOptions.FACTS, (java.util.function.Supplier<io.github.mojolowjo.entropybot.aa.FoodOptions.FoodFacts>) this::foodFacts);
         bb.fact(io.github.mojolowjo.entropybot.aa.AaDesires.STATS_FACT, tree.brain.stats);
         applyFair(!d.has("fair") || d.get("fair").getAsBoolean());     // AA_ROUND3 3: default on
@@ -135,6 +136,24 @@ public final class AaRuntime implements JobPort {
     private final PlannerPort planner = new PlannerPort(plannerWorker, () -> aaTick, line -> LOG.info("[entropybot] aa: {}", line));
     /** The worker's results seen by the running stand's re-price (pathLandedTick). */
     private long plannerLandedSeen;
+
+    /**
+     * todo 6b (design 06b B1): the running step for the planner port's change kinds - healthy while a step of the running
+     * plan runs unpaused; its run, index, step, the plan's counts for it, its cell (Steps.wantedCell) and the feet now.
+     * Game thread (the port asks on the client tick). Loader notes: vanilla Minecraft#player (Jobs.here).
+     */
+    private FactKinds.Progress stepProgress() {
+        var st = c.stepRun.steps;
+        LocalPlayer p = Minecraft.getInstance().player;
+        int[] feet = p == null ? null : Jobs.here(p);
+        int i = st.index();
+        if (!st.running() || i < 0 || i >= st.steps().size()) return new FactKinds.Progress(false, st.runId(), -1, null, Map.of(), null, feet);
+        io.github.mojolowjo.entropybot.aa.moves.Step run = st.steps().get(i);
+        List<Integer> cell = io.github.mojolowjo.entropybot.aa.moves.Steps.wantedCell(run);
+        Map<String, Integer> uses = st.usesOf(i);
+        return new FactKinds.Progress(!st.paused(), st.runId(), i, run, uses == null ? Map.of() : uses,
+                cell == null ? null : new int[]{cell.get(0), cell.get(1), cell.get(2)}, feet);
+    }
 
     /** 0.39.z78 D6: the planner's probe text (the aatick and load lines). */
     String plannerProbe() { return planner.probe(); }
