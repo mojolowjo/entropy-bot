@@ -86,7 +86,7 @@ public final class StepRun {
     /** One game tick for whoever drives now (Steps.DRIVEN); the totals said once a minute, so a long dig shows too. */
     private void countDriver() {
         if (Minecraft.getInstance().isPaused()) return;
-        Steps.DRIVEN.tick(steps.stepNow(), driving());
+        Steps.DRIVEN.tick(steps.stepNow(), driving(), c.aaRuntime != null && c.aaRuntime.orderOpen());
         long now = Core.INSTANCE.tick();
         if (now >= drivenSaidAt && now - drivenSaidAt < DRIVEN_SAY_S * io.github.mojolowjo.entropybot.aa.brain.GameTimes.TPS) return;
         drivenSaidAt = now;

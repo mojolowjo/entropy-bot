@@ -17,6 +17,18 @@ class GoneWordsTest {
         for (String a : new String[]{"stripped_oak_log 4", "iron_ingot 16", null}) assertFalse(OldWords.stripWord(a), a);
     }
 
+    /** The planner's strip pricing is still in the code (tidied after step 9); nothing in the mod can switch it on or feed it. */
+    @Test void noCodeCanSwitchTheStripWayOn() throws Exception {
+        assertFalse(io.github.mojolowjo.entropybot.aa.brain.StripWays.on(), "off from the start");
+        try (var files = java.nio.file.Files.walk(java.nio.file.Path.of("src/main/java"))) {
+            for (var f : files.filter(p -> p.toString().endsWith(".java")).toList()) {
+                String s = java.nio.file.Files.readString(f);
+                assertFalse(s.contains("StripWays.set("), "switches the strip way on: " + f);
+                assertFalse(s.contains(".withStrip("), "gives the planner strip facts: " + f);
+            }
+        }
+    }
+
     /** A world saved with the strip way on loses the key, tells it once, and keeps the rest of its switch. */
     @Test void anOldSaveWithTheStripWayOnDropsIt() {
         var sw = com.google.gson.JsonParser.parseString("{\"on\":true,\"heldUntil\":5,\"waysStrip\":true}").getAsJsonObject();

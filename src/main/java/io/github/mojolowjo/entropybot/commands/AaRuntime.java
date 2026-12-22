@@ -1500,6 +1500,12 @@ public final class AaRuntime implements JobPort {
         return "aa " + (on() ? "on" : "off") + " in this world";
     }
 
+    /** An order is on the list and not met yet (running, held or parked): its time counts (DriveCount). */
+    boolean orderOpen() {
+        for (var g : io.github.mojolowjo.entropybot.aa.brain.Goals.of(bb)) if (!g.met) return true;
+        return false;
+    }
+
     /** Off Baritone 0b: a world saved with the strip way on loses it, said once in the log and to the owner. */
     void dropStrip() {
         if (!io.github.mojolowjo.entropybot.aa.AaSwitch.dropStrip(sw())) return;

@@ -10,13 +10,13 @@ import java.util.TreeMap;
 /**
  * Off Baritone, step 0 (plan off-baritone.md, m0j 2026-12-22: "a good way to see how the problems differ between this point
  * and then when everything's in"): the game ticks each kind of step ran with our own nav driving, with Baritone driving
- * (its search, its path or one of its processes in control), and with neither (our clicks in a craft, a stand). Baritone's seconds are
+ * (its search, its path or one of its processes in control), and with neither (our clicks in a craft, a stand, an order on hold). Baritone's seconds are
  * the plan's score: they must reach 0. Counted only, nothing reads it to decide. Client thread only.
  * Pure (JUnit: DriveCountTest). Loader notes: none (StepRun reads who drives).
  */
 public final class DriveCount {
-    /** Who drives: our nav, Baritone, our own clicks at a station or in a screen (no walk), or nobody (a stand). */
-    public enum By { NAV, BARITONE, HANDS, NONE }
+    /** Who drives: our nav, Baritone, our own clicks at a station or in a screen (no walk), nobody (a stand), or no step at all while an order waits (held, parked, between runs). */
+    public enum By { NAV, BARITONE, HANDS, NONE, HOLD }
 
     /** The kind ticks are counted under when no step runs but something drives (an owner's verb, a job). */
     public static final String NO_STEP = "no-step";
@@ -32,10 +32,13 @@ public final class DriveCount {
                 || s instanceof Step.PlaceNear || s instanceof Step.TakeNear || s instanceof Step.TakeStation;
     }
 
-    /** One game tick of {@code s} (null: no step runs - counted only while something drives); NONE in a hands' step is HANDS. */
-    public void tick(Step s, By by) {
-        if (s == null && by == By.NONE) return;
-        By b = by == By.NONE && hands(s) ? By.HANDS : by;
+    /**
+     * One game tick of {@code s} (null: no step runs); NONE in a hands' step is HANDS; no step and nobody driving is HOLD
+     * while an order is open ({@code order}) and not counted without one - so the numbers add up to the orders' time.
+     */
+    public void tick(Step s, By by, boolean order) {
+        if (s == null && by == By.NONE && !order) return;
+        By b = by != By.NONE ? by : s == null ? By.HOLD : hands(s) ? By.HANDS : by;
         ticks.computeIfAbsent(kind(s), k -> new long[By.values().length])[b.ordinal()]++;
     }
 
@@ -49,14 +52,14 @@ public final class DriveCount {
     }
 
     /**
-     * "driver seconds: nav 12, baritone 300, hands 9, none 40 | ToBand nav 0 baritone 120 | ...", most Baritone first; a kind
+     * "driver seconds: nav 12, baritone 300, hands 9, none 40, hold 0 | ToBand nav 0 baritone 120 | ...", most Baritone first; a kind
      * neither drove is left out. The exact form is read by /mnt/project-files/tools/problem-count/count.py
      * (plans/off-baritone-baseline.md): change both together.
      */
     public String words() {
         List<Map.Entry<String, long[]>> all = new ArrayList<>(ticks.entrySet());
         all.sort((a, b) -> Long.compare(b.getValue()[By.BARITONE.ordinal()], a.getValue()[By.BARITONE.ordinal()]));
-        StringBuilder out = new StringBuilder("driver seconds: nav " + seconds(By.NAV) + ", baritone " + seconds(By.BARITONE) + ", hands " + seconds(By.HANDS) + ", none " + seconds(By.NONE));
+        StringBuilder out = new StringBuilder("driver seconds: nav " + seconds(By.NAV) + ", baritone " + seconds(By.BARITONE) + ", hands " + seconds(By.HANDS) + ", none " + seconds(By.NONE) + ", hold " + seconds(By.HOLD));
         for (var e : all) {
             long[] t = e.getValue();
             if (t[By.NAV.ordinal()] + t[By.BARITONE.ordinal()] == 0) continue;
