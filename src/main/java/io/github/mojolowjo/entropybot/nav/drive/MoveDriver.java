@@ -524,7 +524,10 @@ public abstract class MoveDriver {
             if (feet.equals(dest)) {
                 return done();
             }
-            if (!valid().contains(feet) && !(w.isLiquid(src.x, src.y, src.z) && valid().contains(feet.above()))) {
+            // off-baritone (armor game 2026-12-22, 36 times: "45 22 86 to 44 22 87 failed: feet at 45 23 86"): a body afloat bobs a
+            // cell over the water's top cell and comes back down; the fork allowed only the cell under
+            boolean afloat = w.isLiquid(src.x, src.y, src.z) || w.isLiquid(dest.x, dest.y, dest.z);
+            if (!valid().contains(feet) && !(afloat && (valid().contains(feet.above()) || valid().contains(feet.below())))) {
                 return fail("left the diagonal's cells (feet at " + cell(feet) + ")");
             }
             EnumSet<Keys.Key> k = keys(Keys.Key.FORWARD);

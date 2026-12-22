@@ -110,6 +110,18 @@ class MoveDriverTest {
         assertEquals(MoveDriver.Status.SUCCESS, g.tick(at(1.5, 64, 1.5), w).status());
     }
 
+    /** Armor game 2026-12-22: at the water's top the feet bob to the cell above; the diagonal goes on and ends in its cell. */
+    @Test
+    void aDiagonalAfloatMayBobOutOfItsCells() {
+        FakeMoveWorld w = new FakeMoveWorld();
+        w.water.add(c(0, 64, 0));
+        w.water.add(c(1, 64, 1));
+        MoveDriver g = d(MoveCatalog.DIAGONAL_SOUTHEAST, c(0, 64, 0), c(1, 64, 1));
+        assertEquals(MoveDriver.Status.RUNNING, g.tick(at(0.5, 65.05, 0.5), w).status());
+        assertEquals(MoveDriver.Status.SUCCESS, g.tick(at(1.5, 64.8, 1.5), w).status());
+        assertEquals(MoveDriver.Status.FAILED, d(MoveCatalog.DIAGONAL_SOUTHEAST, c(0, 64, 0), c(1, 64, 1)).tick(at(0.5, 65.05, 0.5), new FakeMoveWorld()).status(), "on land it is off its cells");
+    }
+
     @Test
     void everyMoveHasADriver() {
         assertTrue(MoveDriver.of(new Step(c(0, 64, 0), c(0, 63, 0), MoveCatalog.DOWNWARD, 20)) instanceof MoveDriver.Downward);
