@@ -423,7 +423,7 @@ public final class DriveLive {
     /** The trip's first goal is one the pricing keeps a path to, made with the same rules (a trip without hands is walked by others). */
     private static boolean priced(TripAsk ask) {
         boolean hands = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.hands") != 0;
-        return NavPricing.on() && ask != null && ask.breaks() == hands && ask.places() == hands;
+        return NavPricing.on() && ask != null && ask.pricedWith(hands);
     }
 
     private String go(TripAsk ask, boolean parkour) {
