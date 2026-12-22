@@ -45,4 +45,10 @@ class JobTunnel3Test {
         String l = Tunnel.endLine("at the tunnel's end", 102, 300, 2, 1, "iron", 9);
         assertTrue(l.contains("1 mined, 9 leg(s)"), l);
     }
+
+    @Test void aTunnelWhoseSearchRanOutOfTimeStaysOnTheShortLeg() {
+        assertEquals(6, Tunnel.nextLeg(false, 6, 2));
+        assertEquals(2, Tunnel.nextLeg(true, 6, 2), "run 04-take-cw3: 23 legs in a row lost 4 s each before the 2-block retry");
+        assertEquals(1, Tunnel.nextLeg(true, 1, 2), "never longer than the owner's leg");
+    }
 }

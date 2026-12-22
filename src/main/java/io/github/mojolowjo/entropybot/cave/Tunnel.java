@@ -175,6 +175,13 @@ public final class Tunnel {
 
     public static ShortLeg shortLeg(boolean retried) { return retried ? ShortLeg.HOLD : ShortLeg.RETRY; }
 
+    /**
+     * The next leg's most blocks after a leg that reached its goal. Off baritone, run 04-take-cw3 (2026-12-22): a 6-block leg's
+     * search ran out of time (4 s) at every leg of a tunnel at y 16 and the 2-block retry planned in 80 ms, so every 2 blocks cost
+     * 4 s more; a tunnel whose leg {@code ranOut} of search time once stays on the short leg to its end.
+     */
+    public static int nextLeg(boolean ranOut, int leg, int shortLeg) { return ranOut ? Math.min(leg, shortLeg) : leg; }
+
     /** Job-tunnel3: the end line with the legs walked ("...; 9 leg(s)"). */
     public static String endLine(String why, int broken, int faces, int seen, int mined, String family, int legs) {
         return endLine(why, broken, faces, seen, mined, family) + ", " + legs + " leg(s)";

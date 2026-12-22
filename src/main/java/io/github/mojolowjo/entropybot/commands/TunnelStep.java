@@ -65,6 +65,8 @@ final class TunnelStep {
         /** job-tunnel3: legs walked to their goal; this leg's most blocks; whether this leg is the short retry. */
         int legs, legMax;
         boolean retried;
+        /** A leg's search ran out of time in this tunnel: its legs stay short (Tunnel.nextLeg). */
+        boolean ranOut;
     }
 
     /** The leg's walk into its goal, breaking its way (off-baritone 2d: no price is waited for, the step's price is the planner's). */
@@ -93,6 +95,7 @@ final class TunnelStep {
         IBaritone b = Jobs.baritone();
         if (b != null) Jobs.cancel(b);
         s.retried = true;
+        s.ranOut |= s.walk != null && s.walk.end() != null && s.walk.end().kind() == GoalWalk.Kind.NOT_KNOWN;
         s.legMax = Tuning.i("tunnel.shortLegBlocks");
         capGoal(s, lv, me);
         LOG.info("[entropybot] tunnel: leg {} ended short: {}; retried once from {} with tunnel.shortLegBlocks {} to {}", s.legs + 1, why, Jobs.fmt(me), s.legMax, Jobs.fmt(s.goal));
@@ -231,7 +234,7 @@ final class TunnelStep {
                 Jobs.cancel(b);
                 s.legs++;
                 s.retried = false;
-                s.legMax = Tuning.i("tunnel.legBlocks");
+                s.legMax = Tunnel.nextLeg(s.ranOut, Tuning.i("tunnel.legBlocks"), Tuning.i("tunnel.shortLegBlocks"));
                 s.walk = null;
                 int left = Math.abs(s.end[0] - me[0]) + Math.abs(s.end[2] - me[2]);
                 LOG.info("[entropybot] tunnel: leg {} reached {}, {} block(s) to the end", s.legs, Jobs.fmt(me), left);
