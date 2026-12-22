@@ -874,3 +874,4 @@ worth.speedPow	0.25
 worth.toolK	1.15
 worth.weaponK	0.09
 planner.pruneNeverCheaper	1.0
+data.cacheFiles	8.0

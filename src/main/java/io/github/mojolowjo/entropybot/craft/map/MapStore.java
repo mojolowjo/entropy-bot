@@ -2,6 +2,7 @@ package io.github.mojolowjo.entropybot.craft.map;
 
 import io.github.mojolowjo.entropybot.craft.RecipeData;
 import io.github.mojolowjo.entropybot.craft.map.RecipeMap.Price;
+import io.github.mojolowjo.entropybot.io.CacheFiles;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -17,7 +18,7 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * The recipe map on disk (brain plan 5b): a plain text file keyed on a fingerprint of the recipe list and the raw costs.
+ * The recipe map on disk (brain plan 5b): a plain text file per fingerprint (todo 4, {@link #fileName}), keyed on a fingerprint of the recipe list and the raw costs.
  * The same server or modpack next time loads it at once; a changed list patches from it. Lines: a header, {@code fp},
  * then {@code raw}, {@code r} (a recipe), {@code p} (a price), {@code m} (a multiplying item); fields are tab-separated,
  * a recipe's cells are '|'-separated ('#': none) and a cell's alternatives ','-separated (item ids hold none of these). Doubles are
@@ -28,7 +29,17 @@ import java.util.TreeMap;
 public final class MapStore {
     static final String HEADER = "entropybot-recipe-map 1";
 
+    static final String PREFIX = "recipe-map-", SUFFIX = ".txt";
+    /** The one file of before todo 4: read when it fits, never written or removed. */
+    static final String OLD_FILE = "recipe-map.txt";
+
     private MapStore() {}
+
+    /** The file of one fingerprint: its first 16 hex digits, nothing about the server (todo 4). */
+    static String fileName(String fingerprint) {
+        if (fingerprint.length() < CacheFiles.HEX) throw new IllegalArgumentException("a fingerprint of " + fingerprint.length() + " digits");
+        return PREFIX + fingerprint.substring(0, CacheFiles.HEX) + SUFFIX;
+    }
 
     /** One recipe as a canonical line (what the fingerprint and the patch diff compare). */
     static String line(RecipeData r) {

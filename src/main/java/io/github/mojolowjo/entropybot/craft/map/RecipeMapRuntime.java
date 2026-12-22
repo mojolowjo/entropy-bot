@@ -1,11 +1,15 @@
 package io.github.mojolowjo.entropybot.craft.map;
 
+import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 import io.github.mojolowjo.entropybot.craft.RecipeData;
+import io.github.mojolowjo.entropybot.io.BotFiles;
+import io.github.mojolowjo.entropybot.io.CacheFiles;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,17 +20,22 @@ import java.util.function.Consumer;
  * Keeps the current {@link RecipeMap} and builds the next one off the game thread (brain plan 5b). {@link #offer} takes a
  * plain snapshot of the recipes and raw costs (copied on the client thread) and runs one job on the executor:
  * <ol>
- *   <li>the same fingerprint as the map in hand, or as the saved file (which is self-checked): use it at once;</li>
- *   <li>else, with an older map in hand or on disk: patch it ({@link MapBuilder#patch}); while the patch and any
- *   rebuild run, only the orders that touch the changed items wait ("recipe map rebuilding"), every other order keeps the
+ *   <li>the same fingerprint as the map in hand, or a saved file of this fingerprint (which is self-checked): use it at
+ *   once;</li>
+ *   <li>else, with another map in hand, or the most recently used sound one on disk: patch it
+ *   ({@link MapBuilder#patch}); while the patch and any rebuild run, only the orders that touch the changed items wait ("recipe map rebuilding"), every other order keeps the
  *   old map;</li>
  *   <li>a patch that fails (throws, too long, self-check) or no older map: a full build ("recipe map loading" when there
  *   was no map at all).</li>
  * </ol>
- * Each step is one log line; a newer offer drops an older job's result. The map is saved after each build.
+ * Each step is one log line; a newer offer drops an older job's result. The map is saved after each build, one file per
+ * fingerprint (todo 4, {@link MapStore#fileName}): going back to a server seen before loads its file, another
+ * fingerprint's file is never written over, and past {@code data.cacheFiles} the least recently used go ({@link CacheFiles}).
+ * A file that does not read, fails its self-check or holds another fingerprint than its name says is not used (said). The
+ * old single {@code recipe-map.txt} is read when it fits, saved under the new name and left alone.
  *
  * <p>Pure (JUnit: RecipeMapRuntimeTest). Loader notes: none; the executor is the jar-read pool in game
- * ({@code JarPacks.POOL}), the file is under the mod's own folder.
+ * ({@code JarPacks.POOL}, one thread), the files are under the mod's own folder.
  */
 public final class RecipeMapRuntime {
     public static final String LOADING = "recipe map loading", REBUILDING = "recipe map rebuilding";
@@ -34,7 +43,7 @@ public final class RecipeMapRuntime {
     static final long PATCH_NANOS = 2_000_000_000L; // structural: a patch takes milliseconds; 2 s means something is off
 
     private final Executor exec;
-    private final Path file;
+    private final Path dir;
     private final Consumer<String> log;
     private volatile RecipeMap map;
     /** Items whose price is being worked out again (null: none); orders that touch them wait. */
@@ -42,10 +51,10 @@ public final class RecipeMapRuntime {
     private volatile boolean building;
     private int gen;   // guarded by this
 
-    /** file: where the map is saved (null: not saved). log: one line per step. */
-    public RecipeMapRuntime(Executor exec, Path file, Consumer<String> log) {
+    /** dir: the folder the maps are saved in (null: not saved). log: one line per step. */
+    public RecipeMapRuntime(Executor exec, Path dir, Consumer<String> log) {
         this.exec = exec;
-        this.file = file;
+        this.dir = dir;
         this.log = log;
     }
 
@@ -88,16 +97,17 @@ public final class RecipeMapRuntime {
                 log.accept("recipe map: unchanged (" + recipes.size() + " recipes)");
                 return;
             }
-            if (base == null) base = load();
-            if (base != null && base.fingerprint.equals(fp)) {
-                String bad = MapStore.fingerprint(base.recipes, base.raw).equals(fp) ? MapBuilder.check(base) : "its fingerprint does not match its recipes";
-                if (bad == null) {
-                    publish(my, base, "recipe map: loaded from disk, " + summary(base) + " in " + ms(t0) + " ms");
-                    return;
-                }
-                log.accept("recipe map: the saved map fails its self-check (" + bad + ") - building in full");
-                base = null;
+            Path own = dir == null ? null : dir.resolve(MapStore.fileName(fp)), old = dir == null ? null : dir.resolve(MapStore.OLD_FILE);
+            boolean ownThere = own != null && Files.isRegularFile(own);
+            Path from = ownThere ? own : old;               // the old single file only while this fingerprint has none
+            RecipeMap saved = from == null ? null : load(from);
+            if (saved != null && saved.fingerprint.equals(fp)) {
+                if (!publish(my, saved, "recipe map: loaded from disk, " + summary(saved) + " in " + ms(t0) + " ms")) return;
+                if (ownThere) used(own);
+                else save(saved);
+                return;
             }
+            if (base == null && !ownThere) base = newest(old, saved);   // a bad file of its own: built in full
             RecipeMap next = null;
             if (base != null) {
                 Set<String> reach = MapBuilder.reach(base, recipes, raw);
@@ -147,22 +157,60 @@ public final class RecipeMapRuntime {
 
     private static long ms(long t0) { return (System.nanoTime() - t0) / 1_000_000; } // structural: ns per ms
 
-    private RecipeMap load() {
-        if (file == null || !Files.isRegularFile(file)) return null;
+    /** A saved map that can be trusted: it reads, holds the fingerprint its name says and passes its self-check; else null (said, but for no file). */
+    private RecipeMap load(Path file) {
+        if (!Files.isRegularFile(file)) return null;
+        String name = file.getFileName().toString(), bad;
         try {
-            return MapStore.read(Files.readString(file, StandardCharsets.UTF_8));
+            RecipeMap m = MapStore.read(Files.readString(file, StandardCharsets.UTF_8));
+            if (!name.equals(MapStore.OLD_FILE) && !name.equals(MapStore.fileName(m.fingerprint))) bad = "holds another fingerprint than its name says";
+            else if (!MapStore.fingerprint(m.recipes, m.raw).equals(m.fingerprint)) bad = "fails its self-check (its fingerprint does not match its recipes)";
+            else {
+                String check = MapBuilder.check(m);
+                if (check == null) return m;
+                bad = "fails its self-check (" + check + ")";
+            }
         } catch (IOException | RuntimeException e) {
-            log.accept("recipe map: the saved file does not read (" + e.getMessage() + ") - building in full");
-            return null;
+            bad = "does not read (" + e.getMessage() + ")";
         }
+        log.accept("recipe map: the saved file " + name + " " + bad + " - not used");
+        return null;
+    }
+
+    /** The most recently used saved map that can be trusted, to patch from; null: none. {@code oldMap}: the old single file as already read (null: absent or bad). */
+    private RecipeMap newest(Path old, RecipeMap oldMap) {
+        if (dir == null) return null;
+        try {
+            List<Path> files = new ArrayList<>(CacheFiles.list(dir, MapStore.PREFIX, MapStore.SUFFIX));
+            if (oldMap != null) {
+                var at = Files.getLastModifiedTime(old);
+                int i = 0;
+                while (i < files.size() && Files.getLastModifiedTime(files.get(i)).compareTo(at) >= 0) i++;
+                files.add(i, old);
+            }
+            for (Path p : files) {
+                RecipeMap m = p == old ? oldMap : load(p);
+                if (m != null) return m;
+            }
+        } catch (IOException | java.io.UncheckedIOException e) {
+            log.accept("recipe map: the saved files do not list (" + e + ") - building in full");
+        }
+        return null;
+    }
+
+    private void used(Path file) {
+        CacheFiles.used(file, MapStore.PREFIX, MapStore.SUFFIX, Tuning.i("data.cacheFiles"), log);
     }
 
     private void save(RecipeMap m) {
-        if (file == null) return;
+        if (dir == null) return;
+        Path file = dir.resolve(MapStore.fileName(m.fingerprint));
         try {
-            io.github.mojolowjo.entropybot.io.BotFiles.writeAtomicAnywhere(file, MapStore.write(m));
+            BotFiles.writeAtomicAnywhere(file, MapStore.write(m));
         } catch (IOException e) {
             log.accept("recipe map: not saved (" + e.getMessage() + ") - it is built again next time");
+            return;
         }
+        used(file);
     }
 }

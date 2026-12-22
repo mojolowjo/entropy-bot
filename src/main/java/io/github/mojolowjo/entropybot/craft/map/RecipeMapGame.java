@@ -12,7 +12,8 @@ import java.util.List;
 /**
  * The game side of the recipe map (brain plan 6 step 0): on the AA tick, when the server's recipes or the loot book
  * changed (a join, /reload, the book landing), copies the recipes into plain {@link RecipeData} on the client thread (the
- * same read {@link McRecipes} does) and hands them to {@link RecipeMapRuntime} on the jar-read pool. The planner
+ * same read {@link McRecipes} does) and hands them to {@link RecipeMapRuntime} on the jar-read pool,
+ * which keeps one file per fingerprint in the mod's folder (todo 4). The planner
  * uses it through {@link RecipeMaps#trim} (switch {@code recipeMap.on}); only crafting and furnace recipes go in.
  *
  * <p>Pure: no (the adapter; the logic is RecipeMapRuntime, MapBuilder, RawItems). Loader notes: vanilla ClientLevel /
@@ -24,7 +25,7 @@ public final class RecipeMapGame {
 
     private final McRecipes recipes = new McRecipes();
     private RecipeMapRuntime runtime;
-    private Path runtimeFile;
+    private Path runtimeDir;
     private Object level, manager;
     private int size = -1;
     private LootBook book;
@@ -51,11 +52,10 @@ public final class RecipeMapGame {
         manager = rm;
         size = n;
         book = lootBook;
-        Path file = dir == null ? null : dir.resolve("recipe-map.txt");
-        if (runtime == null || !java.util.Objects.equals(file, runtimeFile)) {
+        if (runtime == null || !java.util.Objects.equals(dir, runtimeDir)) {
             java.util.function.Consumer<String> say = line -> LOG.info("[entropybot] {}", line);
-            runtime = new RecipeMapRuntime(io.github.mojolowjo.entropybot.JarPacks.POOL, file, say);
-            runtimeFile = file;
+            runtime = new RecipeMapRuntime(io.github.mojolowjo.entropybot.JarPacks.POOL, dir, say);
+            runtimeDir = dir;
             RecipeMaps.use(runtime, say);
         }
         recipes.invalidate();
