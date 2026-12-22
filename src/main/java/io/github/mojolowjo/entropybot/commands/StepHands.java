@@ -341,14 +341,14 @@ public final class StepHands implements Steps.Hands {
      * 0.39.z61 (D1 J2, replaces z38's keep list): the run's counted reserves to the fork's lease (Baritone places a reserved
      * item only while the bag holds more than the reserves need).
      */
-    @Override public void reserve(List<baritone.api.process.Reserves.Reserve<String>> reserves) {
+    @Override public void reserve(List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> reserves) {
         io.github.mojolowjo.entropybot.engine.RunThrowaway.reserve(reserves);
         io.github.mojolowjo.entropybot.engine.RunThrowaway.walkPenalty();     // 0.39.z39: the walk lease's placement price, fresh per step
         StepProbe.keep(reserves.size());                                      // 0.39.z56 item 1: one field (now the reserves' count)
     }
 
     /** 0.39.z61 (owner's ruling 1, option c): the running order's target and the finished orders' items. */
-    @Override public List<baritone.api.process.Reserves.Reserve<String>> orderReserves() {
+    @Override public List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> orderReserves() {
         return c.aaRuntime == null ? List.of() : c.aaRuntime.orderReserves();
     }
 

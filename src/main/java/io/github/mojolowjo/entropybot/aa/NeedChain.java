@@ -609,7 +609,7 @@ public final class NeedChain {
                         Function<String, List<Mob>> mobs, LootBook loot, Function<String, int[]> band, double horizonBlocks, PathPrice path,
                         Function<String, Spot> stationAt, Function<String, Integer> usesLeft, List<String> held, Function<String, StripBand> strip,
                         Function<String, CaveWay> cave, Rooms rooms, WhereFacts where,
-                        List<baritone.api.process.Reserves.Reserve<String>> reserves, Map<String, Integer> fills) {
+                        List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> reserves, Map<String, Integer> fills) {
         /**
          * job-kept-crafts review 3: no other order's -d hold fills from what comes into the bag ({@link #fills} empty).
          */
@@ -617,7 +617,7 @@ public final class NeedChain {
                      Function<String, List<Mob>> mobs, LootBook loot, Function<String, int[]> band, double horizonBlocks, PathPrice path,
                      Function<String, Spot> stationAt, Function<String, Integer> usesLeft, List<String> held, Function<String, StripBand> strip,
                      Function<String, CaveWay> cave, Rooms rooms, WhereFacts where,
-                     List<baritone.api.process.Reserves.Reserve<String>> reserves) {
+                     List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> reserves) {
             this(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, strip, cave, rooms, where, reserves, null);
         }
 
@@ -630,7 +630,7 @@ public final class NeedChain {
                      Function<String, List<Mob>> mobs, LootBook loot, Function<String, int[]> band, double horizonBlocks, PathPrice path,
                      Function<String, Spot> stationAt, Function<String, Integer> usesLeft, List<String> held, Function<String, StripBand> strip,
                      Function<String, CaveWay> cave, Rooms rooms, WhereFacts where) {
-            this(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, strip, cave, rooms, where, (List<baritone.api.process.Reserves.Reserve<String>>) null);
+            this(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, strip, cave, rooms, where, (List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>>) null);
         }
 
         /** 0.39.z68: no "where" facts ({@link WhereFacts#NONE}: every explore as before z68). */
@@ -752,7 +752,7 @@ public final class NeedChain {
          * forecast (owner 2026-11-08, run JBJ-T2: a 14-level shaft with no block to spare): the reserve table the fork's lease
          * holds (the chain's claims and the orders' targets, D1) - what the forecast bag may NOT place on a way back up.
          */
-        public World withReserves(List<baritone.api.process.Reserves.Reserve<String>> r) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, strip, cave, rooms, where, r, fills); }
+        public World withReserves(List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> r) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, held, strip, cave, rooms, where, r, fills); }
 
         /** 0.39.z76 send-back 2: the order's held sources ("key: why"), as the live world reads them from the order. */
         public World withHeld(List<String> h) { return new World(bag, tableNear, furnaceNear, seenAll, mobs, loot, band, horizonBlocks, path, stationAt, usesLeft, h, strip, cave, rooms, where, reserves, fills); }
@@ -1934,7 +1934,7 @@ public final class NeedChain {
         double horizonBlocks() { return rec("horizon", null, w.horizonBlocks()); }
         List<String> held() { return rec("held", null, w.held()); }
         /** forecast: the reserve table (the fork's lease's claims; empty: nothing claimed). */
-        List<baritone.api.process.Reserves.Reserve<String>> reserves() { return rec("reserves", null, w.reserves()); }
+        List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> reserves() { return rec("reserves", null, w.reserves()); }
         /** job-kept-crafts review 3: the other orders' -d holds that fill from what comes in (World.fills), a fact of the node that reads it. */
         Map<String, Integer> fills() { return rec("fills", null, w.fills()); }
         Rooms rooms() { return rec("rooms", null, w.rooms()); }
@@ -6483,27 +6483,27 @@ public final class NeedChain {
      * forecast (owner 2026-11-08; run JBJ-T2 13:21: "collect cobblestone 14" under 2 blocks of dirt dug a 1x1 shaft 13 levels
      * down; the bag's 32 cobblestone were the order's own, so Baritone's lease had no block to spare and every way up said
      * "no path"): the blocks the FORECAST bag may place - its placeable blocks ({@link AaEscape#pillarBlock}, as the live
-     * lease holds them) less every reserve of the table (the fork's {@link baritone.api.process.Reserves}, the one place of
+     * lease holds them) less every reserve of the table ({@link io.github.mojolowjo.entropybot.hands.Reserves}, the one place of
      * that math) and the chain's own asked item ({@code asked} x {@code askedN}: an ORDER reserve unless the table names it
      * already). Pure (JUnit: ForecastBagTest).
      */
-    static int spareBlocks(Map<String, Integer> bag, List<baritone.api.process.Reserves.Reserve<String>> reserves, String asked, int askedN) {
+    static int spareBlocks(Map<String, Integer> bag, List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> reserves, String asked, int askedN) {
         // reserves-once (plan step 1, the id forms): the bag counts by the item's path, a reserve names the full id (a modded
         // item's "mod:x" against the bag's "x" read as "minecraft:x" never matched); every side is matched by the bag's one key
         // here (Thing.path; merge review 2026-11-25 finding 13: a modded item keeps its namespace, another mod's item is another item)
-        List<baritone.api.process.Reserves.Reserve<String>> rs = new ArrayList<>();
+        List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> rs = new ArrayList<>();
         if (reserves != null) for (var r : reserves) {
             List<String> ms = new ArrayList<>();
             for (String m : r.members) ms.add(io.github.mojolowjo.entropybot.aa.brain.Thing.path(m));
             Map<String, Integer> wt = null;
             if (r.weight != null && !r.weight.isEmpty()) { wt = new LinkedHashMap<>(); for (var e : r.weight.entrySet()) wt.merge(io.github.mojolowjo.entropybot.aa.brain.Thing.path(e.getKey()), e.getValue(), Math::max); }
-            rs.add(new baritone.api.process.Reserves.Reserve<>(r.word, ms, wt, r.units, r.kind, r.step, r.owner));
+            rs.add(new io.github.mojolowjo.entropybot.hands.Reserves.Reserve<>(r.word, ms, wt, r.units, r.kind, r.step, r.owner));
         }
         if (asked != null && askedN > 0 && !asked.startsWith("#")) {
             String p = io.github.mojolowjo.entropybot.aa.brain.Thing.path(asked);
             boolean named = false;
-            for (var r : rs) if (r.kind == baritone.api.process.Reserves.Kind.ORDER && r.members.contains(p)) named = true;
-            if (!named) rs.add(baritone.api.process.Reserves.Reserve.of(p, List.of(p), askedN, baritone.api.process.Reserves.Kind.ORDER, -1, "order " + sh(id(asked))));
+            for (var r : rs) if (r.kind == io.github.mojolowjo.entropybot.hands.Reserves.Kind.ORDER && r.members.contains(p)) named = true;
+            if (!named) rs.add(io.github.mojolowjo.entropybot.hands.Reserves.Reserve.of(p, List.of(p), askedN, io.github.mojolowjo.entropybot.hands.Reserves.Kind.ORDER, -1, "order " + sh(id(asked))));
         }
         Map<String, Integer> b = new LinkedHashMap<>();
         List<String> blocks = new ArrayList<>();
@@ -6513,7 +6513,7 @@ public final class NeedChain {
             b.merge(p, e.getValue(), Integer::sum);
             if (AaEscape.pillarBlock(id(e.getKey())) && !blocks.contains(p)) blocks.add(p);
         }
-        return blocks.isEmpty() ? 0 : baritone.api.process.Reserves.spareThrowaway(rs, b, blocks);
+        return blocks.isEmpty() ? 0 : io.github.mojolowjo.entropybot.hands.Reserves.spareThrowaway(rs, b, blocks);
     }
 
     /** forecast: the bag's placeable blocks in all (reserved or not), the words' "of M in the bag". Pure. */
@@ -6628,7 +6628,7 @@ public final class NeedChain {
      * the climb's own test: never a whole or weighted reserve) both at least {@code n}; never {@code except} (the chain's own
      * asked item: collecting it again is the need itself, a loop). Each is its own way for the scorer, in id order. Pure.
      */
-    static List<String> lendItems(Map<String, Integer> bag, List<baritone.api.process.Reserves.Reserve<String>> reserves, int n, String except) {
+    static List<String> lendItems(Map<String, Integer> bag, List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> reserves, int n, String except) {
         List<String> out = new ArrayList<>();
         if (bag == null || n <= 0 || reserves == null || reserves.isEmpty()) return out;
         Map<String, Integer> held = io.github.mojolowjo.entropybot.aa.moves.Reservations.held(reserves, bag);
@@ -6778,7 +6778,7 @@ public final class NeedChain {
      * wayBackUp (no known source), and the ways left then need the uses bought here; its own wear is priced by its collect
      * again when it is chosen. Pure but for Tuning and the reserve math.
      */
-    static int climbWear(Map<String, Integer> bag, List<baritone.api.process.Reserves.Reserve<String>> reserves, String asked, int askedN,
+    static int climbWear(Map<String, Integer> bag, List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> reserves, String asked, int askedN,
                          String gives, int take, int got, boolean extraNeedsPick) {
         int lv = digDownLevels(take);
         if (lv < climbFromLevels()) return 0;

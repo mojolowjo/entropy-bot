@@ -546,7 +546,7 @@ final class DepositLeg {
      * D1 ledger (job-d1): the run's chain reserves from the board's one ledger (Blackboard#reserved): a deposit never takes a
      * reserved count. The orders' reserves are not read here (ruling 1 option c: they only keep items from pillaring).
      */
-    private List<baritone.api.process.Reserves.Reserve<String>> reserves() {
+    private List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> reserves() {
         if (c.aaRuntime == null) { LOG.warn("[entropybot] deposit: the reserve ledger is not readable (aa not loaded): nothing held back"); return List.of(); }
         return c.aaRuntime.bb.reserved().chain();
     }

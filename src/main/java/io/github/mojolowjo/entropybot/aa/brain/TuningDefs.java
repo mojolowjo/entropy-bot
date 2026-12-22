@@ -980,5 +980,11 @@ final class TuningDefs {
         Tuning.def("recipeMap.on", 1, "brain plan step 1 (m0j 2026-11-28)", "1: an item's recipes are trimmed by the bottom-up recipe map (the cheapest recipeMap.ways by the map's price kept, ties too; ones it cannot price kept after) before the planner prices them; 0: every recipe, the old search");
         Tuning.def("recipeMap.ways", 4, "brain plan step 1, a guess (keeps coal and charcoal both in for a torch)", "recipes of one item the planner still prices by time after the recipe map's trim");
         Tuning.def("strip.areaMinFactor", 0.5, "0.39.z64 review 5 (a vein is several ore blocks together - 1.21 ore_iron_middle size 9 - so one vein in few faces is clumping, not a richer area)", "the lowest an area's seen yield may scale the band's blocks per ore: 0.5 = at most twice as rich as the band says, so one vein cannot make a strip look 30x richer");
+        // off-baritone step 5: the bot's own hands (the fork's interact settings, the same values)
+        Tuning.def("use.clicks", 3, "off-baritone step 5 (the fork's interactMaxClicks)", "right clicks on one block at most before it is called a failure");
+        Tuning.def("use.gapTicks", 6, "off-baritone step 5 (the fork's interactClickGapTicks)", "ticks between two clicks when the game did not take the first");
+        Tuning.def("use.settleTicks", 12, "off-baritone step 5 (the fork's interactSettleTicks)", "ticks a click the game took is given to open a menu or change the block, before the next click or the failure");
+        Tuning.def("use.stageTicks", 200, "off-baritone step 5 (the fork's interactStageTicks)", "ticks one click or one placed block may take once the bot stands at it");
+        Tuning.def("place.stayTicks", 5, "off-baritone step 5 (a server that takes a block back does it within a tick or two)", "ticks a placed block must stay before it counts");
     }
 }

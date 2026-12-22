@@ -1,6 +1,6 @@
 package io.github.mojolowjo.entropybot.aa;
 
-import baritone.api.process.Reserves;
+import io.github.mojolowjo.entropybot.hands.Reserves;
 import io.github.mojolowjo.entropybot.aa.brain.DepositRule;
 import io.github.mojolowjo.entropybot.aa.brain.TestData;
 import io.github.mojolowjo.entropybot.aa.core.Blackboard;

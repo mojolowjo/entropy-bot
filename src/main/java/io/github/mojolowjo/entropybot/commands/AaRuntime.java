@@ -1097,7 +1097,7 @@ public final class AaRuntime implements JobPort {
      * as obtaining the shortfall. The held counts are said in the plan's line.
      */
     io.github.mojolowjo.entropybot.aa.moves.Steps.Routine obtainSteps(io.github.mojolowjo.entropybot.aa.moves.Step.Obtain o, io.github.mojolowjo.entropybot.aa.moves.Reservations later) {
-        var rs = later == null ? List.<baritone.api.process.Reserves.Reserve<String>>of() : later.chain();
+        var rs = later == null ? List.<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>>of() : later.chain();
         if (rs.isEmpty()) return obtainSteps(o);
         var w = needWorld();
         if (w == null) return new io.github.mojolowjo.entropybot.aa.moves.Steps.Routine(null, "no facts for the chain yet (the senses are not ready)");
@@ -1113,13 +1113,13 @@ public final class AaRuntime implements JobPort {
      * (the typed task's re-plan names its desire, "goal.&lt;key&gt;") and every finished order's items (Goals.orderReserves,
      * each lowered to what the bag still holds), and what the bag holds for the -d orders' deposits (Goals.kept).
      */
-    java.util.List<baritone.api.process.Reserves.Reserve<String>> orderReserves() { return orderReserves(true); }
+    java.util.List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> orderReserves() { return orderReserves(true); }
 
     /**
      * {@code prune} false (reserves-once review: the planner's world read): the same reserves over copies of the finished
      * list, so a read never lowers or drops a finished entry; only the lease's push prunes the store (as before).
      */
-    private java.util.List<baritone.api.process.Reserves.Reserve<String>> orderReserves(boolean prune) {
+    private java.util.List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> orderReserves(boolean prune) {
         io.github.mojolowjo.entropybot.aa.brain.Goals.Goal running = null;
         var rp = taskReplan;
         if (typedRun && rp != null) for (var g : io.github.mojolowjo.entropybot.aa.brain.Goals.of(bb)) if (g.id().equals(rp.desire())) running = g;

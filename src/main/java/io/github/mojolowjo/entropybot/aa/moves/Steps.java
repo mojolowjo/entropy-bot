@@ -1,6 +1,6 @@
 package io.github.mojolowjo.entropybot.aa.moves;
 
-import baritone.api.process.Reserves;
+import io.github.mojolowjo.entropybot.hands.Reserves;
 import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 
 import java.util.List;
@@ -21,7 +21,7 @@ import java.util.List;
  * 0.39.z71 (D2 3.2, Job B): while a step runs, {@link StepMonitor} looks at its {@link StepSignals} every monitor.everyTicks:
  * a stall or "Baritone found no path" re-plans on a typed fact, a done fact seen while the hands still run completes it.
  * Loader notes: none (the fork's
- * {@code baritone.api.process.Reserves} is plain Java).
+ * {@code io.github.mojolowjo.entropybot.hands.Reserves} is plain Java).
  */
 public final class Steps {
     /** The start of the reason a running step is cancelled with when the plan was priced again (the planner's own cancel, no failure); one source (ScenarioDump reads it). */
