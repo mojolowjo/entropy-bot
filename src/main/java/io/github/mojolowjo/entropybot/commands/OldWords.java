@@ -120,8 +120,20 @@ public final class OldWords {
         return null;
     }
 
+    /** Off Baritone, step 0b (m0j 2026-12-22): the answer to "b ...", "baritone ..." and "debug b ...". */
+    public static final String NO_RAW = "raw Baritone commands are gone: the bot moves to its own system";
+
+    /** Off Baritone, step 0b (m0j 2026-12-22: big builds stay out until wanted): the answer to every build word. */
+    public static final String NO_BIG_BUILDS = "big builds are out for now: build, house and saved designs come back when m0j wants them";
+
+    /** Off Baritone, step 0b (m0j 2026-12-22: strip mining stays out until wanted): the answer to every strip word. */
+    public static final String NO_STRIP = "strip mining is out for now: say aa want <ore> <n> and I find it by caves, seen veins and digging down";
+
+    /** An order that names a strip mine ("strip iron_ore 64", "strip"). */
+    static boolean stripWord(String arg) { return arg != null && arg.trim().toLowerCase(java.util.Locale.ROOT).matches("strip(\\s.*)?"); }
+
     /** V1b: the plumbing verbs that left the surface; each still runs after the word debug ("debug autominer on"). */
-    public static final java.util.Set<String> DEBUG_VERBS = java.util.Set.of("b", "memory", "watch", "recorder", "mouse", "autominer",
+    public static final java.util.Set<String> DEBUG_VERBS = java.util.Set.of("memory", "watch", "recorder", "mouse", "autominer",
             "reconnect", "sethome", "caves", "ores", "poi");
 
     /** V1b: every word that left the surface (0.22.2); it answers with its new form. The hints go at 0.24.0. */
@@ -129,7 +141,7 @@ public final class OldWords {
 
     static {
         java.util.Set<String> r = new java.util.TreeSet<>(DEBUG_VERBS);
-        r.addAll(List.of("mark", "setbase", "forget", "base", "stripmine", "chop", "defense", "pos", "inventory", "equip", "?", "bed", "pois", "baritone",
+        r.addAll(List.of("mark", "setbase", "forget", "base", "stripmine", "chop", "defense", "pos", "inventory", "equip", "?", "bed", "pois", "b", "baritone",
                 "allowed", "run", "where", "zone", "protect", "unprotect"));
         REMOVED = java.util.Collections.unmodifiableSet(r);
     }
@@ -147,7 +159,7 @@ public final class OldWords {
             case "mark", "setbase" -> { return HelpCommand.gone("place"); }
             case "forget" -> { return "that is now places forget" + (r.isEmpty() ? " <name>" : sp); }
             case "base" -> { return HelpCommand.gone("go"); }
-            case "stripmine" -> { return "the old strip mine is gone: say aa want strip <ore|ore,ore|any> [<y>] [<heading>]"; }
+            case "stripmine" -> { return NO_STRIP; }
             case "chop" -> { return HelpCommand.gone("cut"); }
             case "defense" -> { return "that is now defence" + sp; }
             case "defend" -> { return r.isEmpty() ? null : "that is now defence" + sp + " (defend alone holds this spot)"; }
@@ -164,7 +176,7 @@ public final class OldWords {
             case "?" -> { return "that is now help" + sp; }
             case "bed" -> { return "that is now spawn"; }
             case "pois" -> { return "removed in 0.22; use debug poi" + sp; }
-            case "baritone" -> { return "removed in 0.22; use debug b" + sp; }
+            case "b", "baritone" -> { return NO_RAW; }
             case "allowed" -> { return "that is now allow (allow with no name lists who I take orders from)"; }
             case "run" -> { return "that is now " + (r.isEmpty() ? "<routine name>" : r) + " (say the routine's name)"; }
             case "where" -> { return "that is now have" + (r.isEmpty() ? " <item>" : sp); }

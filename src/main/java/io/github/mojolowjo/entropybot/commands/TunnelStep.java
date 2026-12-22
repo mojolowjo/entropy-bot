@@ -26,19 +26,17 @@ import java.util.Set;
 
 /**
  * Job-tunnel (run JAS): the band way's tunnel step in the game (Step.Tunnel; the rules are cave.Tunnel's, pure). One
- * Baritone goal - the tunnel's end, capped at the loaded edge and moved on as chunks load (job-tunnel2) - walked on the
- * fork's priced path into that cell under the dig leg's lease (TRAVEL intent, the band leg's priceInto / walkInto): Baritone
- * picks every move and break (rules 2, 7); the mod never names a cell to break. Every short end holds the heading from
+ * goal at a time - a leg toward the tunnel's end, capped at the loaded edge and moved on as chunks load (job-tunnel2) - walked
+ * into that cell by our nav (GoalWalk, TRAVEL intent; off-baritone 2d): it picks every move and break (rules 2, 7); the mod never names a cell to break. Every short end holds the heading from
  * its start (FactChange.tunnelHeldFact, a source fact). Each tick:
  * <ul>
  * <li>a seen ore of the family within the mine's sight (Step.Collect.MINE_SIGHT, the fair filter) pauses the walk and the
- * vein mine (VeinMine, Baritone's MineProcess) takes it, as the caving step does since D15 pass three;</li>
- * <li>air round the feet (tunnel.caveSeeM) that was not air at the start and is not a cell of Baritone's own path ends the
+ * vein mine (VeinMine, TakeBlocks) takes it, as the caving step does since D15 pass three;</li>
+ * <li>air round the feet (tunnel.caveSeeM) that was not air at the start and is not a cell of the walk's own route ends the
  * tunnel: "cave air at x y z: the cave step takes over" - a price fact, the order re-plans with the new cave;</li>
  * <li>water or lava ahead (tunnel.fluidAheadM) ends it with the reason, its heading held for the order.</li>
  * </ul>
- * The end line says blocks broken, faces exposed, ore seen and mined. Loader notes: Baritone API (GoalBlock, the path's
- * positions), vanilla Level reads, the client thread only.
+ * The end line says blocks broken, faces exposed, ore seen and mined. Loader notes: vanilla Level reads, the client thread only.
  */
 final class TunnelStep {
     private static final Logger LOG = LogUtils.getLogger();
@@ -60,51 +58,20 @@ final class TunnelStep {
         int mined;
         VeinMine vein;
         List<int[]> veinCells;
-        long goalAt = -1;
         long airAt = -1;
-        /** job-tunnel2: the walked goal - the end, or the loaded edge short of it - and whether Baritone walks it now. */
+        /** job-tunnel2: the walked goal - the end, or the loaded edge short of it - and the walk to it (null: none asked). */
         int[] goal;
-        boolean walking;
-        long lines0;
+        GoalWalk walk;
         /** job-tunnel3: legs walked to their goal; this leg's most blocks; whether this leg is the short retry. */
         int legs, legMax;
         boolean retried;
     }
 
-    /**
-     * Job-tunnel2 (run JAT 05:14:13-15: a plain GoalBlock 51 blocks through rock, Baritone's own search, ended in 2 s at the
-     * start with nothing broken; the dig leg before it went 46 levels on the fork's PRICED path): the goal - capped at the
-     * loaded edge - is priced into its cell (LivePathPrice.priceInto, the band leg's ask) and walked on that priced path
-     * (walkInto) under the dig leg's TRAVEL intent; computing waits, a no-path or a not-known answer holds the heading.
-     */
-    private static Car.Status walkGoal(State s, IBaritone b, int[] me, long t) {
-        io.github.mojolowjo.entropybot.aa.PathPrice.Answer a = LivePathPrice.INSTANCE.priceInto(s.goal[0], s.goal[1], s.goal[2],
-                Math.abs(s.goal[0] - me[0]) + Math.abs(s.goal[2] - me[2]));
-        var next = io.github.mojolowjo.entropybot.aa.moves.BandLeg.of(a, me, true);
-        switch (next.act()) {
-            case WALK -> {
-                io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.aa.moves.BandLeg.INTENT, "tunnel");
-                s.lines0 = io.github.mojolowjo.entropybot.baritone.BaritoneHook.lines();
-                LivePathPrice.walkInto(b, new BlockPos(s.goal[0], s.goal[1], s.goal[2]));
-                s.walking = true;
-                s.goalAt = t;
-                LOG.info("[entropybot] tunnel: {} to {}: {}", s.h.name(), Jobs.fmt(s.goal), next.why());
-                return Car.Status.running("tunnel " + s.h.name() + ": " + next.why() + " to " + Jobs.fmt(s.goal));
-            }
-            case WAIT -> { return Car.Status.running("tunnel " + s.h.name() + ": the path to " + Jobs.fmt(s.goal) + " is " + next.why()); }
-            default -> { return null; }                                   // FACT / NOT_KNOWN: the caller holds the heading with these words
-        }
-    }
-
-    /** job-tunnel2: the fork's last calc, as WalkEndText reads it (NONE: an older fork or none kept). */
-    private static io.github.mojolowjo.entropybot.aa.moves.WalkEndText.Calc forkCalc(IBaritone b) {
-        try {
-            var wc = b.getCustomGoalProcess().lastCalc();
-            return wc == null ? io.github.mojolowjo.entropybot.aa.moves.WalkEndText.Calc.NONE
-                    : new io.github.mojolowjo.entropybot.aa.moves.WalkEndText.Calc(true, wc.exhausted(), wc.budget(), String.valueOf(wc.stop()));
-        } catch (LinkageError e) {
-            return io.github.mojolowjo.entropybot.aa.moves.WalkEndText.Calc.NONE;
-        }
+    /** The leg's walk into its goal, breaking its way (off-baritone 2d: no price is waited for, the step's price is the planner's). */
+    private static Car.Status walkGoal(State s, LocalPlayer p) {
+        io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.guard.BreakPolicy.Intent.TRAVEL, "tunnel");
+        s.walk = GoalWalk.start(p, GoalWalk.Ask.into(new BlockPos(s.goal[0], s.goal[1], s.goal[2])), "tunnel " + s.h.name());
+        return Car.Status.running("tunnel " + s.h.name() + ": digging to " + Jobs.fmt(s.goal));
     }
 
     /** job-tunnel3: the leg's goal from {@code from} toward the end, at most s.legMax blocks, capped at the loaded edge (Tunnel.legSteps); its steps (0: none loaded). */
@@ -113,12 +80,12 @@ final class TunnelStep {
         int steps = Tunnel.legSteps(left, s.legMax, i -> lv.isLoaded(new BlockPos(from[0] + s.h.dx() * i, from[1], from[2] + s.h.dz() * i))
                 && lv.isLoaded(new BlockPos(from[0] + s.h.dx() * i, from[1] + 1, from[2] + s.h.dz() * i)));
         s.goal = new int[]{from[0] + s.h.dx() * steps, s.end[1], from[2] + s.h.dz() * steps};
-        s.walking = false;
+        s.walk = null;
         return steps;
     }
 
     /**
-     * job-tunnel3: a leg that ended short (timed out, stopped, no priced path) is retried once from the feet with its goal
+     * job-tunnel3: a leg that ended short (out of time, a move that failed) is retried once from the feet with its goal
      * tunnel.shortLegBlocks ahead (Tunnel.shortLeg); null: this was the retry, the caller holds the heading.
      */
     private static Car.Status retryShort(State s, Level lv, int[] me, String why) {
@@ -154,7 +121,7 @@ final class TunnelStep {
             var notes = Core.INSTANCE.mineNotes;
             var pk = Tunnel.pick(me, t.length(), Tuning.i("tunnel.unseenReachM"), (cx, cz) -> notes.explored(ExploreRules.key(dim, cx, cz)), done, null, null);
             if (pk.heading() == null) {
-                FactChange.exploreHere(me, pk.why());
+                FactChange.set(FactChange.tunnelHeldFact(me, Tunnel.EVERY, pk.why()));
                 return "error: " + t.text() + ": " + pk.why();
             }
             h = pk.heading();
@@ -188,8 +155,7 @@ final class TunnelStep {
             return "error: " + t.text() + ": " + Tunnel.heldText(h.name(), me, w);
         }
         st = s;
-        io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.aa.moves.BandLeg.INTENT, "tunnel");   // the dig leg's intent and lease
-        LOG.info("[entropybot] tunnel: {} {} blocks from {} to {} for {} {} ore (Baritone's priced path into the cell, breaks under the dig leg's TRAVEL lease), in legs of tunnel.legBlocks {}, the first to {} - heading {}: {}",
+        LOG.info("[entropybot] tunnel: {} {} blocks from {} to {} for {} {} ore (our nav digs into the cell), in legs of tunnel.legBlocks {}, the first to {} - heading {}: {}",
                 h.name(), t.length(), Jobs.fmt(me), Jobs.fmt(s.end), t.n(), s.fam, s.legMax, Jobs.fmt(s.goal), h.name(), why);
         return null;
     }
@@ -213,15 +179,11 @@ final class TunnelStep {
             s.vein = null;
             s.veinCells = null;
             if (s.mined >= s.step.n()) return end(p, true, "the need is met");
-            s.walking = false;                                                    // the walk goes on: priced again from here
+            s.walk = null;                                                    // the walk goes on: priced again from here
         }
-        // the cells Baritone's path will open are the tunnel's own, never cave air
-        try {
-            var cur = b.getPathingBehavior().getCurrent();
-            if (cur != null) for (var q : cur.getPath().positions()) for (int dy = 0; dy <= 2; dy++) s.known.add(Tunnel.key(q.getX(), q.getY() + dy, q.getZ()));
-        } catch (RuntimeException | LinkageError e) {
-            LOG.debug("[entropybot] tunnel: the path's cells are not readable: {}", e.toString());
-        }
+        // the cells the walk's route will open are the tunnel's own, never cave air; while it is searched they are not known yet
+        List<int[]> route = s.walk == null ? List.of() : s.walk.routeCells();
+        for (int[] c : route) for (int dy = 0; dy <= 2; dy++) s.known.add(Tunnel.key(c[0], c[1] + dy, c[2]));   // structural: the body, and a jump's room
         for (int dy = 0; dy <= 2; dy++) s.known.add(Tunnel.key(me[0], me[1] + dy, me[2]));
         // the facts of this tick: a seen ore of the family within the mine's sight (its vein), water or lava ahead, cave air
         var pass = io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE;
@@ -231,7 +193,7 @@ final class TunnelStep {
         for (var hit : pass.nearest(s.dim, id -> true, me[0], me[1], me[2], Step.Collect.MINE_SIGHT, 8, (x, y, z) -> Mining.fairOk(s.dim, x, y, z))) {   // structural: a page of hits
             if (hit.family() == null || !KnownOre.family(hit.id(), s.fam)) continue;
             s.oreSeen.add(Tunnel.key(hit.x(), hit.y(), hit.z()));
-            if (ore != null || s.veinFailed.contains(Tunnel.key(hit.x(), hit.y(), hit.z()))) continue;   // its vein failed with the ore still there: left out (rule 7)
+            if (ore != null || TakeBlocks.gaveUp(s.dim, new int[]{hit.x(), hit.y(), hit.z()}) || s.veinFailed.contains(Tunnel.key(hit.x(), hit.y(), hit.z()))) continue;   // its vein failed with the ore still there: left out (rule 7)
             int[] cell = {hit.x(), hit.y(), hit.z()};
             for (int[] c : io.github.mojolowjo.entropybot.cave.MineRules.vein(cell, n -> {
                 BlockPos q = new BlockPos(n[0], n[1], n[2]);
@@ -250,7 +212,7 @@ final class TunnelStep {
         }
         long t = Core.INSTANCE.tick();
         int[] cave = null;
-        if (s.airAt < 0 || t - s.airAt >= 20) {                                   // structural: once a second in ticks
+        if (!route.isEmpty() && (s.airAt < 0 || t - s.airAt >= 20)) {                                   // structural: once a second in ticks
             s.airAt = t;
             int r = Tuning.i("tunnel.caveSeeM");
             List<int[]> air = new ArrayList<>();
@@ -264,34 +226,34 @@ final class TunnelStep {
         boolean atEnd = me[0] == s.end[0] && me[1] == s.end[1] && me[2] == s.end[2];
         boolean atGoal = me[0] == s.goal[0] && me[1] == s.goal[1] && me[2] == s.goal[2];
         if (ore == null && fluid == null && cave == null && !atEnd) {
-            if (atGoal && s.walking) {
+            if (atGoal && s.walk != null) {
                 // job-tunnel3: the leg reached its goal - the next leg starts from the feet
                 Jobs.cancel(b);
                 s.legs++;
                 s.retried = false;
                 s.legMax = Tuning.i("tunnel.legBlocks");
-                s.walking = false;
+                s.walk = null;
                 int left = Math.abs(s.end[0] - me[0]) + Math.abs(s.end[2] - me[2]);
                 LOG.info("[entropybot] tunnel: leg {} reached {}, {} block(s) to the end", s.legs, Jobs.fmt(me), left);
             }
-            if (!s.walking) {
+            if (s.walk == null) {
                 if (capGoal(s, lv, me) == 0) return Car.Status.running("tunnel " + s.h.name() + ": at the loaded edge " + Jobs.fmt(me) + ", the next block not loaded yet");
-                Car.Status w = walkGoal(s, b, me, t);
-                if (w != null) return w;
-                Car.Status r = retryShort(s, lv, me, "no priced path to " + Jobs.fmt(s.goal));
-                if (r != null) return r;
-                var a = LivePathPrice.INSTANCE.priceInto(s.goal[0], s.goal[1], s.goal[2], 0);
-                String why = "no path along it to " + Jobs.fmt(s.goal) + " (" + io.github.mojolowjo.entropybot.aa.moves.BandLeg.of(a, me, true).why() + ")";
-                FactChange.set(FactChange.tunnelHeldFact(s.from, s.h.name(), why));
-                return end(p, false, Tunnel.heldText(s.h.name(), s.from, why));
+                return walkGoal(s, p);
+            }
+            switch (s.walk.again()) {
+                case WAIT -> { return Car.Status.running("tunnel " + s.h.name() + ": " + s.walk.waitText()); }
+                case START -> {
+                    capGoal(s, lv, me);
+                    return walkGoal(s, p);
+                }
+                case OVER -> { return end(p, false, "tunnel " + s.h.name() + ": " + s.walk.end().text()); }   // the owner's "aa nav stop": no fact about the heading
+                default -> { }
             }
         }
-        boolean stopped = s.walking && !b.getCustomGoalProcess().isActive() && t - s.goalAt >= 20 && !Core.INSTANCE.reflexes.hold();   // structural: a second for the goal to take
-        if (stopped && ore == null && fluid == null && cave == null && !atEnd) {
-            String w = "Baritone stopped short at " + Jobs.fmt(me) + " of " + Jobs.fmt(s.goal) + " (the fork: "
-                    + io.github.mojolowjo.entropybot.aa.moves.WalkEndText.reason(forkCalc(b), s.lines0, io.github.mojolowjo.entropybot.baritone.BaritoneHook.lines(),
-                            io.github.mojolowjo.entropybot.baritone.BaritoneHook.lastLine()) + ")";
-            Car.Status r = retryShort(s, lv, me, w);
+        boolean stopped = s.walk != null && s.walk.state() != GoalWalk.State.RUNNING;
+        String shortWhy = !stopped ? null : "the walk along it stopped at " + Jobs.fmt(me) + " short of " + Jobs.fmt(s.goal) + ": " + (s.walk.end() == null ? "arrived beside it" : s.walk.end().text());
+        if (stopped && ore == null && fluid == null && cave == null && !atEnd && (s.walk.end() == null || !WalkTries.overForGood(s.walk.end().kind()))) {
+            Car.Status r = retryShort(s, lv, me, shortWhy);
             if (r != null) return r;
         }
         var next = Tunnel.next(ore, fluid, cave, atEnd, stopped, s.h, s.end, me);
@@ -300,13 +262,13 @@ final class TunnelStep {
                 Jobs.cancel(b);
                 s.vein = new VeinMine(oreVein, "tunnel: mine " + s.fam + " at " + Jobs.fmt(ore));
                 s.veinCells = oreCells;
-                String bad = s.vein.begin(lv);
+                String bad = s.vein.begin(p);
                 if (bad != null) {
                     s.vein = null;
                     s.veinCells = null;
                     s.veinFailed.add(Tunnel.key(ore[0], ore[1], ore[2]));
                     LOG.info("[entropybot] tunnel: the vein at {} did not start: {}", Jobs.fmt(ore), bad);
-                    s.walking = false;
+                    s.walk = null;
                     return Car.Status.running("tunnel: the vein at " + Jobs.fmt(ore) + " did not start");
                 }
                 LOG.info("[entropybot] tunnel: {}", next.why());
@@ -315,10 +277,7 @@ final class TunnelStep {
             case END_FACT -> {
                 // job-tunnel2 (run JAT): every short end holds this heading from its start - a source fact, never a price fact
                 // (a failed step's price fact re-priced against the running pick, "kept the running pick", and stopped the order)
-                String why = stopped && fluid == null && cave == null
-                        ? "Baritone stopped short at " + Jobs.fmt(me) + " of " + Jobs.fmt(s.goal) + " (the fork: "
-                          + io.github.mojolowjo.entropybot.aa.moves.WalkEndText.reason(forkCalc(b), s.lines0, io.github.mojolowjo.entropybot.baritone.BaritoneHook.lines(),
-                                io.github.mojolowjo.entropybot.baritone.BaritoneHook.lastLine()) + ")"
+                String why = stopped && fluid == null && cave == null ? shortWhy
                         : next.why();
                 if (cave != null && fluid == null) {
                     // job-caveair: cave air is a price fact (the index knows the cave now), never a held heading

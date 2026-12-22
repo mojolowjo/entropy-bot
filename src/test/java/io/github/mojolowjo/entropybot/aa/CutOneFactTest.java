@@ -133,7 +133,7 @@ class CutOneFactTest {
         Nearby.Source s = Nearby.source(w, ME, Set.of(LOG, OAK), () -> null);
         assertNotNull(s.spot(), "the acacia behind " + more + " excluded oak logs is the source: " + s.line());
         assertEquals(40, s.spot().x());
-        assertEquals("baritone", s.from());
+        assertEquals("scan", s.from());
         assertEquals(2, s.spot().count());
         assertEquals(Map.of(OAK + " left out of the cut (" + ChopSet.EXCLUDED + ")", more), s.refused(), "every left-out log counted, with the reason");
         // the "a tree nearby" fact: the same order

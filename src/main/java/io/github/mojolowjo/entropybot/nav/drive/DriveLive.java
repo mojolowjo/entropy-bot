@@ -73,9 +73,9 @@ public final class DriveLive {
         try {
             switch (verb) {
                 case "status":
-                    return "nav: " + (pilot.driving() ? pilot.name() + " driving, " + pilot.where() : driver.task() == null ? "idle" : Driver.name(driver.task()) + " running")
+                    return "nav: " + (searching() ? trip.name() + " searching for its way" : pilot.driving() ? pilot.name() + " driving, " + pilot.where() : driver.task() == null ? "idle" : Driver.name(driver.task()) + " running")
                             + ", keys " + keys + "; last: " + last + "; " + check.status() + "; " + pilot.steerStatus()
-                            + (steer == null ? "" : ", " + steer.status()) + (book == null ? "" : "; " + book.status()) + "; " + failures.status() + " (failures: <world>/nav/nav-failures.jsonl); " + door.status();
+                            + (steer == null ? "" : ", " + steer.status()) + (book == null ? "" : "; " + book.status()) + "; " + failures.status() + " (failures: <world>/nav/nav-failures.jsonl); " + door.status() + "; " + search.status();
                 case "stop": {
                     String line = stopTrip("aa nav stop");
                     return line == null ? "nav: nothing running" : "nav " + line;
@@ -91,22 +91,27 @@ public final class DriveLive {
                 case "steer":                                                   // m0j 2026-11-29: watch the steerer navigate the whole way first
                     steerNext = true;
                     try {
-                        return go(new BetterBlockPos(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3])), 0,
-                                java.util.Arrays.asList(a).subList(4, a.length).contains("parkour"), true);
+                        return go(cell(a), java.util.Arrays.asList(a).subList(4, a.length).contains("parkour"));
                     } finally {
                         steerNext = false;                                       // review: an early "not started" leaves no steer flag behind
                     }
                 case "show":
                     return show(a.length > 1 ? a[1] : "on");
                 case "go":
-                    return go(new BetterBlockPos(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3])), 0,
-                            java.util.Arrays.asList(a).subList(4, a.length).contains("parkour"), java.util.Arrays.asList(a).subList(4, a.length).contains("walk"));
+                    return go(cell(a), java.util.Arrays.asList(a).subList(4, a.length).contains("parkour"));
                 default:
                     return USAGE;
             }
         } catch (ArrayIndexOutOfBoundsException | NumberFormatException e) {
             return "nav: " + e.getMessage() + " - " + USAGE;
         }
+    }
+
+    /** The test verb's trip: aa nav go|steer x y z, hands off for a steer trip and with the word "walk". */
+    private TripAsk cell(String[] a) {
+        int[] to = {Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3])};
+        boolean hands = !steerNext && !java.util.Arrays.asList(a).subList(4, a.length).contains("walk");
+        return new TripAsk(new io.github.mojolowjo.entropybot.nav.search.goals.GoalBlock(to[0], to[1], to[2]), null, hands, hands, to, 0, null);
     }
 
     static final String USAGE = "usage: aa nav look <yaw> <pitch> | walk <blocks> | break <x y z> | place <x y z> | go <x y z> [parkour] [walk] | travel <x y z> [near <n>] | stop | status | steer <x y z> [parkour] | show [on|slow|off]";
@@ -170,23 +175,64 @@ public final class DriveLive {
                 : "steer trip: playing tick " + k + " of " + n, at);
     }
 
-    /** Step 9a: parts of one trip planned at most this many times (a part ends where the search's budget ran out). */
+    /** Step 9a: parts of one trip in a row that end no nearer to the goal, at most (a part ends where the search's budget ran out; a long way over loaded edges has many good ones). */
     static final int MAX_PARTS = 20;                                         // structural: a test verb's guard against a loop
 
     /** aa nav go x y z: plan with our planner and drive with the pilot. */
-    private boolean parkour, walkOnly;
+    private boolean parkour;
+    /** The running (or last) trip as it was asked. */
+    private TripAsk ask;
     private final RouteCheck check = new RouteCheck();
     private GhostSteer steer;                                                    // steering S2: the ghost the pilot's steerer tries options on
     private Pilot.Steer lastSteer = Pilot.Steer.OFF;
 
-    /** True while an aa nav go trip drives (the reflexes stay off then: m0j 2026-11-27, steering plan). */
+    /** True while a trip of our nav drives or searches for its way (the reflexes stay off then: m0j 2026-11-27, steering plan). */
     public boolean driving() {
-        return pilot.driving();
+        return pilot.driving() || searching();
     }
+
+    /** Off-baritone step 4: how the last break asked for by {@link #breakAt} ended. */
+    public record Broke(boolean ok, String why) {}
+
+    private Broke broke;
+
+    /**
+     * Breaks one block from where the bot stands: the head turns to a face in sight, the best tool goes in the hand, only this
+     * block is hit, held until it is gone. Null: it runs ({@link #broke()} has the end); else why it did not start.
+     */
+    public String breakAt(BlockPos pos) {
+        broke = null;
+        String said = start(new Driver.Break(BetterBlockPos.from(pos)));
+        return breaking() ? null : said;
+    }
+
+    public boolean breaking() { return driver.task() instanceof Driver.Break; }
+
+    /** The end of the last {@link #breakAt}, or null while it runs. */
+    public Broke broke() { return broke != null ? broke : breaking() ? null : new Broke(false, "stopped from outside"); }
+
+    /** Stops a running break; the button goes up. */
+    public void stopBreak(String why) { if (breaking()) stopTrip(why); }
+
+    private boolean afloat;
+
+    /** Off-baritone step 3: with no trip of its own the body is kept at the top of the water (jump held) while the bot takes a breath. */
+    public void afloat(boolean on) {
+        if (afloat && !on && !driving() && driver.task() == null) letGo(Minecraft.getInstance());
+        afloat = on;
+    }
+
+    /** The trip waits for its route (off-baritone step 1d); no key is held but jump in water. */
+    public boolean searching() { return search.running(); }
+
+    /** The running trip's goal, or the last one's (null before the first): what the progress watch reads. */
+    public io.github.mojolowjo.entropybot.nav.search.goals.Goal goal() { return goal; }
 
     /** Stops the route and tells the checker the real part's end is unknown (stopped from outside). */
     private String stopRoute(String why) {
         String line = pilot.stop(why);
+        if (line == null && searching()) line = trip.name() + ": stopped while searching for its way (" + why + ")";
+        search.cancel();
         if (line != null) {
             check.realEnded(io.github.mojolowjo.entropybot.nav.check.CheckBook.Real.UNKNOWN, why);
         }
@@ -230,6 +276,15 @@ public final class DriveLive {
 
     public long tripNo() { return tripNo; }
 
+    /** The cells the feet go through on the part driven now; empty while its way is searched. */
+    public List<int[]> routeCells() {
+        LiveRoute r = route;
+        return !pilot.driving() || r == null ? List.of() : pilot.cells();
+    }
+
+    /** How many parts the running or last trip was planned in. */
+    public int parts() { return parts; }
+
     /** The last trip (running, arrived or failed), or null before the first. */
     public Trip trip() { return trip; }
 
@@ -243,12 +298,27 @@ public final class DriveLive {
 
     /** todo 2: the same; {@code beside}: x y z is a block and the trip ends standing by it (its priced goal, with nav.price 1). */
     public String startTrip(int x, int y, int z, int near, boolean beside, String name) {
-        besideNext = beside;
+        BlockPos cell = new BlockPos(x, y, z);
+        boolean hands = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.hands") != 0;
+        // todo 2: a walk to a station, or to within some blocks of a cell, was priced to stand by that cell: the trip searches that
+        // goal and ends at its first cell in reach of what was asked (the station's own cell was "no route" for minutes, armor
+        // game 2026-12-21 10:14-10:19)
+        var stand = NavPricing.on() && (near > 0 || beside) ? new io.github.mojolowjo.entropybot.nav.search.goals.GoalGetToBlock(cell) : null;
+        var end = stand != null ? (near > 0 ? new io.github.mojolowjo.entropybot.nav.search.goals.GoalComposite(new io.github.mojolowjo.entropybot.nav.search.goals.GoalNear(cell, near), stand) : stand)
+                : near > 0 ? new io.github.mojolowjo.entropybot.nav.search.goals.GoalNear(cell, near)
+                : new io.github.mojolowjo.entropybot.nav.search.goals.GoalBlock(x, y, z);
+        return startTrip(new TripAsk(end, stand, hands, hands, new int[]{x, y, z}, near, name));
+    }
+
+    /**
+     * Off-baritone step 1c, the one way in: a trip to any goal. Null when it started (its route is searched for first; read
+     * {@link #trip()}), else why not. {@code nav.hands} 0 takes breaking and placing off whatever was asked.
+     */
+    public String startTrip(TripAsk ask) {
         // gap jumps (m0j 2026-11-28: the gap lanes fell back to Baritone, which bridged them): our parkour, no mid-jump placing
         boolean parkour = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.parkour") != 0;
-        boolean walkOnly = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.hands") == 0;
-        String r = go(new BetterBlockPos(x, y, z), near, parkour, walkOnly, name);
-        besideNext = false;
+        boolean hands = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.hands") != 0;
+        String r = go(new TripAsk(ask.goal(), ask.stand(), ask.breaks() && hands, ask.places() && hands, ask.to(), ask.near(), ask.name(), ask.airWork()), parkour);
         return trip != null && (trip.running() || trip.state() == Trip.State.ARRIVED) ? null : r;
     }
 
@@ -260,7 +330,7 @@ public final class DriveLive {
         int[] feet = p == null ? null : new int[]{p.getBlockX(), p.getBlockY(), p.getBlockZ()};
         long ticks = mc.level == null ? 0 : mc.level.getGameTime() - tripStart;
         trip = ok ? trip.arrived(feet, ticks) : trip.failed(stage, why, feet, ticks);
-        if (ok && pricedCell != null) NavPricing.INSTANCE.arrived(pricedCell);
+        if (ok && priced(ask)) NavPricing.INSTANCE.arrived(ask.first());
         if (book != null) {
             LOG.info("[entropybot] {}", book.status());
             saveBook();
@@ -350,18 +420,21 @@ public final class DriveLive {
         });
     }
 
-    private String go(BetterBlockPos goal, int near, boolean parkour, boolean walk) {
-        return go(goal, near, parkour, walk, null);
+    /** The trip's first goal is one the pricing keeps a path to, made with the same rules (a trip without hands is walked by others). */
+    private static boolean priced(TripAsk ask) {
+        boolean hands = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.hands") != 0;
+        return NavPricing.on() && ask != null && ask.breaks() == hands && ask.places() == hands;
     }
 
-    private String go(BetterBlockPos goal, int near, boolean parkour, boolean walk, String label) {
+    private String go(TripAsk ask, boolean parkour) {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
-        String name = (label != null ? label + ": " : "") + "route to " + goal.x + " " + goal.y + " " + goal.z + (near > 0 ? " near " + near : "");
+        String name = ask.label();
         if (p == null || mc.level == null) {
             stopRoute("replaced by " + name);                                    // F1 review 2: the old trip ends first
             tripNo++;
-            trip = Trip.running(name, null, new int[]{goal.x, goal.y, goal.z}, near);
+            this.ask = ask;
+            trip = Trip.running(name, null, ask.to(), ask.near());
             tripEnded(false, Trip.Stage.WORLD_GONE, "no world");
             return "nav: not started, no world";
         }
@@ -378,7 +451,8 @@ public final class DriveLive {
                 letGo(mc);
             }
             tripNo++;
-            trip = Trip.running(name, here(p), new int[]{goal.x, goal.y, goal.z}, near);
+            this.ask = ask;
+            trip = Trip.running(name, here(p), ask.to(), ask.near());
             tripEnded(false, Trip.Stage.STOPPED, "Baritone is driving");
             return "nav " + name + ": not started, Baritone is driving (aa nav waits until it is idle)";
         }
@@ -390,37 +464,50 @@ public final class DriveLive {
             say(was != null ? was : ended);
             letGo(mc);
         }
-        // todo 2: a walk to a station, or to within some blocks of a cell, was priced to stand by that cell: the trip searches that
-        // goal and ends at its first cell in reach of what was asked (the station's own cell was "no route" for minutes, armor
-        // game 2026-12-21 10:14-10:19)
-        pricedCell = NavPricing.on() && (near > 0 || besideNext) ? new BlockPos(goal.x, goal.y, goal.z) : null;
-        var stand = pricedCell == null ? null : new io.github.mojolowjo.entropybot.nav.search.goals.GoalGetToBlock(pricedCell);
-        this.goal = stand != null ? (near > 0 ? new io.github.mojolowjo.entropybot.nav.search.goals.GoalComposite(new io.github.mojolowjo.entropybot.nav.search.goals.GoalNear(pricedCell, near), stand) : stand)
-                : near > 0 ? new io.github.mojolowjo.entropybot.nav.search.goals.GoalNear(new BlockPos(goal.x, goal.y, goal.z), near)
-                : new io.github.mojolowjo.entropybot.nav.search.goals.GoalBlock(goal.x, goal.y, goal.z);
+        this.ask = ask;
+        this.goal = ask.goal();
         level = mc.level;
         tripNo++;
-            trip = Trip.running(name, here(p), new int[]{goal.x, goal.y, goal.z}, near);
+        trip = Trip.running(name, here(p), ask.to(), ask.near());
         tripStart = mc.level.getGameTime();
         parts = 0;
+        idleParts = 0;
+        nearest = Double.POSITIVE_INFINITY;
         retries = 0;
         this.parkour = parkour;
-        this.walkOnly = walk;
         pilot.resetCounts();
         plugOff = false;
-        String planned = plan(p, name, true);
-        return "nav " + planned;
+        return "nav " + plan(p, true, false);
     }
 
-    /** todo 2: the block this trip stands by at its end, the cell its price was asked for (null: the trip's own goal, or nav.price 0). */
-    private BlockPos pricedCell;
-    private boolean besideNext;
+    private int idleParts;
+    /** The goal's own estimate from the nearest place a part of this trip ended at. */
+    private double nearest;
 
-    /** Plans the next part of the trip and hands it to the pilot. Returns the line said. */
-    private String plan(LocalPlayer p, String name, boolean first) {
-        parts++;
-        long t0 = System.nanoTime();
-        route = LiveRoute.of(p, parkour, walkOnly);
+    /** A part was walked to its end: did it bring the feet nearer to the goal than any before? */
+    private void partEnded(BetterBlockPos feet) {
+        double h = feet == null ? Double.POSITIVE_INFINITY : goal.heuristic(feet.x, feet.y, feet.z);
+        if (h < nearest) {
+            nearest = h;
+            idleParts = 0;
+        } else idleParts++;
+    }
+
+    /** One search's answer: the route it was made on and its path, or why there is none. */
+    private record Found(LiveRoute route, io.github.mojolowjo.entropybot.nav.search.Path path, String how, String failed,
+                         io.github.mojolowjo.entropybot.nav.search.Stop stop, boolean floor, BetterBlockPos best, PlugPlan plug, String plugNote, long ms) {}
+
+    private final RouteSearch<Found> search = new RouteSearch<>();
+    /** The part being searched is the trip's first or one after a failed move (the pilot starts), else it goes on. */
+    private boolean searchFirst;
+
+    /**
+     * Plans the next part of the trip. The path its price kept is walked at once; else the search runs off the game thread
+     * (off-baritone step 1d) and {@link #searchTick} hands it to the pilot when it lands. Returns the line said.
+     */
+    private String plan(LocalPlayer p, boolean first, boolean again) {
+        String name = trip.name();
+        if (!again) parts++;
         BetterBlockPos feet = NavPricing.on() ? NavPricing.INSTANCE.start() : new MoveDriver.Body(p.getX(), p.getY(), p.getZ(), 0, 0, 0, true, false, 0, 0).feet();
         if (goal.isInGoal(feet.x, feet.y, feet.z) && io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.inGoalArrives") != 0) {
             tripEnded(true, Trip.Stage.NONE, "");
@@ -429,22 +516,53 @@ public final class DriveLive {
             say(there);
             return there;
         }
-        var stand = pricedCell == null ? null : new io.github.mojolowjo.entropybot.nav.search.goals.GoalGetToBlock(pricedCell);
+        // built here: they read the player, the guard's prices and the hazard cells
+        LiveRoute dry = LiveRoute.of(p, parkour, ask.breaks(), ask.places(), false, ask.airWork());
         // todo 2: the walk goes the way its price found, while that is still kept from here; else it searches as before
         // (not after a failed move: the same kept path would run into the same move, review 1)
-        var offer = pricedCell == null || retries > 0 ? null : NavPricing.INSTANCE.offer(pricedCell);
-        var path = offer == null ? null : offer.path();
-        String how = "the priced path";
+        var offer = !priced(ask) || retries > 0 ? null : NavPricing.INSTANCE.offer(ask.first());
+        var kept = offer == null ? null : offer.path();
+        boolean keptToGoal = kept != null && !kept.steps().isEmpty() && goal.isInGoal(kept.getDest().x, kept.getDest().y, kept.getDest().z);
+        // a priced path is driven one part at a time, but it is known to reach the goal: its whole cost is what a plugged way must beat
+        double keptWhole = keptToGoal ? kept.ticksRemainingFrom(0) : kept != null ? offer.whole() : Double.POSITIVE_INFINITY;
+        boolean plug = plugAllowed(p);
+        if (kept != null && !(plug && wet(dry, kept)))
+            return land(p, new Found(dry, WalkRules.endAt(kept, goal), "the priced path", "", null, true, null, null, null, 0), first);
+        LiveRoute plugged = plug ? LiveRoute.of(p, parkour, ask.breaks(), ask.places(), true, ask.airWork()) : null;
+        String how = kept != null ? "the priced path" : offer == null ? "" : "its own search: " + offer.why();
+        long searchMs = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.searchMs"), failMs = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.searchFailMs");
+        double plugReach = io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugReach"), plugTicks = io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugTicks") + io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugCost");
+        var g = goal;
+        var st = ask.stand();
+        searchFirst = first;
+        search.ask(tripNo, level, again, () -> searched(dry, plugged, feet, g, st, kept, keptWhole, how, searchMs, failMs, plugReach, plugTicks),
+                () -> { dry.cancel(); if (plugged != null) plugged.cancel(); }, NavPricing.INSTANCE.executor(), System.nanoTime());
+        if (!first || again) return name + ": searching the next part";
+        String line = name + ": searching for its way from " + feet + (how.isEmpty() ? "" : " (" + how + ")");
+        say(line);
+        return line;
+    }
+
+    /** The search itself, off the game thread: the goal, or within reach of it, and the way with the wet holes plugged when that is better. */
+    private static Found searched(LiveRoute dry, LiveRoute plugged, BetterBlockPos feet, io.github.mojolowjo.entropybot.nav.search.goals.Goal goal,
+                                  io.github.mojolowjo.entropybot.nav.search.goals.Goal stand, io.github.mojolowjo.entropybot.nav.search.Path kept, double keptWhole,
+                                  String how, long searchMs, long failMs, double plugReach, double plugTicks) {
+        long t0 = System.nanoTime();
+        LiveRoute route = dry;
+        var path = kept;
         String failed = "";
+        io.github.mojolowjo.entropybot.nav.search.Stop stop = null;
         if (path == null) {
-            var r = route.plan(feet, stand == null ? goal : stand);
+            var r = dry.plan(feet, stand == null ? goal : stand, searchMs, failMs);
             path = r.getPath().orElse(null);
-            how = offer == null ? "" : "its own search: " + offer.why();
             if (path == null && stand != null && !stand.equals(goal)) {           // no way to stand by the cell: within reach of it will do (review 1)
-                r = route.plan(feet, goal);
+                r = dry.plan(feet, goal, searchMs, failMs);
                 path = r.getPath().orElse(null);
             }
-            failed = r.getType().name().toLowerCase(java.util.Locale.ROOT) + (r.failure() == null ? "" : ", " + r.failure());
+            stop = r.stop();
+            failed = r.getType().name().toLowerCase(java.util.Locale.ROOT) + (r.failure() == null ? "" : ", " + r.failure())
+                    + (stop == io.github.mojolowjo.entropybot.nav.search.Stop.CHUNKS ? ", chunks not loaded" : ", stop " + stop)
+                    + (dry.airWhy == null ? "" : ", " + dry.airWhy);
         }
         if (path != null && NavPricing.on()) path = WalkRules.endAt(path, goal);
         // water plugging (m0j 2026-11-29): plan again as if the holes feeding flowing water were plugged, and take that
@@ -452,45 +570,92 @@ public final class DriveLive {
         PlugPlan plugPlan = null;
         String plugNote = null;
         boolean toGoal = path != null && !path.steps().isEmpty() && goal.isInGoal(path.getDest().x, path.getDest().y, path.getDest().z);
-        // a priced path is driven one part at a time, but it is known to reach the goal: its whole cost is what a plugged way must beat
-        double whole = toGoal ? path.ticksRemainingFrom(0) : path != null && offer != null && offer.path() != null ? offer.whole() : Double.POSITIVE_INFINITY;
-        if (plugAllowed(p) && (whole == Double.POSITIVE_INFINITY || wet(path))) {
-            LiveRoute pr = LiveRoute.of(p, parkour, walkOnly, true);
-            var r2 = pr.plan(feet, goal);
+        double whole = toGoal ? path.ticksRemainingFrom(0) : kept != null ? keptWhole : Double.POSITIVE_INFINITY;
+        if (plugged != null && (whole == Double.POSITIVE_INFINITY || wet(dry, path))) {
+            var r2 = plugged.plan(feet, goal, searchMs, failMs);
             var path2 = r2.getPath().orElse(null);
             if (path2 != null && !path2.steps().isEmpty()) {
-                PlugPlan pp = PlugPlan.of(path2.steps(), pr.plugView.dried(), io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugReach"));
+                PlugPlan pp = PlugPlan.of(path2.steps(), plugged.plugView.dried(), plugReach);
                 boolean toGoal2 = r2.getType() == io.github.mojolowjo.entropybot.nav.search.PathCalculationResult.Type.SUCCESS_TO_GOAL;
-                double c1 = whole;
-                double c2 = path2.ticksRemainingFrom(0) + pp.sources * (io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugTicks")
-                        + io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugCost"));
+                double c2 = path2.ticksRemainingFrom(0) + pp.sources * plugTicks;
                 if (!pp.ok()) {
                     plugNote = "plug: not used, " + pp.why;
-                } else if (pp.sources > 0 && toGoal2 && c2 < c1) {
+                } else if (pp.sources > 0 && toGoal2 && c2 < whole) {
                     plugNote = String.format(java.util.Locale.ROOT, "plug: %d hole%s to plug, %.0f ticks priced with the plugging, against %s without", pp.sources,
-                            pp.sources == 1 ? "" : "s", c2, c1 < Double.POSITIVE_INFINITY ? String.format(java.util.Locale.ROOT, "%.0f", c1) : "no route to the goal");
-                    route = pr;
-                    toGoal = true;
+                            pp.sources == 1 ? "" : "s", c2, whole < Double.POSITIVE_INFINITY ? String.format(java.util.Locale.ROOT, "%.0f", whole) : "no route to the goal");
+                    route = plugged;
                     how = "plugged";
                     path = path2;
                     plugPlan = pp;
                 } else if (pp.sources > 0) {
-                    plugNote = String.format(java.util.Locale.ROOT, "plug: not worth it (%.0f ticks with %d hole%s plugged, %.0f without)", c2, pp.sources, pp.sources == 1 ? "" : "s", c1);
+                    plugNote = String.format(java.util.Locale.ROOT, "plug: not worth it (%.0f ticks with %d hole%s plugged, %.0f without)", c2, pp.sources, pp.sources == 1 ? "" : "s", whole);
                 }
             }
         }
-        long ms = (System.nanoTime() - t0) / 1_000_000;
+        return new Found(route, path, how, failed, stop, dry.floor(feet), dry.best, plugPlan, plugNote, (System.nanoTime() - t0) / 1_000_000);   // structural: nanoseconds to milliseconds
+    }
+
+    /** One tick of waiting for a route: no key but jump in water, so the body does not sink; then the route goes to the pilot. */
+    private void searchTick(Minecraft mc, LocalPlayer p) {
+        if (p == null || mc.level == null) {
+            tripEnded(false, Trip.Stage.WORLD_GONE, "the world is gone");
+            search.cancel();
+            keys.releaseAll();
+            return;
+        }
+        if (baritoneDrivingNow()) {
+            say(stopRoute("let go while searching: Baritone is driving (the two never drive together)"));
+            letGo(mc);
+            return;
+        }
+        switch (search.poll(tripNo, mc.level, f -> WalkRules.atStart(f.path(), here(p)), System.nanoTime())) {
+            case NONE -> { }
+            case WAITING -> hold(mc, p);
+            case ASK_AGAIN -> plan(p, searchFirst, true);
+            case ENDED -> {
+                tripEnded(false, Trip.Stage.STOPPED, search.why());
+                say(trip.name() + ": " + search.why() + " while searching");
+                letGo(mc);
+            }
+            case FAILED -> {
+                tripEnded(false, Trip.Stage.ERROR, "the search failed: " + search.why());
+                say(trip.name() + ": the search failed: " + search.why() + " [failed]");
+                letGo(mc);
+            }
+            case LANDED -> {
+                land(p, search.landed(), searchFirst);
+                if (!pilot.driving()) letGo(mc);
+            }
+        }
+    }
+
+    /** No route yet: nothing held, only jump while the body is in water. */
+    private void hold(Minecraft mc, LocalPlayer p) {
+        boolean swim = p.isInWater() || p.isInLava();
+        keys.set(swim ? java.util.EnumSet.of(Keys.Key.JUMP) : java.util.EnumSet.noneOf(Keys.Key.class));
+        if (swim && !(p.input instanceof NavInput)) p.input = new NavInput(keys);
+        else if (!swim && p.input instanceof NavInput) p.input = new KeyboardInput(mc.options);
+    }
+
+    /** The found route goes to the pilot, or the trip ends with why there is none. Returns the line said. */
+    private String land(LocalPlayer p, Found f, boolean first) {
+        String name = trip.name();
+        route = f.route();
+        var path = f.path();
+        trip = trip.searched(f.stop(), f.best() == null ? null : new int[]{f.best().x, f.best().y, f.best().z});
         if (path == null || path.steps().isEmpty()) {
-            String line = name + ": no route (" + failed
-                    + (route.context.advisorFailure() == null ? "" : ", the guard's prices failed: " + route.context.advisorFailure()) + ", " + ms + " ms) [failed]";
-            int[] to = trip == null ? null : trip.to();
-            String priced = to == null ? null : NavPricing.INSTANCE.walks.noRoute(to[0], to[1], to[2], Minecraft.getInstance().level == null ? 0 : Minecraft.getInstance().level.getGameTime());
-            if (priced != null) LOG.info("[entropybot] nav: {} ({})", priced, how.isEmpty() ? "its own search" : how);
-            tripEnded(false, Trip.Stage.NO_ROUTE, line.substring(name.length() + 2).replace(" [failed]", ""));
-            stopRoute("no route");
+            Trip.Stage stage = Trip.noWay(f.stop(), f.floor());
+            String line = name + ": " + Trip.text(stage) + " (" + f.failed() + (f.floor() ? "" : ", the start cell holds no body")
+                    + (route.context.advisorFailure() == null ? "" : ", the guard's prices failed: " + route.context.advisorFailure())
+                    + (f.best() == null ? "" : ", got as far as " + f.best()) + ", " + f.ms() + " ms) [failed]";
+            String priced = NavPricing.INSTANCE.walks.noRoute(ask.first(), Minecraft.getInstance().level == null ? 0 : Minecraft.getInstance().level.getGameTime());
+            if (priced != null) LOG.info("[entropybot] nav: {} ({})", priced, f.how().isEmpty() ? "its own search" : f.how());
+            tripEnded(false, stage, line.substring(name.length() + 2).replace(" [failed]", ""));
+            stopRoute(Trip.text(stage));
             say(line);
             return line;
         }
+        PlugPlan plugPlan = f.plug();
         if (first && steerTrip) {
             pilot.startSteer(path, name);                                        // the steerer walks a ghost the whole way first
         } else if (first) {
@@ -511,29 +676,27 @@ public final class DriveLive {
             lastSteer = Pilot.Steer.OFF;
         }
         pilot.ghost(steer);
+        pilot.air(route.context.air == null ? null : new RouteAir(p, route.context));
         pilot.plugs(plugPlan == null ? List.of() : plugPlan.tasks);
-        if (plugNote != null) say(plugNote);
+        if (f.plugNote() != null) say(f.plugNote());
         if (first) pilot.book(book());
         String line = name + ": part " + parts + " planned, " + path.steps().size() + " moves, " + Math.round(path.ticksRemainingFrom(0)) + " ticks priced, "
-                + (toGoal ? "to the goal" : "a part of the way") + " (" + ms + " ms" + (how.isEmpty() ? "" : ", " + how) + ")";
+                + (goal.isInGoal(path.getDest().x, path.getDest().y, path.getDest().z) ? "to the goal" : "a part of the way") + " (" + f.ms() + " ms" + (f.how().isEmpty() ? "" : ", " + f.how()) + ")";
         say(line);
         return line;
     }
 
-    /** Water plugging: off with nav.plug 0, on walk-only trips (no hands), steer trips, after a failed plug, and with no block in the bag. */
+    /** Water plugging: off with nav.plug 0, on a trip that may not place, steer trips, after a failed plug, and with no spare block in the bag. */
     private boolean plugAllowed(LocalPlayer p) {
-        if (io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.plug") == 0 || walkOnly || steerTrip || plugOff) return false;
-        for (int i = 0; i < 36; i++) {                                           // structural: the player inventory's 36 slots
-            if (fullBlock(p.getInventory().getItem(i))) return true;
-        }
-        return false;
+        if (io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.plug") == 0 || !ask.places() || steerTrip || plugOff) return false;
+        return SpareBlocks.any(p);
     }
 
     /** A plug failed on this trip: no more plugging until the next trip. */
     private boolean plugOff;
 
     /** The route passes flowing or falling water (feet or head). */
-    private boolean wet(io.github.mojolowjo.entropybot.nav.search.Path path) {
+    private static boolean wet(LiveRoute route, io.github.mojolowjo.entropybot.nav.search.Path path) {
         for (var s : path.steps()) {
             for (var c : PlugPlan.cells(s)) {
                 int l = io.github.mojolowjo.entropybot.nav.world.PlugView.level(route.view.get0(c.x, c.y, c.z));
@@ -579,8 +742,16 @@ public final class DriveLive {
             SimShow.tick();
             if (SimShow.trip != null && !pilot.steerOnly()) SimShow.trip = null;   // review: the steer trip's track goes when the trip ends
         }
+        if (searching()) {
+            searchTick(mc, p);
+            return;
+        }
         if (pilot.driving()) {
             pilotTick(mc, p);
+            return;
+        }
+        if (afloat && driver.task() == null && p != null && mc.level != null) {
+            hold(mc, p);
             return;
         }
         if (driver.task() == null) {
@@ -601,6 +772,7 @@ public final class DriveLive {
         }
         Driver.Task task = driver.task();
         Driver.Act act = driver.tick(see(mc, p, task));
+        if (act.ended() != null && task instanceof Driver.Break) broke = new Broke(act.ok(), act.ended());
         keys.set(act.keys());
         if (keys.moving() && !(p.input instanceof NavInput)) {
             p.input = new NavInput(keys);
@@ -652,6 +824,7 @@ public final class DriveLive {
     /** Review 2026-11-27: after a failed tick the driver stops and lets go, so no key stays held. */
     public void panic(Throwable why) {
         try {
+            search.cancel();
             // F1 review 3: the trip ends as an error, then the pilot and driver stop (each guarded, so a failing
             // bookkeeping step never leaves the pilot driving into the same error every tick)
             try { tripEnded(false, Trip.Stage.ERROR, "error: " + why); } catch (RuntimeException e) { Quiet.warn("DriveLive.panic: the trip's end was not recorded", e); }
@@ -682,7 +855,7 @@ public final class DriveLive {
         BlockPos pos = new BlockPos(cell.x, cell.y, cell.z);
         BlockState st = mc.level.getBlockState(pos);
         BlockHitResult under = crosshair(p);
-        boolean empty = st.isAir() || st.canBeReplaced();
+        boolean empty = st.isAir() || st.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock;   // grass and snow can be broken, whatever may be placed into them
         Vec3 aim = empty ? null : visible(mc, p, pos);
         String refusal = null;
         if (!empty && aim == null) {
@@ -705,8 +878,8 @@ public final class DriveLive {
         BlockPos support = null;
         if (empty) {
             ItemStack held = p.getMainHandItem();
-            if (!fullBlock(held)) {
-                refusal = "no full block in the hand (the bag has none)";
+            if (SpareBlocks.count(held) == 0) {
+                refusal = SpareBlocks.none(p);
             } else if (p.getBoundingBox().intersects(new AABB(pos))) {
                 refusal = "I stand in " + pos.toShortString();
             } else {
@@ -736,7 +909,7 @@ public final class DriveLive {
     }
 
     /** The first of the block's centre and its six face centres the eyes see within reach, or null. */
-    static Vec3 visible(Minecraft mc, LocalPlayer p, BlockPos pos) {
+    public static Vec3 visible(Minecraft mc, LocalPlayer p, BlockPos pos) {
         List<Vec3> points = new ArrayList<>();
         points.add(Vec3.atCenterOf(pos));
         for (Direction d : Direction.values()) {
@@ -796,11 +969,11 @@ public final class DriveLive {
                 continue;
             }
             boolean correct = !st.requiresCorrectToolForDrops() || s.isCorrectToolForDrops(st);
-            bag.add(new HotbarChoice.Slot(i, s.getCount(), s.isEmpty() ? 1f : s.getDestroySpeed(st), correct, fullBlock(s)));
+            bag.add(new HotbarChoice.Slot(i, s.getCount(), s.isEmpty() ? 1f : s.getDestroySpeed(st), correct, SpareBlocks.count(s) > 0));
         }
         int pick = t instanceof Driver.Break ? HotbarChoice.tool(bag, inv.selected) : HotbarChoice.block(bag, inv.selected);
         if (pick < 0) {
-            return t instanceof Driver.Break ? "hand: " + itemName(p.getMainHandItem()) + " (nothing breaks it better)" : "hand: no full block in the bag";
+            return t instanceof Driver.Break ? "hand: " + itemName(p.getMainHandItem()) + " (nothing breaks it better)" : "hand: " + SpareBlocks.none(p);
         }
         if (pick != inv.selected) {
             if (pick < 9) {                                                          // structural: the hotbar is slots 0-8
@@ -871,14 +1044,15 @@ public final class DriveLive {
         if (act.replan()) {
             check.realEnded(io.github.mojolowjo.entropybot.nav.check.CheckBook.Real.PART_DONE, "");
             keys.releaseAll();                                                 // nothing held while the next part is searched
-            if (parts >= MAX_PARTS) {
+            partEnded(NavPricing.INSTANCE.start());
+            if (idleParts >= MAX_PARTS) {
                 letGo(mc);
-                tripEnded(false, Trip.Stage.GAVE_UP, "gave up after " + parts + " parts, the goal not reached");
+                tripEnded(false, Trip.Stage.GAVE_UP, "gave up after " + parts + " parts, the last " + idleParts + " no nearer to the goal");
                 pilot.stop("gave up");
-                say(pilot.name() + ": gave up after " + parts + " parts, the goal not reached [failed]");
+                say(pilot.name() + ": gave up after " + parts + " parts, the last " + idleParts + " no nearer to the goal [failed]");
                 return;
             }
-            plan(p, pilot.name() == null ? "route" : pilot.name(), false);
+            plan(p, false, false);
             if (!pilot.driving()) {
                 letGo(mc);
             }
@@ -904,7 +1078,7 @@ public final class DriveLive {
             p.setYRot(n.yaw());
             p.setXRot(n.pitch());
         }
-        if (act.ended() != null && !act.ok() && !Pilot.letGo(act.ended()) && retries < io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.retries") && parts < MAX_PARTS) {
+        if (act.ended() != null && !act.ok() && !Pilot.letGo(act.ended()) && retries < io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.retries") && idleParts < MAX_PARTS) {
             // no Baritone (m0j 2026-11-29): a failed move plans again from where the body stands, as Baritone recalculates
             // (cloud lane 11: a route priced two places with one block in the bag failed at the second place)
             retries++;
@@ -914,7 +1088,7 @@ public final class DriveLive {
             letGo(mc);                                                         // review: the old hand wish, sprint and break end too
             LOG.info("[entropybot] nav failure (move failed, planning again {} of {}): {} - {}", retries, io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.retries"), trip.name(), why);
             say(act.ended() + " - planning again from here (" + retries + " of " + io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.retries") + ")");
-            plan(p, trip.name(), true);
+            plan(p, true, false);
             if (!pilot.driving()) {
                 letGo(mc);
             }
@@ -981,7 +1155,7 @@ public final class DriveLive {
             say(line + " [failed]");
             return;
         }
-        if (fresh || (h.place() && !fullBlock(p.getMainHandItem()))) {
+        if (fresh || (h.place() && SpareBlocks.count(p.getMainHandItem()) == 0)) {
             Driver.Task t = h.place() ? new Driver.Place(h.cell()) : new Driver.Break(h.cell());
             String chose = hand(mc, p, t);
             if (fresh) {                                                         // PR 5 review: said once per wish, not every retry
@@ -999,7 +1173,7 @@ public final class DriveLive {
             mc.gameMode.stopDestroyBlock();
             hitting = false;
         }
-        if (h.place() && h.click() && hr != null && fullBlock(p.getMainHandItem())
+        if (h.place() && h.click() && hr != null && SpareBlocks.count(p.getMainHandItem()) > 0
                 && (hr.getBlockPos().equals(pos) || (hr.getBlockPos().relative(hr.getDirection()).equals(pos)
                 && io.github.mojolowjo.entropybot.nav.rules.BlockRules.canPlaceAgainst(route.view, hr.getBlockPos().getX(), hr.getBlockPos().getY(), hr.getBlockPos().getZ())))) {
             // PR 5 review: only against a block the fork places against (READY_TO_PLACE), never a chest or door

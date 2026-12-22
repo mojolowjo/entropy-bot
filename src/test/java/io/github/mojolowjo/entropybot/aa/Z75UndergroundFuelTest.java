@@ -419,22 +419,6 @@ class Z75UndergroundFuelTest {
     // ---- take fix and the short rule (run AI on z75) ----
 
     /**
-     * Run AI 20:06:10: the fork's break of the table ended at once ("cluster 1 block: picked up 0 of 1"), the table still
-     * standing - the take ends SHORT (its typed fact follows), never a plain stop; a broken table not in the bag is
-     * Baritone's pickup and the step waits for the bag; the table in the bag - DONE.
-     */
-    @Test
-    void take_endsOnTheBagNeverOnTheBreak() {
-        assertEquals(io.github.mojolowjo.entropybot.aa.moves.TakeEnd.Verdict.SHORT, io.github.mojolowjo.entropybot.aa.moves.TakeEnd.judge(0, false, true, 100, -1), "AI 20:06:10: still stands");
-        assertTrue(io.github.mojolowjo.entropybot.aa.moves.TakeEnd.shortText("take crafting_table at -34 70 -55", true, "cluster 1 block: picked up 0 of 1", false).contains("short by 1: the station still stands"));
-        assertEquals(io.github.mojolowjo.entropybot.aa.moves.TakeEnd.Verdict.RUNNING, io.github.mojolowjo.entropybot.aa.moves.TakeEnd.judge(0, true, true, 100, -1), "the break runs");
-        assertEquals(io.github.mojolowjo.entropybot.aa.moves.TakeEnd.Verdict.PICKUP, io.github.mojolowjo.entropybot.aa.moves.TakeEnd.judge(0, false, false, 100, -1), "broken, not in the bag: Baritone's pickup");
-        assertEquals(io.github.mojolowjo.entropybot.aa.moves.TakeEnd.Verdict.RUNNING, io.github.mojolowjo.entropybot.aa.moves.TakeEnd.judge(0, false, false, 150, 300), "waiting for the bag");
-        assertEquals(io.github.mojolowjo.entropybot.aa.moves.TakeEnd.Verdict.SHORT, io.github.mojolowjo.entropybot.aa.moves.TakeEnd.judge(0, false, false, 300, 300), "the wait is over");
-        assertEquals(io.github.mojolowjo.entropybot.aa.moves.TakeEnd.Verdict.DONE, io.github.mojolowjo.entropybot.aa.moves.TakeEnd.judge(1, false, false, 160, 300), "picked up: done");
-    }
-
-    /**
      * The take's fact ("take at x y z" held for the order) re-plans with another way: with 2 logs in the bag and no other
      * table, the table is made and placed (planks 0.3 + table 0.3 + place 0.15) before the pickaxe's craft (0.3) - not the
      * same take again.
@@ -600,9 +584,6 @@ class Z75UndergroundFuelTest {
         assertEquals("source cut short", io.github.mojolowjo.entropybot.aa.moves.StepsShort.of(cut, io.github.mojolowjo.entropybot.aa.moves.StepsShort.wants(cut), Map.of(), Map.of(), feet, "x").key());
         assertEquals("bag stick", io.github.mojolowjo.entropybot.aa.moves.StepsShort.of(craft, Map.of("minecraft:stick", 4), Map.of(), Map.of(), feet, "x").key());
         assertEquals("near collect raw_iron at 3 16 -160", FactChange.ownSourceKey(new FactChange.Fact("source near collect raw_iron at 3 16 -160", "t")));
-        // the take: its break not active on the first second is no end
-        assertEquals(io.github.mojolowjo.entropybot.aa.moves.TakeEnd.Verdict.RUNNING, io.github.mojolowjo.entropybot.aa.moves.TakeEnd.judge(0, false, true, 101, -1, 1), "first tick, not active yet");
-        assertEquals(io.github.mojolowjo.entropybot.aa.moves.TakeEnd.Verdict.SHORT, io.github.mojolowjo.entropybot.aa.moves.TakeEnd.judge(0, false, true, 140, -1, 40), "inactive after a second: short");
         // the frozen target's release
         var f = new io.github.mojolowjo.entropybot.cave.ExploreRules.TargetHold.Failed(200, -160, feet, "frozen");
         double moved = io.github.mojolowjo.entropybot.aa.brain.Failures.movedV();
@@ -638,9 +619,6 @@ class Z75UndergroundFuelTest {
         holds.shortAt(1, 76, 0, TABLE, feet, "x");
         holds.shortAt(1, 76, 0, TABLE, feet, "x");
         assertTrue(holds.held(feet, (x, y, z, item) -> false, moved).isEmpty(), "the table gone: released");
-        assertTrue(io.github.mojolowjo.entropybot.aa.moves.TakeEnd.shortText("take crafting_table at 1 76 0", true, "cluster 1 block: picked up 0 of 1", false,
-                "on the ground at the start no, eyes 1.6 m from it, beside/above it no liquid or falling block, Baritone's last words: chop: no path to part of the current tree")
-                .endsWith("[on the ground at the start no, eyes 1.6 m from it, beside/above it no liquid or falling block, Baritone's last words: chop: no path to part of the current tree]"));
     }
 
     // ---- 3. counted once ----

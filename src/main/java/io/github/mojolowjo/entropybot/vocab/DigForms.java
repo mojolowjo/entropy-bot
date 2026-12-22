@@ -10,8 +10,7 @@ import java.util.List;
 public final class DigForms {
     private DigForms() {}
 
-    /** 0.30.0: "via engine" (the old engine) and "via baritone" (the default now) too. */
-    public static final List<String> AREA_WORDS = List.of("ores", "via", "baritone", "engine");
+    public static final List<String> AREA_WORDS = List.of("ores", "via", "engine");
 
     /** The signed N of "dig &lt;area&gt; ... -N|+N" ("-3" or "+2"), or null. words: the line after "dig". */
     public static String signed(List<String> words) {

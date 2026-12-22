@@ -165,7 +165,7 @@ public final class LootBook {
         return l;
     }
 
-    /** rm-execution: the blocks whose loot gives the item (the collect step's MineProcess filter), best first. */
+    /** rm-execution: the blocks whose loot gives the item (the collect step's take's blocks), best first. */
     public List<String> blocksDropping(String item) {
         List<String> out = new ArrayList<>();
         for (Source s : sources(item)) if (s.kind() == Kind.BLOCK && s.chance() > 0 && !out.contains(s.from())) out.add(s.from());

@@ -26,16 +26,11 @@ import java.util.List;
 /**
  * Nav step 9a: plans a route in the live world with our planner (step 6) and answers the pilot's questions about the
  * live cells. The config is Baritone's defaults (9b: break and place on, parkour off unless asked); the body is the
- * player's hotbar, food and effects, and a full block anywhere in the bag counts as a throwaway (the fork reads its
- * acceptableThrowawayItems list; ours reads the item's block shape, no name list). The search runs on the game thread with a small budget (a 9a test verb
- * plans tens of blocks). Pure (JUnit: none, the adapter). Loader notes: vanilla {@code LocalPlayer} inventory, food and
+ * player's hotbar, food and effects, and whether the bag holds a block the order can spare ({@link SpareBlocks}). Built on the
+ * game thread (it reads the player and the guard's prices), searched off it ({@link #plan}, {@link RouteSearch}). Pure (JUnit: none, the adapter). Loader notes: vanilla {@code LocalPlayer} inventory, food and
  * effects, {@code Level.NETHER}; Fabric the same.
  */
 final class LiveRoute {
-    /** The search's budget on the game thread. */
-    static final long PRIMARY_MS = 200, FAILURE_MS = 1000;              // structural: a test verb's search budget on the game thread
-    static final int MAX_NODES = 200_000;                                // structural: the same budget in nodes
-
     final LiveBlockView view;
     final SearchContext context;
     /** Water plugging: the planner's view with pluggable water read as dry (null: the world as it is). */
@@ -48,11 +43,11 @@ final class LiveRoute {
     }
 
     /**
-     * The planner's config: the fork's defaults (9b: break and place on, parkour off), parkour on when asked, and 9c's
-     * "walk" (break and place off: the lane course and the route checker's plain trips), and S3's under-water pathing
+     * The planner's config: the fork's defaults (9b: break and place on, parkour off), parkour on when asked, breaking and
+     * placing each off when the trip may not (a plain walk: both; the trail's pillar places and breaks nothing), and S3's under-water pathing
      * (on while {@code steer.on} is 1, read per trip so {@code aa tune} reaches it).
      */
-    static NavConfig config(boolean parkour, boolean walk, boolean underWater) {
+    static NavConfig config(boolean parkour, boolean breaks, boolean places, boolean underWater) {
         NavConfig d = NavConfig.defaults();
         if (underWater) {                                     // steering S3: the steerer drives water, so the fork's under-water pathing is on (SwimRouteTest)
             NavConfig.Moves m = d.moves();
@@ -70,36 +65,39 @@ final class LiveRoute {
                     m.allowWaterBucketFall(), m.maxFallHeightNoWater(), m.maxFallHeightBucket(), m.jumpPenalty(),
                     m.walkOnWaterOnePenalty(), m.pathUnderWater(), m.lavaCellCost(), m.strictLiquidCheck(), m.blocksToAvoid()));
         }
-        if (walk) {
+        if (!breaks) {
             NavConfig.Breaking b = d.breaking();
-            NavConfig.Placing pl = d.placing();
             d = d.withBreaking(new NavConfig.Breaking(false, b.allowBreakAnyway(), b.blockBreakAdditionalPenalty(), b.blocksToDisallowBreaking(),
                             b.blocksToAvoidBreaking(), b.avoidBreakingMultiplier(), b.allowBreakNextToWater(), b.allowBreakNextToLava(),
                             b.avoidUpdatingFallingBlocks(), b.considerPotionEffects(), b.useSwordToMine(), b.itemSaver(), b.itemSaverThreshold(),
-                            b.autoTool(), b.assumeExternalAutoTool(), b.preferSilkTouch()))
-                    .withPlacing(new NavConfig.Placing(false, pl.blockPlacementPenalty(), pl.allowPlaceInFluidsSource(), pl.allowPlaceInFluidsFlow()));
+                            b.autoTool(), b.assumeExternalAutoTool(), b.preferSilkTouch()));
+        }
+        if (!places) {
+            NavConfig.Placing pl = d.placing();
+            d = d.withPlacing(new NavConfig.Placing(false, pl.blockPlacementPenalty(), pl.allowPlaceInFluidsSource(), pl.allowPlaceInFluidsFlow()));
         }
         return d;
-    }
-
-    static LiveRoute of(LocalPlayer p, boolean parkour, boolean walk) {
-        return of(p, parkour, walk, false);
     }
 
     /**
      * Water plugging (m0j 2026-11-29): with {@code plug}, the search reads flowing water it could stop by plugging 1 or 2
      * holes as dry ({@code nav.plugSources}, {@code nav.plugCells}); the drivers and hands still see the world as it is.
      */
-    static LiveRoute of(LocalPlayer p, boolean parkour, boolean walk, boolean plug) {
+    static LiveRoute of(LocalPlayer p, boolean parkour, boolean breaks, boolean places, boolean plug, double airWork) {
         LiveBlockView view = new LiveBlockView((net.minecraft.client.multiplayer.ClientLevel) p.level());
         io.github.mojolowjo.entropybot.nav.world.PlugView pv = plug
                 ? new io.github.mojolowjo.entropybot.nav.world.PlugView(view, Tuning.i("nav.plugSources"), Tuning.i("nav.plugCells")) : null;
         // front door F2: the guard's prices (keep-out and danger boxes, protected blocks, lava) in our search, as in Baritone's
-        SearchContext c = WalkRules.context(pv == null ? view : pv, body(p), p.getHealth(), new io.github.mojolowjo.entropybot.baritone.CostAdvisorHook.Ours(), parkour, walk);
+        SearchContext c = WalkRules.context(pv == null ? view : pv, body(p), p.getHealth(), new io.github.mojolowjo.entropybot.baritone.CostAdvisorHook.Ours(), parkour, breaks, places,
+                io.github.mojolowjo.entropybot.commands.AirLive.budget(p));
+        c.airWork = airWork;
         return new LiveRoute(view, c, pv);
     }
 
-    /** The body a search reads: the hotbar, food, effects and whether any full block is in the bag. */
+    /**
+     * The body a search reads: the hotbar, food, effects, how well it walks in water (0: the game's 2.2 blocks a second; Baritone
+     * took it for as fast as land, which halves the air a dive is priced at) and whether any full block is in the bag.
+     */
     static BodySnapshot body(LocalPlayer p) {
         List<ItemStack> bar = new ArrayList<>(9);
         for (int i = 0; i < 9; i++) {                                     // structural: the hotbar's 9 slots
@@ -107,28 +105,57 @@ final class LiveRoute {
         }
         var haste = p.getEffect(MobEffects.DIG_SPEED);
         var fatigue = p.getEffect(MobEffects.DIG_SLOWDOWN);
-        boolean throwaway = false;
-        for (int i = 0; i < 36 && !throwaway; i++) {                       // structural: the player inventory's 36 slots
-            throwaway = DriveLive.fullBlock(p.getInventory().getItem(i));
-        }
         return new BodySnapshot(bar, p.getInventory().selected, haste == null ? -1 : haste.getAmplifier(),
-                fatigue == null ? -1 : fatigue.getAmplifier(), 0, 1f, p.getFoodData().getFoodLevel(), false, throwaway,
+                fatigue == null ? -1 : fatigue.getAmplifier(), 0,
+                (float) p.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.WATER_MOVEMENT_EFFICIENCY), p.getFoodData().getFoodLevel(), false, SpareBlocks.any(p),
                 p.level().dimension() == Level.NETHER);
     }
 
-    /** Plans from the feet to the goal. */
-    PathCalculationResult plan(BetterBlockPos feet, Goal goal) {
+    /** The hazard cells as they were when this route was built (game thread). */
+    private final Favoring favoring = hazards();
+
+    private static Favoring hazards() {
+        Favoring f = Favoring.none();
+        WalkRules.hazards(f);
+        return f;
+    }
+
+    private volatile AStarPathFinder finder;
+    private volatile boolean cancelled;
+
+    /** Stops the running search, and lets no other of this route start. */
+    void cancel() {
+        cancelled = true;
+        AStarPathFinder f = finder;
+        if (f != null) f.cancel();
+    }
+
+    /** Plans from the feet to the goal, off the game thread, with the price search's budget (Tuning nav.searchMs, nav.searchFailMs). */
+    PathCalculationResult plan(BetterBlockPos feet, Goal goal, long searchMs, long failMs) {
         context.startX = feet.x;                                               // 4-block jumps review 2: none from where it stands
         context.startY = feet.y;
         context.startZ = feet.z;
-        Favoring favoring = Favoring.none();
-        WalkRules.hazards(favoring);
         // todo 2: a far climb or dig is searched with the price's steering (ClimbGoal, DigDownGoal): armor game 2026-12-21, a
         // walk 53 up "no route (failure, 2002 ms)" four times, its time gone on the flat
         Goal searched = NavPricing.on() ? io.github.mojolowjo.entropybot.nav.search.goals.ClimbGoal.steer(goal, feet, context) : goal;
-        AStarPathFinder f = new AStarPathFinder(feet, feet.x, feet.y, feet.z, searched, favoring, context).costQuery(MAX_NODES, Double.POSITIVE_INFINITY);
-        return f.calculate(PRIMARY_MS, FAILURE_MS);
+        if (goal instanceof io.github.mojolowjo.entropybot.nav.search.goals.GoalAir) context.air = null;   // off-baritone step 3: to the nearest air, whatever is left
+        AStarPathFinder f = new AStarPathFinder(feet, feet.x, feet.y, feet.z, searched, favoring, context);
+        finder = f;
+        if (cancelled) f.cancel();
+        PathCalculationResult r = f.calculate(searchMs, failMs);
+        best = f.bestNode();
+        airWhy = f.airWhy();
+        return r;
     }
+
+    /** The best cell the last search reached (null: none). */
+    volatile BetterBlockPos best;
+
+    /** Why air left the last search without a route (null: it did not). */
+    volatile String airWhy;
+
+    /** The cell holds a body: a floor under it, or water in it. */
+    boolean floor(BetterBlockPos c) { return context.rules.canWalkOn(view, c.x, c.y - 1, c.z) || BlockRules.isLiquid(view.get0(c.x, c.y, c.z)); }
 
     /** The move asked again before it starts: null when it is still possible and still lands where planned. */
     String impossible(Step s) {

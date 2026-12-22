@@ -145,27 +145,16 @@ public final class BaritoneHook {
                         }
                     } catch (RuntimeException caught) { Quiet.warn("BaritoneHook.onPathEvent failed, carrying on with the fallback", caught); }
                 }
-
-                /** 0.29.0: the builder dig hears changed blocks. */
-                @Override
-                public void onBlockChange(baritone.api.event.events.BlockChangeEvent event) {
-                    try {
-                        for (var pr : event.getBlocks()) {
-                            net.minecraft.core.BlockPos bp = pr.first();
-                            io.github.mojolowjo.entropybot.commands.BuilderDig.blockChanged(bp.getX(), bp.getY(), bp.getZ(), pr.second() != null && pr.second().isAir());     // 0.29.0
-                        }
-                    } catch (RuntimeException caught) { Quiet.warn("BaritoneHook.onBlockChange failed, carrying on with the fallback", caught); }
-                }
             });
             Settings s = BaritoneAPI.getSettings();
             Consumer<Component> previous = s.logger.value;
             s.logger.value = previous.andThen(msg -> {
-                try { lastLine = msg.getString(); lines++; ring.push("log", lastLine, null); } catch (RuntimeException caught) { Quiet.warn("BaritoneHook.onBlockChange failed, carrying on with the fallback", caught); }
+                try { lastLine = msg.getString(); lines++; ring.push("log", lastLine, null); } catch (RuntimeException caught) { Quiet.warn("BaritoneHook.logger failed, carrying on with the fallback", caught); }
             });
             for (String line : startDefaults(s)) ring.push("job", "Baritone start default put back: " + line, null);
             hooked = true;
             lastError = null;
-            LOG.info("[entropybot] hooked into Baritone: path events, the logger and the engine process; {}", io.github.mojolowjo.entropybot.commands.BuilderDig.checkLine());
+            LOG.info("[entropybot] hooked into Baritone: path events, the logger and the engine process");
         } catch (Throwable t) {
             lastError = t.toString();
             if (attempts == 1 || attempts % 300 == 0) LOG.warn("[entropybot] Baritone hook not ready ({}): {}", attempts, lastError);

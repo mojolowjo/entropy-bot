@@ -7,11 +7,11 @@ import java.util.Locale;
 /**
  * aa-kelpfish: {@code gather kelp [n] [cook]}, the food way "kelp from the water" (brain-b1: skipped, no verb). Pure.
  *
- * <p>rm-final: the cuts are one step of the Steps machine ({@code Step.KelpCut}: Baritone's MineProcess on the game's kelp
+ * <p>rm-final: the cuts are one step of the Steps machine ({@code Step.KelpCut}: TakeBlocks on the game's kelp
  * blocks, counted in the bag); the air reflex owns surfacing; with {@code cook} the kelp is smelted to dried kelp after
  * ({@code Step.Kelp} = the cut, then {@code cook kelp n}). The time limit is the Steps machine's per-step limit.
  *
- * <p>Loader notes: none here; the game side is {@code commands.StepHands} (vanilla kelp block classes, Baritone's MineProcess).
+ * <p>Loader notes: none here; the game side is {@code commands.StepHands} (vanilla kelp block classes, TakeBlocks).
  */public final class KelpRules {
     private KelpRules() {}
 

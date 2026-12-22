@@ -28,7 +28,7 @@ class DeathLineBrainTest {
     final FakePort port = new FakePort();
     final Blackboard bb = new Blackboard(clock, port, new Tracer());
 
-    static final Body LAVA = new Body(14, 300, 300, false, -1, true, false, true, false, 0, -1, false);
+    static final Body LAVA = new Body(14, 300, 300, false, true, false, true, false, 0, -1, false);
     static final List<Step> OUT = List.of(new Step.Walk(1, 64, 3, 0));
 
     static Desire order(String id) {
@@ -105,11 +105,30 @@ class DeathLineBrainTest {
         Brain br = new Brain("brain", "t", AaDesires.safe());
         ticks(br, 2);
         assertNull(br.runningDesire());
-        bb.fact(Brain.BODY_FACT, new Body(20, 40, 300, true, 4, false, false, false, false, 0, -1, false));   // 2 s of air, 4 water up
+        bb.fact(Brain.BODY_FACT, LAVA);
         bb.fact(AaDesires.SAFE_WAY_FACT, OUT);
         ticks(br, 1);
         assertEquals(Brain.SAFE_HELPER, br.runningDesire().id);
-        assertTrue(port.told.get(0).startsWith("danger: air 2.0 s"), port.told.toString());
+        assertTrue(port.told.get(0).startsWith("danger: in lava"), port.told.toString());
+    }
+
+    /** m0j 2026-12-16 (to-do 10, part A): low or no air cuts no order and starts no way out here; lava under water still does. */
+    @Test
+    void lowAirCutsNothing_lavaStillDoes() {
+        Brain br = new Brain("brain", "t", AaDesires.safe());
+        br.add(order("goal.a"));
+        ticks(br, 2);
+        bb.fact(AaDesires.SAFE_WAY_FACT, OUT);
+        for (int air : new int[]{40, 0}) {
+            bb.fact(Brain.BODY_FACT, new Body(20, air, 300, true, false, false, false, false, 0, -1, false));
+            ticks(br, 8);
+            assertEquals("goal.a", br.runningDesire().id, "air " + air);
+        }
+        assertEquals(1, port.started.size(), port.started.toString());
+        assertEquals(List.of(), port.told);
+        bb.fact(Brain.BODY_FACT, new Body(20, 0, 300, true, true, false, true, false, 0, -1, false));
+        ticks(br, 1);
+        assertEquals(Brain.SAFE_HELPER, br.runningDesire().id);
     }
 
     @Test

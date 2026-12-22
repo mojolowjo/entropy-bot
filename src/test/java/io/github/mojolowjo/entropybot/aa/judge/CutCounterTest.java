@@ -62,27 +62,27 @@ class CutCounterTest {
         }
     }
 
-    static final Body LOW_AIR = new Body(20, 40, 300, true, 20, false, false, false, false, 0, -1, false);   // 2 s of air, 20 water above
+    static final Body LAVA = new Body(20, 300, 300, false, true, false, true, false, 0, -1, false);
 
     @Test
-    void a1_theDeepDive_thirdAirCutWithNothingGained_holdsTheOrder_theNextRuns() {
+    void a2_theLavaBesideTheOre_thirdCutWithNothingGained_holdsTheOrder_theNextRuns() {
         Brain br = new Brain("brain", "t", AaDesires.safe());
-        br.add(order("goal.dive"));
+        br.add(order("goal.ore"));
         br.add(order("goal.b"));
         ticks(br, 2);
-        assertEquals("goal.dive", br.runningDesire().id);
-        for (int dive = 1; dive <= 3; dive++) {
-            bb.fact(Brain.BODY_FACT, LOW_AIR);                // swam down, air runs short
-            bb.fact(AaDesires.SAFE_WAY_FACT, List.of(new Step.Walk(0, 84, 0, 0)));
+        assertEquals("goal.ore", br.runningDesire().id);
+        for (int cut = 1; cut <= 3; cut++) {
+            bb.fact(Brain.BODY_FACT, LAVA);                   // walked into the lava beside the ore
+            bb.fact(AaDesires.SAFE_WAY_FACT, List.of(new Step.Walk(1, 64, 3, 0)));
             ticks(br, 1);
-            assertEquals(Brain.SAFE_HELPER, br.runningDesire().id, "dive " + dive);
-            bb.fact(Brain.BODY_FACT, Body.calm(20));          // up, breathing; nothing was gained down there
+            assertEquals(Brain.SAFE_HELPER, br.runningDesire().id, "cut " + cut);
+            bb.fact(Brain.BODY_FACT, Body.calm(20));          // out of it; nothing was gained
             bb.fact(AaDesires.SAFE_WAY_FACT, null);
             ticks(br, 3);
         }
-        assertEquals("goal.b", br.runningDesire().id, "the dive is held; the next order runs");
-        assertTrue(port.told.contains("order goal.dive: cut 3 times by air with nothing gained; held 10 min, the next order runs (aa skip drops it)"),
+        assertEquals("goal.b", br.runningDesire().id, "the order is held; the next order runs");
+        assertTrue(port.told.contains("order goal.ore: cut 3 times by lava with nothing gained; held 10 min, the next order runs (aa skip drops it)"),
                 port.told.toString());
-        assertEquals(List.of("goal.dive", "goal.b"), br.stack().orders(), "held, not dropped");
+        assertEquals(List.of("goal.ore", "goal.b"), br.stack().orders(), "held, not dropped");
     }
 }

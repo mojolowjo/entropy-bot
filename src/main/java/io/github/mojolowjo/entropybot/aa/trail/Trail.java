@@ -151,7 +151,7 @@ public final class Trail {
     /**
      * job-climb: a goal up a one-way segment runs as the price chose: a pillar = placing on (the bag's throwaway), no breaks,
      * GoalBlock on the top; dug stairs = breaks on, GoalBlock on the top; any other goal (or no climb price) a plain walk.
-     * Baritone picks every move (rule 2). Pure.
+     * The search picks every move. Pure.
      */
     public static Leg leg(Goal g, ClimbHow how) {
         if (g == null || !g.up() || how == null) return Leg.WALK;
@@ -159,9 +159,9 @@ public final class Trail {
                 : new Leg(null, true, true, "dug stairs (breaks on)");
     }
 
-    /** job-climb: a leg that ended short, with Baritone's own end (WalkEndText.reason) and how the leg ran. Pure. */
+    /** job-climb: a leg that ended short, with the walk's own end and how the leg ran. Pure. */
     public static String breakText(String goal, Leg leg, String at, String why) {
-        return "Baritone's " + (leg == null || leg == Leg.WALK ? "walk" : leg.how()) + " to " + goal + " ended at " + at + " short of it: " + why;
+        return "the " + (leg == null || leg == Leg.WALK ? "walk" : leg.how()) + " to " + goal + " ended at " + at + " short of it: " + why;
     }
 
     /** The one-way levels of the recorded segments (the climb the price counted). */

@@ -59,9 +59,6 @@ public final class ClearJob {
         public boolean waterOk;
         public Options waterOk(boolean w) { waterOk = w; return this; }
 
-        /** 0.29.0: "dig ... via baritone": Baritone's builder breaks the box ({@link BaritoneMask}). */
-        public boolean viaBaritone;
-        public Options viaBaritone(boolean v) { viaBaritone = v; return this; }
         public Options box(ClearBox b) { box = b; return this; }
         public Options exactId(String id) { exactId = id; return this; }
         public Options armed(java.util.function.BooleanSupplier a) { armed = a; return this; }

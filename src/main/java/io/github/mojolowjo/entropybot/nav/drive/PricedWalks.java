@@ -1,10 +1,13 @@
 package io.github.mojolowjo.entropybot.nav.drive;
 
+import io.github.mojolowjo.entropybot.nav.search.goals.Goal;
+import io.github.mojolowjo.entropybot.nav.search.goals.HasGoalPos;
+
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * todo 2, the disagreement counter: which cells the planner was last told a complete walk price for, and how often our nav's
+ * todo 2, the disagreement counter: which goals the planner was last told a complete walk price for, and how often our nav's
  * trip to such a cell then ended "no route". The target is none. Kept whichever pricer is on ({@code nav.price}), so the two
  * can be compared. Pure (JUnit: PricedWalksTest). Loader notes: none. Game thread.
  */
@@ -14,28 +17,30 @@ public final class PricedWalks {
 
     private record Priced(long tick, double seconds) {}
 
-    private final Map<String, Priced> priced = new LinkedHashMap<>(16, 0.75f, true) {
+    private final Map<Goal, Priced> priced = new LinkedHashMap<>(16, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<String, Priced> e) { return size() > MAX; }
+        protected boolean removeEldestEntry(Map.Entry<Goal, Priced> e) { return size() > MAX; }
     };
     private int noRoutes, onPriced;
 
-    private static String key(int x, int y, int z) { return x + " " + y + " " + z; }
-
-    /** The planner was answered for the walk to x y z: {@code seconds}, or NaN for "no path" (no longer a priced walk). */
-    public void answered(int x, int y, int z, double seconds, long tick) {
-        if (Double.isNaN(seconds)) priced.remove(key(x, y, z));
-        else priced.put(key(x, y, z), new Priced(tick, seconds));
+    /** The planner was answered for the walk to {@code goal}: {@code seconds}, or NaN for "no path" (no longer a priced walk). */
+    public void answered(Goal goal, double seconds, long tick) {
+        if (Double.isNaN(seconds)) priced.remove(goal);
+        else priced.put(goal, new Priced(tick, seconds));
     }
 
-    /** A trip to x y z ended "no route": the line to log when the walk was priced, else null. */
-    String noRoute(int x, int y, int z, long tick) {
+    /** A trip to {@code goal} ended "no route": the line to log when the walk was priced, else null. */
+    String noRoute(Goal goal, long tick) {
         noRoutes++;
-        Priced p = priced.remove(key(x, y, z));
+        Priced p = priced.remove(goal);
         if (p == null) return null;
         onPriced++;
-        return "no route on a priced walk (" + onPriced + " so far): to " + key(x, y, z) + ", priced " + Math.round(p.seconds()) + " s, "
+        return "no route on a priced walk (" + onPriced + " so far): to " + words(goal) + ", priced " + Math.round(p.seconds()) + " s, "
                 + Math.max(0, tick - p.tick()) + " ticks ago";
+    }
+
+    private static String words(Goal g) {
+        return g instanceof HasGoalPos c ? c.getGoalPos().getX() + " " + c.getGoalPos().getY() + " " + c.getGoalPos().getZ() : String.valueOf(g);
     }
 
     /** "no route 3, on a priced walk 1". */

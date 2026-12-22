@@ -37,7 +37,6 @@ import org.slf4j.Logger;
  */
 public final class Jobs {
     private static final Logger LOG = LogUtils.getLogger();
-    static int travelFails() { return Tuning.i("jobs.travelFails"); }
 
     public static final class Job {
         /** AA_CLEANUP 2: who started it (the door's scope at the start; null = no scope); its tick runs in that scope. */
@@ -54,30 +53,25 @@ public final class Jobs {
         String tpDim;
         long tpTick = -1;
         String tpNote;
-        // path events since the goal
-        long evSeq = -1;
-        int evFails;
-        boolean evAtGoal;
         double bestDist;
         long bestTick, lastStepTick = -1;
-        /** 0.33.1: an owner/operator "goto x z" (not a chain, a reflex or a leg): only these get the ended-short check. */
-        boolean xzOrder;
         /**
-         * 0.39.z77 walk (run BT 13:14:32): the feet where Baritone went idle short of the walk's goal (null: not ended short) -
+         * 0.39.z77 walk (run BT 13:14:32): the feet where the walk ended short of the walk's goal (null: not ended short) -
          * the typed end the step hands read for the walk's fact (StepHands.walkStatus), never the end line's words.
          */
         int[] shortEnd;
-        /** Front door F3: this walk is driven by our nav (DriveLive's trip), not Baritone; near: within this many blocks (0 = the cell). */
+        /** Off-baritone 2g: the walk to a goal that is no fixed cell (a column, away from a cell, beside the bed), or null. */
+        GoalWalk walk;
+        /** Front door F3: our nav's trip to a fixed cell runs for this job; near: within this many blocks (0 = the cell). */
         boolean ours;
         int near;
         /** todo 2: the goal cell is a block and the walk ends standing by it (a station). */
         boolean beside;
         /** F3 review 5: the number of our nav's trip this walk started (DriveLive.tripNo). */
         long tripNo = -1;
-        // B7b part 2: a job made of steps, the goal object of its walk (unsticking plans it again), and whether the
+        // B7b part 2: a job made of steps, and whether the
         // open menu is closed when it ends ("always", or "fail" = unless it ended ok)
         Seq seq;
-        baritone.api.pathing.goals.Goal goalObj;
         String closeOnEnd;
         /**
          * B7d (D3): an urgent fight holds this job instead of ending it (the bridge's job.holdOnFight: explore, mine
@@ -86,8 +80,6 @@ public final class Jobs {
          */
         public boolean holdOnFight;
         public Runnable onHold, onEnd;
-        /** rm-routes: a far walk asks Baritone for GoalXZ first; on arrival the walk sets its GoalBlock (finalGoal). */
-        baritone.api.pathing.goals.Goal finalGoal;
         /** P1: unique across restarts (the restore ledger's entries name their job by it). */
         public final long id = NEXT_ID.incrementAndGet();
         /** P1: the restore that runs before the job's end line (restoreMsg: that line). */
@@ -209,11 +201,20 @@ public final class Jobs {
             Quiet.warn("Jobs.baritone failed, carrying on with the fallback", t); return null; }
     }
 
-    static boolean idle(IBaritone b) {
+    /** Nothing walks: Baritone idle and no walk of our nav held by a step. */
+    static boolean idle(IBaritone b) { return baritoneIdle(b) && GoalWalk.running() == null; }
+
+    static boolean baritoneIdle(IBaritone b) {
         return !b.getPathingBehavior().isPathing() && b.getPathingControlManager().mostRecentInControl().isEmpty();
     }
 
+    /** Everything that walks stops: Baritone and the step's own walk on our nav. Cancel first, start after. */
     static void cancel(IBaritone b) {
+        GoalWalk.cancelRunning("the step's walk is over");
+        cancelBaritone(b);
+    }
+
+    static void cancelBaritone(IBaritone b) {
         WalkProbe.cancelled("Jobs.cancel");          // 0.39.z54 B: who ended the walk (probe on, a walk step running)
         try { b.getPathingBehavior().cancelEverything(); } catch (Throwable caught) { Quiet.warn("Jobs.cancel failed, carrying on with the fallback", caught); }
     }
@@ -399,8 +400,8 @@ public final class Jobs {
     // ---- walks ----
 
     /**
-     * goal: a Baritone command ("goto x y z", "goto x z", "follow player NAME"); dest: where it ends up (a /home
-     * first when that is near home and far off), or null; reflex: no fence check.
+     * goal: "goto x y z" or "goto x z"; dest: where it ends up (a /home first when that is near home and far off), or null;
+     * reflex: no fence check.
      */
     public String startTravel(String goal, String label, int[] dest, String destDim, boolean reflex) {
         return startTravel(goal, label, dest, destDim, reflex, 0);
@@ -453,9 +454,8 @@ public final class Jobs {
     }
 
     /**
-     * job-deposit-park-wake review 1 (Step.MoveAway): a travel job on Baritone's run-away goal - {@code dist} blocks across
-     * from {@code from}; Baritone picks the cell and the way (walk lease as any walk). It ends as a travel does (no path,
-     * Baritone idle); idle outside the goal is an end short, said (rule 7). Loader notes: Baritone API GoalRunAway (public).
+     * job-deposit-park-wake review 1 (Step.MoveAway): a travel job on our nav's run-away goal - {@code dist} blocks across
+     * from {@code from}; the route search picks the cell. It ends as the walk does, said (rule 7).
      */
     public String startAway(String label, int[] from, int dist) {
         if (!door("travel " + label)) return io.github.mojolowjo.entropybot.aa.door.Door.refusal("travel " + label);
@@ -469,80 +469,56 @@ public final class Jobs {
         j.status = label;
         endOurs(job, "replaced by a new job");
         job = j;
-        walkGoal(b, j, new baritone.api.pathing.goals.GoalRunAway(dist, new BlockPos(from[0], from[1], from[2])));
-        watch(j);
+        j.walk = GoalWalk.start(Minecraft.getInstance().player, GoalWalk.Ask.to(new io.github.mojolowjo.entropybot.nav.search.goals.GoalRunAway(dist, new BlockPos(from[0], from[1], from[2]))), label);
         return "ok: " + label;
     }
 
     /**
-     * rm-routes: a travel's walk is ONE Baritone goal (Baritone plans, the fork's chunk cache remembers). A fixed "goto
-     * x y z" beyond Tuning walk.farXZ across asks for GoalXZ first and sets its GoalBlock on arrival (stepWalk); every
-     * other goal is the Baritone command itself.
+     * Front door F3 (to-do/nav-front-door.md, m0j 2026-11-28), off-baritone 2g: every travel's walk is our nav's - a fixed
+     * cell as a trip of its own ("goto x y z", near and beside as asked), a column ("goto x z") as a goal walk. Our refusal
+     * is the trip's failure: the next walk check ends the job on it.
      */
     private void launchTravel(LocalPlayer p, Job j, IBaritone b) {
         int[] d = travelDest(j);
-        boolean fixed = !j.reflex && d != null && j.goal != null && j.goal.startsWith("goto ");
         j.status = j.label;
-        // front door F3 (to-do/nav-front-door.md, m0j 2026-11-28): a walk to a fixed cell goes through our nav (walk only,
-        // no break or place); one log line says which car took it. Our refusal is a fallback to Baritone (nav.fallback),
-        // logged with our reason, or, fallback off, the trip's failure the next walk check ends the job on.
-        var nav = io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE;
-        if (fixed && Tuning.i("nav.front") != 0) {
-            cancel(b);                                                        // our nav does not start while Baritone drives
-            String no = nav.startTrip(d[0], d[1], d[2], j.near, j.beside, j.label);
-            j.tripNo = nav.tripNo();
-            watch(j);                                                         // F3 review 1: travelStuck reads evSeq
-            if (no == null) {
-                j.ours = true;
-                nav.door.ours();
-                LOG.info("[entropybot] walk {}{}: our nav", j.goal, j.near > 0 ? " near " + j.near : "");
-                return;
-            }
-            var t = nav.trip();
-            String stage = t == null ? "error" : io.github.mojolowjo.entropybot.nav.drive.Trip.text(t.stage());
-            if (Tuning.i("nav.fallback") == 0) {
-                j.ours = true;                                                // the walk check ends the job on the failed trip
-                LOG.info("[entropybot] walk {}: our nav refused ({}: {}), no fallback (nav.fallback 0)", j.goal, stage, no);
-                return;
-            }
-            nav.door.fallback(stage);
-            LOG.info("[entropybot] walk {}: Baritone fallback (our nav: {}: {})", j.goal, stage, no);
-        } else {
-            nav.door.baritone();
-            LOG.info("[entropybot] walk {}: Baritone ({})", j.goal, !fixed ? (j.reflex ? "a reflex walk" : "not a fixed cell") : "nav.front 0");
+        if (d == null) {
+            int[] xz = travelXZ(j);
+            if (xz == null) { finish("error: " + j.label + ": \"" + j.goal + "\" names no cell and no column to walk to"); return; }
+            j.walk = GoalWalk.start(p, GoalWalk.Ask.to(new io.github.mojolowjo.entropybot.nav.search.goals.GoalXZ(xz[0], xz[1])), j.goal);
+            return;
         }
-        baritoneTravel(p, j, b, d, fixed);
+        var nav = io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE;
+        cancel(b);                                                            // our nav does not start while Baritone drives
+        String no = nav.startTrip(d[0], d[1], d[2], j.near, j.beside, j.label);
+        j.tripNo = nav.tripNo();
+        j.ours = true;
+        if (no == null) {
+            nav.door.ours();
+            LOG.info("[entropybot] walk {}{}: our nav", j.goal, j.near > 0 ? " near " + j.near : "");
+            return;
+        }
+        var t = nav.trip();
+        String stage = t == null ? "error" : io.github.mojolowjo.entropybot.nav.drive.Trip.text(t.stage());
+        nav.door.refused(stage);
+        LOG.info("[entropybot] walk {}: our nav refused ({}: {})", j.goal, stage, no);
     }
 
-    /** F3: stops the job's own trip on our nav (F3 review 5: only its own, by number) when the job ends or is replaced. */
+    /** F3: stops the job's own walk on our nav (F3 review 5: only its own, by number) when the job ends or is replaced. */
     static void endOurs(Job j, String why) {
-        if (j == null || !j.ours) return;
+        if (j == null) return;
+        if (j.walk != null) j.walk.cancel(why);
+        if (j.seq != null) j.seq.endWalk(why);
+        if (!j.ours) return;
         j.ours = false;
         var nav = io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE;
         var nt = nav.trip();
         if (nav.tripNo() == j.tripNo && nt != null && nt.running()) nav.stopTrip(why);
     }
 
-    /** The walk on Baritone: ONE goal (GoalNear for a near walk, GoalXZ first beyond walk.farXZ), or the command itself. */
-    private void baritoneTravel(LocalPlayer p, Job j, IBaritone b, int[] d, boolean fixed) {
-        if (fixed) {
-            baritone.api.pathing.goals.Goal block = j.near > 0 ? new baritone.api.pathing.goals.GoalNear(new BlockPos(d[0], d[1], d[2]), j.near)
-                    : new baritone.api.pathing.goals.GoalBlock(d[0], d[1], d[2]);
-            int[] me = here(p);
-            double across = Math.hypot(d[0] - me[0], d[2] - me[2]);
-            if (across > io.github.mojolowjo.entropybot.aa.brain.Tuning.get("walk.farXZ")) {
-                j.finalGoal = block;
-                walkGoal(b, j, new baritone.api.pathing.goals.GoalXZ(d[0], d[2]));
-            } else walkGoal(b, j, block);
-        } else b.getCommandManager().execute(j.goal);
-        watch(j);
-    }
-
     /**
      * Front door F3: the walk check for a walk on our nav, once a second. Running: the travel job's own no-progress
-     * check (walk.stuckS) gives the trip up (a nav failure, logged). Arrived: the end spot decides as for Baritone (short
-     * of the cell is shortEnd, so AA re-plans unchanged). Failed: Baritone takes the walk from here (nav.fallback 1,
-     * logged with our reason), else the job fails with our reason. Stopped (the owner's aa nav stop, another trip): the
+     * check (walk.stuckS) gives the trip up (a nav failure, logged). Arrived: the end spot decides (short
+     * of the cell is shortEnd, so AA re-plans unchanged). Failed: the job fails with our reason. Stopped (the owner's aa nav stop, another trip): the
      * walk ends failed, said.
      */
     private void oursStep(LocalPlayer p, Job j, IBaritone b) {
@@ -572,31 +548,33 @@ public final class Jobs {
         }
         String stage = t == null ? "error" : io.github.mojolowjo.entropybot.nav.drive.Trip.text(t.stage());
         String why = t == null ? "no trip" : t.why();
-        // F3 review 4: the owner's aa nav stop ends the walk; any other stop (a let-go: a pause, Baritone took the keys) is
-        // handed to Baritone like a failure when nav.fallback is on
+        // F3 review 4: the owner's aa nav stop ends the walk; any other stop (a let-go: a pause) fails it
         if (t != null && t.stage() == io.github.mojolowjo.entropybot.nav.drive.Trip.Stage.STOPPED && why != null && why.startsWith("aa nav stop")) {
             finish("error: " + j.label + ": our nav was stopped (" + why + ")");
             return;
         }
-        if (Tuning.i("nav.fallback") != 0 && b != null && d != null) {
-            nav.door.fallback(stage);
-            LOG.info("[entropybot] walk {}: Baritone fallback (our nav: {}: {})", j.goal, stage, why);
-            j.startTick = core.tick();
-            j.lastStepTick = -1;
-            baritoneTravel(p, j, b, d, true);
-            // F3 review 3: a near walk walks the goal the chain priced (LivePathPrice.walkGoal, as StepHands does for a walk
-            // Baritone takes from the start), never a plain GoalNear search of its own
-            if (j.near > 0 && j.finalGoal == null) j.goalObj = LivePathPrice.walkGoal(b, new BlockPos(d[0], d[1], d[2]));
-            return;
-        }
+        nav.door.refused(stage);
         finish(noPathResult(p, j) + " (walk: our nav " + stage + ": " + why + ")");
     }
 
-    /** Sets the walk's one Baritone goal and remembers it (a reflex hold sets it again afterwards). */
-    static void walkGoal(IBaritone b, Job j, baritone.api.pathing.goals.Goal g) {
-        io.github.mojolowjo.entropybot.engine.RunThrowaway.walkPenalty();     // 0.39.z39: the walk's placement price, held by the fork's walk lease for its run
-        b.getCustomGoalProcess().setGoalAndPath(g);
-        j.goalObj = g;
+    /** Off-baritone 2g: the walk check for a goal walk: it goes on, or the job ends with the walk's own end (a bed: the click). */
+    private void goalStep(LocalPlayer p, Job j) {
+        j.walk = j.walk.goOn();
+        if (j.walk.going()) {
+            j.status = j.walk.state() == GoalWalk.State.RUNNING ? j.label : j.label + ": " + j.walk.waitText();
+            return;
+        }
+        int[] me = here(p);
+        if (j.walk.state() == GoalWalk.State.ARRIVED) {
+            if (j.type.equals("spawn")) {
+                j.bedClick = true;
+                bedClick(j);
+            } else finish("ok: arrived near " + fmt(me) + (j.tpNote != null ? " (" + j.tpNote + ")" : ""));
+            return;
+        }
+        j.shortEnd = me.clone();
+        finish("error: " + (j.type.equals("spawn") ? "no way to the bed at " + j.bed : j.goal == null ? j.label : "no path to " + j.goal.replaceFirst("^goto ", ""))
+                + " - stopped at " + fmt(me) + " (walk: our nav: " + j.walk.end().text() + ")");
     }
 
     /** "home": /home right away. */
@@ -605,7 +583,7 @@ public final class Jobs {
         JsonObject h = commands.home();
         int[] me = here(p);
         if (h != null && dimOf(h).equals(Guard.dimOf(p.level())) && distSq(pos(h), me) <= Tuning.i("jobs.homeDistSq")) return "ok: already home (" + fmt(pos(h)) + ")";
-        // 0.24.1: server commands off: walk home (one Baritone goal), never /home
+        // 0.24.1: server commands off: walk home, never /home
         if (!io.github.mojolowjo.entropybot.move.ServerCmds.allowed("home")) {
             if (h == null) return "error: server commands are off and I know no home - place base, or server commands on";
             if (!dimOf(h).equals(Guard.dimOf(p.level()))) return "error: server commands are off and my home is in " + dimOf(h) + " - I can't walk there";
@@ -637,14 +615,15 @@ public final class Jobs {
         if (b == null) return "error: baritone not loaded";
         String why = walkVerdict(x, y, z);
         if (why != null) return fenceError(why);
-        b.getCustomGoalProcess().setGoalAndPath(new GoalGetToBlock(new BlockPos(x, y, z)));
         Job j = new Job();
         j.type = "spawn";
         j.bed = x + " " + y + " " + z;
         j.startTick = core.tick();
         j.status = "walking to the " + String.join(".", java.util.Arrays.copyOfRange(parts, 2, parts.length)) + " at " + j.bed;
+        j.label = j.status;
         endOurs(job, "replaced by a new job");
         job = j;
+        j.walk = GoalWalk.start(p, GoalWalk.Ask.beside(new BlockPos(x, y, z)), "to the bed at " + j.bed);
         return "started: " + j.status;
     }
 
@@ -694,35 +673,6 @@ public final class Jobs {
 
     // ---- path events ----
 
-    void watch(Job j) {
-        j.evSeq = core.events.lastSeq();
-        j.evFails = 0;
-        j.evAtGoal = false;
-    }
-
-    /** "nopath", "goal" or null (undecided). */
-    String travelEvents(Job j) {
-        if (j.evSeq < 0) return null;
-        try {
-            JsonArray list = JsonParser.parseString(core.events.since(j.evSeq, 100)).getAsJsonArray();
-            for (JsonElement e : list) {
-                JsonObject o = e.getAsJsonObject();
-                j.evSeq = o.get("seq").getAsLong();
-                if (!"path".equals(o.get("kind").getAsString())) continue;
-                String what = o.get("text").getAsString();
-                if (what.equals("CALC_STARTED")) j.evFails = 0;
-                else if (what.equals("CALC_FAILED") || what.equals("NEXT_CALC_FAILED")) j.evFails++;
-                else if (what.equals("AT_GOAL")) j.evAtGoal = true;
-            }
-            if (j.evAtGoal) return "goal";
-            if (j.evFails >= travelFails()) return "nopath";
-        } catch (RuntimeException e) {
-            Quiet.warn("Jobs.travelEvents failed, carrying on with the fallback", e);
-            j.evSeq = -1;
-        }
-        return null;
-    }
-
     static int[] travelDest(Job j) {
         if (j.dest != null) return j.dest;
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("^goto (-?\\d+) (-?\\d+) (-?\\d+)$").matcher(j.goal == null ? "" : j.goal);
@@ -742,9 +692,8 @@ public final class Jobs {
         return text;
     }
 
-    /** No block of progress toward the destination for 30 s: Baritone re-plans a goal it can't reach forever. */
+    /** No block of progress toward the destination for walk.stuckS. */
     boolean travelStuck(Player p, Job j) {
-        if (j.evSeq < 0) return false;
         int[] d = travelDest(j);
         if (d == null) return false;
         double dist = Math.sqrt(distSq(here(p), d));
@@ -787,8 +736,8 @@ public final class Jobs {
     }
 
     /**
-     * One walk check a second. rm-routes: no unstick, dig-out, trail retrace or door retry - a walk Baritone cannot
-     * finish ends FAILED with Baritone's reason (no path, no progress, ended short) and the caller's next option runs.
+     * One walk check a second. rm-routes: no unstick, dig-out, trail retrace or door retry - a walk that cannot be finished
+     * ends FAILED with its reason and the caller's next option runs.
      */
     private void stepWalk(LocalPlayer p, Job j) {
         IBaritone b = baritone();
@@ -815,57 +764,8 @@ public final class Jobs {
             oursStep(p, j, b);
             return;
         }
-        String ev = travelEvents(j);
-        boolean stuck = j.type.equals("travel") && ev == null && travelStuck(p, j);
-        if (stuck) {
-            if (b != null) cancel(b);
-            finish(noPathResult(p, j) + " (walk: no progress for " + (long) io.github.mojolowjo.entropybot.aa.brain.Tuning.get("walk.stuckS") + " s)");
-            return;
-        }
-        if ("nopath".equals(ev)) {
-            if (b != null) cancel(b);
-            finish(noPathResult(p, j) + " (walk: Baritone found no path)");
-            return;
-        }
-        if (ev == null && core.tick() - j.startTick < Tuning.i("jobs.startWaitTicks")) return;
-        if (b != null && !idle(b)) return;
-        if (j.finalGoal != null && b != null) {            // far walk: GoalXZ reached, now the block itself
-            baritone.api.pathing.goals.Goal g = j.finalGoal;
-            j.finalGoal = null;
-            j.startTick = core.tick();
-            j.lastStepTick = -1;
-            walkGoal(b, j, g);
-            watch(j);
-            return;
-        }
-        if (j.type.equals("travel")) {
-            // Baritone goes idle without a no-path event when the goal can't be reached: the end position decides
-            int[] d = travelDest(j), me = here(p);
-            // 0.39.z77 walk (run BT 13:14:32, rule 7): the end short is a typed fact (j.shortEnd) the order re-plans on; no
-            // owner action and no advice the bot does not do itself ("goto a spot next to it, or come get me" is gone)
-            if (!j.reflex && d != null && !WalkEnd.arrived(me, d)) {
-                j.shortEnd = me.clone();
-                finish(WalkEnd.shortResult(me, d) + " (walk: Baritone stopped short)");
-                return;
-            }
-            // job-deposit-park-wake review 1: a move away (startAway) idle short of its distance is an end short, said
-            if (j.goalObj instanceof baritone.api.pathing.goals.GoalRunAway away && !away.isInGoal(new BlockPos(me[0], me[1], me[2]))) {
-                j.shortEnd = me.clone();
-                finish("error: " + j.label + ": Baritone stopped at " + fmt(me) + ", short of the distance (walk: Baritone stopped short)");
-                return;
-            }
-            int[] xz = d == null && j.xzOrder && !j.reflex ? travelXZ(j) : null;
-            if (xz != null && !WalkEnd.arrivedXZ(me, xz)) {
-                j.shortEnd = me.clone();
-                finish(WalkEnd.shortResultXZ(me, xz) + " (walk: Baritone stopped short)");
-                return;
-            }
-            String v = goalVerdict(p, j);
-            finish(v != null ? v : "ok: arrived near " + fmt(here(p)) + (j.tpNote != null ? " (" + j.tpNote + ")" : ""));
-        } else {
-            j.bedClick = true;
-            bedClick(j);
-        }
+        if (j.walk != null) goalStep(p, j);
+        else finish("error: " + j.label + ": no walk runs for it");
     }
 
     /** The bed click through Baritone's hands (it looks, stands and clicks); polled every tick until it ends. */
@@ -1052,9 +952,6 @@ public final class Jobs {
         Job j = job;
         if (r == null || r.startsWith("error") || r.startsWith("busy") || j == null || j.done) return r;
         onJob.accept(j.id);
-        IBaritone b = baritone();
-        j.finalGoal = null;                          // the plan's own end, one GoalBlock
-        if (b != null) walkGoal(b, j, new baritone.api.pathing.goals.GoalBlock(e[0], e[1], e[2]));
         return r;
     }
 
@@ -1081,11 +978,7 @@ public final class Jobs {
             if (running()) {
                 job.startTick += held;
                 if (job.seq != null) job.seq.afterHold(held, p);
-                if (job.evSeq >= 0) {
-                    job.evSeq = core.events.lastSeq();
-                    job.evFails = 0;
-                    job.lastStepTick = -1;
-                }
+                job.lastStepTick = -1;
             }
         }
         if (!running()) return;

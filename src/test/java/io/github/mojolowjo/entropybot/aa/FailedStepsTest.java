@@ -45,6 +45,8 @@ class FailedStepsTest {
             asked.add(fact.key());
             return new Steps.Routine(List.of(STRIP_K1), null).withAnswer(answers.get());
         }
+        long upTo = Long.MIN_VALUE;
+        @Override public long failedNow(Step failed) { return upTo; }
         @Override public void wantFresh(String why) { fresh.add(why); }
         @Override public java.util.Set<String> tries() { return tries; }
     }
@@ -88,6 +90,30 @@ class FailedStepsTest {
         assertTrue(run.why().contains("the same way failed twice from the same place with the same bag"), run.why());
         assertTrue(run.why().contains("first try on planner answer 17: ") && run.why().contains("second try on planner answer 18: "), run.why());
         assertTrue(run.why().contains("; in the bag: "), run.why());
+    }
+
+    /**
+     * 13 addendum 2 (step 0b coal 2026-12-22 04:10:28.144-.186): answer 118 failed while 119 was already asked; 119 landed and
+     * named the same step again. Its failure is no second strike (it did not know of the first): a fresh answer is asked, and
+     * 120, asked after the failures, is the real second one.
+     */
+    @Test
+    void anAnswerAskedBeforeTheFailureIsNoSecondStrike() {
+        Z70StepCheckTest.Hands h = failingStrip();
+        long[] next = {119, 120};
+        int[] i = {0};
+        Planner p = new Planner(() -> fresh(next[Math.min(i[0]++, next.length - 1)]));
+        p.upTo = 119;
+        Steps run = new Steps(h);
+        run.start("goal.coal", List.of(STRIP_K1), null, 0, p, fresh(118));
+        run.tick(1);                                  // strike 1 on 118 with 119 out: re-planned to 119
+        assertEquals(119, run.answer().serial());
+        run.tick(2);                                  // 119 fails the same way: not counted
+        assertTrue(run.running(), "119 was asked before the failure: " + run.why());
+        assertEquals(1, p.fresh.size(), p.fresh.toString());
+        run.tick(3);                                  // 120, asked after it: the second strike
+        assertEquals(Steps.Phase.FAILED, run.phase(), run.why());
+        assertTrue(run.why().contains("second try on planner answer 120: "), run.why());
     }
 
     /**

@@ -1,18 +1,16 @@
 package io.github.mojolowjo.entropybot.nav.rules;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import baritone.pathing.movement.MovementHelper;
 import io.github.mojolowjo.entropybot.nav.config.NavConfig;
+import io.github.mojolowjo.entropybot.nav.fork.ForkPhoto;
 import io.github.mojolowjo.entropybot.nav.world.GridView;
-import io.github.mojolowjo.entropybot.sim.SimSearch;
+import io.github.mojolowjo.entropybot.sim.GameBoot;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
 import java.util.function.BiConsumer;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -26,18 +24,19 @@ import org.junit.jupiter.api.Test;
 
 /**
  * nav step 4 check (to-do/nav-steps-1-6.md): on the same cells, every planning answer of our {@link BlockRules} and
- * {@link SearchContext} equals the fork jar's {@code MovementHelper} / {@code CalculationContext}. The cells: every
+ * {@link SearchContext} equals what the fork's {@code MovementHelper} /
+ * {@code CalculationContext} answered (its photo: {@link ForkPhoto}). The cells: every
  * block in the registry (up to 12 of its states each) in eight neighbourhoods (open ground, water above, water and
  * lava beside, an unsupported falling block beside, stacked on itself, a low ceiling, next to a deep snow pile, a
  * cached-only column), read at the cell, above and below it, under three configs (Baritone's defaults; the fork's
  * water, lava and under-water switches on; walk-on-water, walk-on-lava, strict liquids and the block lists changed).
  */
-class RulesMatchForkTest {
+public class RulesMatchForkTest {
 
-    private static final int X = 0, Y = 64, Z = 0, SKETCH_X = 200;
+    public static final int X = 0, Y = 64, Z = 0, SKETCH_X = 200;
 
     @BeforeAll
-    static void boot() { SimSearch.boot(); }
+    static void boot() { GameBoot.boot(); }
 
     static List<BlockState> sampleStates() {
         List<BlockState> out = new ArrayList<>();
@@ -88,19 +87,54 @@ class RulesMatchForkTest {
         return List.of(d, forkSwitches, odd);
     }
 
-    @Test
-    void everyRuleAnswersAsTheFork() throws Exception {
-        List<String> diffs = new ArrayList<>();
-        long compared = 0;
+    /** The questions of one cell, in order: the parts of an answer. */
+    static final String[] QUESTIONS = {"canWalkThrough", "canWalkOn", "canWalkThroughBlockState", "canWalkOnBlockState", "fullyPassableBlockState",
+            "avoidBreaking", "avoidBreakingWhy", "avoidWalkingInto", "isReplaceable", "canPlaceAgainst", "isFlowing", "isWater", "isLava", "isLiquid",
+            "isBlockNormalCube", "isTransparent+isClimbable+isBottomSlab", "ctx canWalkThrough", "ctx canWalkOn", "ctx fullyPassable",
+            "mustBeSolidToWalkOn", "canUseFrostWalker", "getMiningDurationTicks"};
+
+    public static ForkPhoto.Names names() { return new ForkPhoto.Names(i -> "dy " + (i - 1), QUESTIONS); }
+
+    /** One side's rules under one config. */
+    public interface Side { Asker under(NavConfig cfg) throws Exception; }
+
+    /** Answers {@link #QUESTIONS} for a cell of a world; closed when the config is done with. */
+    public interface Asker extends AutoCloseable {
+        /** The world the next cells are in, with our context over it. */
+        void world(GridView g, SearchContext ours) throws Exception;
+        Object[] ask(int x, int y, int z, BlockState at);
+        @Override default void close() throws Exception {}
+    }
+
+    static Asker ours(NavConfig cfg) {
+        return new Asker() {
+            GridView g;
+            SearchContext c;
+
+            @Override public void world(GridView g, SearchContext ours) { this.g = g; this.c = ours; }
+            @Override public Object[] ask(int x, int y, int z, BlockState at) {
+                BlockRules r = c.rules;
+                return new Object[]{r.canWalkThrough(g, x, y, z), r.canWalkOn(g, x, y, z), r.canWalkThroughBlockState(at).name(), r.canWalkOnBlockState(at).name(),
+                        BlockRules.fullyPassableBlockState(at).name(), r.avoidBreaking(g, x, y, z, at), r.avoidBreakingWhy(g, x, y, z, at), r.avoidWalkingInto(at),
+                        BlockRules.isReplaceable(x, y, z, at, g), BlockRules.canPlaceAgainst(g, x, y, z), BlockRules.isFlowing(x, y, z, at, g), BlockRules.isWater(at),
+                        BlockRules.isLava(at), BlockRules.isLiquid(at), BlockRules.isBlockNormalCube(at),
+                        "" + BlockRules.isTransparent(at.getBlock()) + BlockRules.isClimbable(at.getBlock()) + BlockRules.isBottomSlab(at),
+                        BlockRules.canWalkThrough(c, x, y, z), BlockRules.canWalkOn(c, x, y, z), BlockRules.fullyPassable(c, x, y, z),
+                        BlockRules.mustBeSolidToWalkOn(c, x, y, z, at), BlockRules.canUseFrostWalker(c, at), BlockRules.getMiningDurationTicks(c, x, y, z, true)};
+            }
+        };
+    }
+
+    /** Every cell asked of {@code side}: a row per config, neighbourhood and block state, an answer per height. */
+    public static void ask(Side side, ForkPhoto.Rows out) throws Exception {
         BodySnapshot body = BodySnapshot.holding(new ItemStack(Items.IRON_PICKAXE), new ItemStack(Items.IRON_SHOVEL), new ItemStack(Items.IRON_AXE));
         body = new BodySnapshot(body.hotbar(), 0, -1, -1, 2, 1f, 20, false, true, false); // frost walker II
         List<BlockState> states = sampleStates();
         List<NavConfig> configs = configs();
         List<BiConsumer<GridView, BlockState>> setups = setups();
         for (NavConfig cfg : configs) {
-            Map<String, Object> old = ForkMirror.apply(cfg);
-            try {
-                BlockRules rules = new BlockRules(cfg);
+            BlockRules rules = new BlockRules(cfg);
+            try (Asker asker = side.under(cfg)) {
                 for (BiConsumer<GridView, BlockState> setup : setups) {
                     for (BlockState s : states) {
                         if (s.is(Blocks.HONEY_BLOCK) || s.is(Blocks.SCAFFOLDING) || (s.getBlock() instanceof net.minecraft.world.level.block.TrapDoorBlock
@@ -111,111 +145,80 @@ class RulesMatchForkTest {
                         }
                         GridView g = GridView.flat().liveWithin(100);
                         setup.accept(g, s);
-                        SearchContext ours = new SearchContext(cfg, rules, g, body, null);
-                        ForkMirror.Context fork = ForkMirror.context(ours, null);
-                        ForkMirror.Bsi fb = (ForkMirror.Bsi) fork.bsi;
+                        asker.world(g, new SearchContext(cfg, rules, g, body, null));
                         int cx = g.get0(SKETCH_X, Y, Z) == s && s != Blocks.AIR.defaultBlockState() ? SKETCH_X : X;
+                        List<String> answers = new ArrayList<>(3);
                         for (int dy = -1; dy <= 1; dy++) {
-                            int x = cx, y = Y + dy, z = Z;
-                            BlockState at = g.get0(x, y, z);
-                            String where = BuiltInRegistries.BLOCK.getKey(s.getBlock()) + " " + s + " cfg#" + configs.indexOf(cfg)
-                                    + " setup#" + setups.indexOf(setup) + " dy " + dy + ": ";
-                            compared += 22;
-                            same(diffs, where + "canWalkThrough", MovementHelper.canWalkThrough(fb, x, y, z), rules.canWalkThrough(g, x, y, z));
-                            same(diffs, where + "canWalkOn", MovementHelper.canWalkOn(fb, x, y, z), rules.canWalkOn(g, x, y, z));
-                            same(diffs, where + "canWalkThroughBlockState", MovementHelper.canWalkThroughBlockState(at).name(), rules.canWalkThroughBlockState(at).name());
-                            same(diffs, where + "canWalkOnBlockState", MovementHelper.canWalkOnBlockState(at).name(), rules.canWalkOnBlockState(at).name());
-                            same(diffs, where + "fullyPassableBlockState", MovementHelper.fullyPassableBlockState(at).name(), BlockRules.fullyPassableBlockState(at).name());
-                            same(diffs, where + "avoidBreaking", MovementHelper.avoidBreaking(fb, x, y, z, at), rules.avoidBreaking(g, x, y, z, at));
-                            same(diffs, where + "avoidBreakingWhy", MovementHelper.avoidBreakingWhy(fb, x, y, z, at), rules.avoidBreakingWhy(g, x, y, z, at));
-                            same(diffs, where + "avoidWalkingInto", MovementHelper.avoidWalkingInto(at), rules.avoidWalkingInto(at));
-                            same(diffs, where + "isReplaceable", MovementHelper.isReplaceable(x, y, z, at, fb), BlockRules.isReplaceable(x, y, z, at, g));
-                            same(diffs, where + "canPlaceAgainst", MovementHelper.canPlaceAgainst(fb, x, y, z), BlockRules.canPlaceAgainst(g, x, y, z));
-                            same(diffs, where + "isFlowing", MovementHelper.isFlowing(x, y, z, at, fb), BlockRules.isFlowing(x, y, z, at, g));
-                            same(diffs, where + "isWater", MovementHelper.isWater(at), BlockRules.isWater(at));
-                            same(diffs, where + "isLava", MovementHelper.isLava(at), BlockRules.isLava(at));
-                            same(diffs, where + "isLiquid", MovementHelper.isLiquid(at), BlockRules.isLiquid(at));
-                            same(diffs, where + "isBlockNormalCube", MovementHelper.isBlockNormalCube(at), BlockRules.isBlockNormalCube(at));
-                            same(diffs, where + "isTransparent+isClimbable+isBottomSlab",
-                                    "" + MovementHelper.isTransparent(at.getBlock()) + MovementHelper.isClimbable(at.getBlock()) + MovementHelper.isBottomSlab(at),
-                                    "" + BlockRules.isTransparent(at.getBlock()) + BlockRules.isClimbable(at.getBlock()) + BlockRules.isBottomSlab(at));
-                            same(diffs, where + "ctx canWalkThrough", MovementHelper.canWalkThrough(fork, x, y, z), BlockRules.canWalkThrough(ours, x, y, z));
-                            same(diffs, where + "ctx canWalkOn", MovementHelper.canWalkOn(fork, x, y, z), BlockRules.canWalkOn(ours, x, y, z));
-                            same(diffs, where + "ctx fullyPassable", MovementHelper.fullyPassable(fork, x, y, z), BlockRules.fullyPassable(ours, x, y, z));
-                            same(diffs, where + "mustBeSolidToWalkOn", MovementHelper.mustBeSolidToWalkOn(fork, x, y, z, at), BlockRules.mustBeSolidToWalkOn(ours, x, y, z, at));
-                            same(diffs, where + "canUseFrostWalker", MovementHelper.canUseFrostWalker(fork, at), BlockRules.canUseFrostWalker(ours, at));
-                            same(diffs, where + "getMiningDurationTicks", MovementHelper.getMiningDurationTicks(fork, x, y, z, true),
-                                    BlockRules.getMiningDurationTicks(ours, x, y, z, true));
+                            StringBuilder a = new StringBuilder();
+                            for (Object o : asker.ask(cx, Y + dy, Z, g.get0(cx, Y + dy, Z))) a.append(a.isEmpty() ? "" : "|").append(o);
+                            answers.add(a.toString());
                         }
+                        out.row("cfg#" + configs.indexOf(cfg) + " setup#" + setups.indexOf(setup) + " " + s, answers);
                     }
                 }
-            } finally {
-                ForkMirror.restore(old);
             }
         }
-        assertTrue(compared > 100_000, "compared only " + compared);
-        assertTrue(diffs.isEmpty(), diffs.size() + " of " + compared + " answers differ from the fork, first ones:\n"
-                + String.join("\n", diffs.subList(0, Math.min(25, diffs.size()))));
     }
+
+    @Test
+    void everyRuleAnswersAsTheFork() throws Exception {
+        ForkPhoto.Seen seen = ForkPhoto.compare("rules", names(), out -> ask(RulesMatchForkTest::ours, out));
+        assertTrue(seen.answers() * QUESTIONS.length > 100_000, "compared only " + seen);
+    }
+
+    /** The world of the kept cell: a stone at (X Y Z) that a running job is for. */
+    public static GridView keptWorld() { return GridView.flat().set(X, Y, Z, Blocks.STONE.defaultBlockState()); }
+
+    /** The kept cell's answers in a row: may it be broken, why, and the same of the cell beside it. */
+    public static void keptRow(ForkPhoto.Rows out, boolean avoid, String why, boolean beside) throws Exception {
+        out.row("a stone the job keeps", List.of(avoid + "|" + why + "|" + beside));
+    }
+
+    public static ForkPhoto.Names keptNames() { return new ForkPhoto.Names(i -> "", "avoidBreaking", "avoidBreakingWhy", "avoidBreaking beside it"); }
 
     @Test
     void keptCellIsNeverBrokenLikeTheFork() throws Exception {
-        NavConfig cfg = NavConfig.defaults();
-        Map<String, Object> old = ForkMirror.apply(cfg);
-        Object owner = new Object();
-        try {
-            baritone.pathing.movement.KeepCells.hold(owner, new BlockPos(X, Y, Z));
-            GridView g = GridView.flat();
-            g.set(X, Y, Z, Blocks.STONE.defaultBlockState());
-            BlockRules rules = new BlockRules(cfg, (x, y, z) -> x == X && y == Y && z == Z);
-            ForkMirror.Bsi fb = ForkMirror.bsi(g);
-            BlockState stone = Blocks.STONE.defaultBlockState();
-            assertTrue(rules.avoidBreaking(g, X, Y, Z, stone));
-            assertEquals(MovementHelper.avoidBreakingWhy(fb, X, Y, Z, stone), rules.avoidBreakingWhy(g, X, Y, Z, stone));
-            assertEquals(MovementHelper.avoidBreaking(fb, X + 1, Y, Z, stone), rules.avoidBreaking(g, X + 1, Y, Z, stone));
-        } finally {
-            baritone.pathing.movement.KeepCells.release(owner);
-            ForkMirror.restore(old);
-        }
+        GridView g = keptWorld();
+        BlockRules rules = new BlockRules(NavConfig.defaults(), (x, y, z) -> x == X && y == Y && z == Z);
+        BlockState stone = Blocks.STONE.defaultBlockState();
+        assertTrue(rules.avoidBreaking(g, X, Y, Z, stone));
+        ForkPhoto.compare("rules-kept", keptNames(), out -> keptRow(out, rules.avoidBreaking(g, X, Y, Z, stone), rules.avoidBreakingWhy(g, X, Y, Z, stone),
+                rules.avoidBreaking(g, X + 1, Y, Z, stone)));
     }
+
+    /** Dirt under sand. */
+    public static GridView fallingWorld() {
+        return GridView.flat().set(X, Y, Z, Blocks.DIRT.defaultBlockState()).set(X, Y + 1, Z, Blocks.SAND.defaultBlockState());
+    }
+
+    public static final double FORBIDDEN = 1_000_000;
+
+    /** Our context over the falling block's world: the advisor forbids breaking any block with a falling block above it (in the view it is shown). */
+    public static SearchContext fallingContext(GridView g) {
+        NavConfig cfg = NavConfig.defaults();
+        CostAdvisor a = new CostAdvisor() {
+            @Override public double breakMultiplier(int x, int y, int z, BlockState s, io.github.mojolowjo.entropybot.nav.world.BlockView v) {
+                return v.get0(x, y + 1, z).getBlock() instanceof net.minecraft.world.level.block.FallingBlock ? FORBIDDEN : 2;
+            }
+            @Override public double placeCost(int x, int y, int z, BlockState s, io.github.mojolowjo.entropybot.nav.world.BlockView v, double d) { return Double.NaN; }
+        };
+        return new SearchContext(cfg, new BlockRules(cfg), g, BodySnapshot.holding(new ItemStack(Items.IRON_SHOVEL)), a);
+    }
+
+    public static void fallingRow(ForkPhoto.Rows out, double underBroken, double withSand) throws Exception {
+        out.row("dirt under sand", List.of(underBroken + "|" + withSand));
+    }
+
+    public static ForkPhoto.Names fallingNames() { return new ForkPhoto.Names(i -> "", "ticks with the sand already broken", "ticks with the sand"); }
 
     @Test
     void miningUnderABrokenFallingBlockAsksTheAdvisorAsTheFork() throws Exception {
-        NavConfig cfg = NavConfig.defaults();
-        Map<String, Object> old = ForkMirror.apply(cfg);
-        try {
-            GridView g = GridView.flat();
-            g.set(X, Y, Z, Blocks.DIRT.defaultBlockState()).set(X, Y + 1, Z, Blocks.SAND.defaultBlockState());
-            // the advisor forbids breaking any block with a falling block above it (in the view it is shown)
-            CostAdvisor oursA = new CostAdvisor() {
-                @Override public double breakMultiplier(int x, int y, int z, BlockState s, io.github.mojolowjo.entropybot.nav.world.BlockView v) {
-                    return v.get0(x, y + 1, z).getBlock() instanceof net.minecraft.world.level.block.FallingBlock ? 1_000_000 : 2;
-                }
-                @Override public double placeCost(int x, int y, int z, BlockState s, io.github.mojolowjo.entropybot.nav.world.BlockView v, double d) { return Double.NaN; }
-            };
-            baritone.pathing.movement.CostAdvisor forkA = new baritone.pathing.movement.CostAdvisor() {
-                @Override public Object begin() { return null; }
-                @Override public double breakMultiplier(Object t, int x, int y, int z, BlockState s, baritone.utils.BlockStateInterface v) {
-                    return v.get0(x, y + 1, z).getBlock() instanceof net.minecraft.world.level.block.FallingBlock ? 1_000_000 : 2;
-                }
-                @Override public double placeCost(Object t, int x, int y, int z, BlockState s, baritone.utils.BlockStateInterface v, double d) { return Double.NaN; }
-            };
-            SearchContext ours = new SearchContext(cfg, new BlockRules(cfg), g, BodySnapshot.holding(new ItemStack(Items.IRON_SHOVEL)), oursA);
-            ForkMirror.Context fork = ForkMirror.context(ours, forkA);
-            BlockState dirt = Blocks.DIRT.defaultBlockState();
-            double f = MovementHelper.getMiningDurationTicksUnderBroken(fork, X, Y, Z, dirt);
-            double o = BlockRules.getMiningDurationTicksUnderBroken(ours, X, Y, Z, dirt);
-            assertEquals(f, o);
-            assertTrue(o < 1_000_000, "judged with the sand already broken: " + o);
-            assertEquals(MovementHelper.getMiningDurationTicks(fork, X, Y, Z, dirt, false), BlockRules.getMiningDurationTicks(ours, X, Y, Z, dirt, false));
-            assertEquals(1_000_000, BlockRules.getMiningDurationTicks(ours, X, Y, Z, dirt, false), "seen with the sand: forbidden");
-            assertEquals(null, ours.advisorFailure());
-        } finally {
-            ForkMirror.restore(old);
-        }
-    }
-
-    private static void same(List<String> diffs, String what, Object fork, Object ours) {
-        if (!Objects.equals(fork, ours)) diffs.add(what + " fork=" + fork + " ours=" + ours);
+        SearchContext ours = fallingContext(fallingWorld());
+        BlockState dirt = Blocks.DIRT.defaultBlockState();
+        double o = BlockRules.getMiningDurationTicksUnderBroken(ours, X, Y, Z, dirt), sand = BlockRules.getMiningDurationTicks(ours, X, Y, Z, dirt, false);
+        assertTrue(o < FORBIDDEN, "judged with the sand already broken: " + o);
+        assertEquals(FORBIDDEN, sand, "seen with the sand: forbidden");
+        ForkPhoto.compare("rules-falling", fallingNames(), out -> fallingRow(out, o, sand));
+        assertNull(ours.advisorFailure());
     }
 }

@@ -42,7 +42,7 @@ class MoveDriverTest {
         assertEquals(MoveDriver.Status.RUNNING, a.status(), "9b: a block in the way is broken first");
         assertEquals(new MoveDriver.Hand(false, c(0, 65, 1), true), a.hand(), "no face in sight: aim at the centre and hit (the fork)");
         FakeMoveWorld hole = new FakeMoveWorld().hole(0, 1);
-        assertEquals("needs a block placed at 0 63 1 and the bag has no full block", d(MoveCatalog.TRAVERSE_SOUTH, c(0, 64, 0), c(0, 64, 1)).tick(at(0.5, 64, 0.5), hole).why());
+        assertEquals("needs a block placed at 0 63 1: the bag has no full block", d(MoveCatalog.TRAVERSE_SOUTH, c(0, 64, 0), c(0, 64, 1)).tick(at(0.5, 64, 0.5), hole).why());
     }
 
     @Test
@@ -108,6 +108,18 @@ class MoveDriverTest {
         assertFalse(b.keys().contains(Keys.Key.SPRINT));
         assertEquals(MoveDriver.Status.FAILED, g.tick(at(-1.5, 64, 0.5), w).status());
         assertEquals(MoveDriver.Status.SUCCESS, g.tick(at(1.5, 64, 1.5), w).status());
+    }
+
+    /** Armor game 2026-12-22: at the water's top the feet bob to the cell above; the diagonal goes on and ends in its cell. */
+    @Test
+    void aDiagonalAfloatMayBobOutOfItsCells() {
+        FakeMoveWorld w = new FakeMoveWorld();
+        w.water.add(c(0, 64, 0));
+        w.water.add(c(1, 64, 1));
+        MoveDriver g = d(MoveCatalog.DIAGONAL_SOUTHEAST, c(0, 64, 0), c(1, 64, 1));
+        assertEquals(MoveDriver.Status.RUNNING, g.tick(at(0.5, 65.05, 0.5), w).status());
+        assertEquals(MoveDriver.Status.SUCCESS, g.tick(at(1.5, 64.8, 1.5), w).status());
+        assertEquals(MoveDriver.Status.FAILED, d(MoveCatalog.DIAGONAL_SOUTHEAST, c(0, 64, 0), c(1, 64, 1)).tick(at(0.5, 65.05, 0.5), new FakeMoveWorld()).status(), "on land it is off its cells");
     }
 
     @Test

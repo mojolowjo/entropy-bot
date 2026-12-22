@@ -105,14 +105,6 @@ public final class AaRuntime implements JobPort {
         bb.fact(io.github.mojolowjo.entropybot.aa.brain.Goals.NOT_READY_FACT, (java.util.function.Supplier<String>) this::sensesNotReady);   // 0.39.z36
         bb.fact(io.github.mojolowjo.entropybot.aa.brain.WorldFacts.FLUID_FACT, (java.util.function.Function<int[], Boolean>) AaRuntime::fluidAt);   // 0.39.z77 world 3
         bb.fact(io.github.mojolowjo.entropybot.aa.brain.Goals.BLOCK_AT_FACT, (java.util.function.Function<int[], String>) Crafting::blockIdLoaded);   // 0.39.z78 J5: StationHolds' refusals
-        // 0.39.z78 dz review (rule 16): a strip from fresh ground never starts in a keep-out / no-break box - the break
-        // policy's box answer in the level's dimension (client thread: the planner's live facts; the worker reads copies).
-        // Loader notes: vanilla Minecraft#level, Level#dimension (Guard.dimOf)
-        io.github.mojolowjo.entropybot.aa.brain.StripAreas.refusal(cell -> {
-            var lv = Minecraft.getInstance().level;
-            return lv == null ? null : io.github.mojolowjo.entropybot.aa.brain.StripOrder.protectedAt(io.github.mojolowjo.entropybot.guard.Guard.INSTANCE.core.policy(),
-                    io.github.mojolowjo.entropybot.guard.Guard.dimOf(lv), cell[0], cell[1], cell[2]);
-        });
         bb.fact(io.github.mojolowjo.entropybot.aa.brain.BatchWay.PER_SLAB_FACT, (java.util.function.BiFunction<String, Integer, Double>) this::perSlabAt);   // 0.39.z77 J2
         io.github.mojolowjo.entropybot.aa.brain.BatchWay.clear();     // 0.39.z77 review 5: a new runtime's "b1" never inherits an old b1's verdict
         bb.fact(io.github.mojolowjo.entropybot.aa.brain.BatchWay.PLANNER_FACT, planner);     // 0.39.z78 D6: the trips are resolved off the render thread
@@ -774,13 +766,13 @@ public final class AaRuntime implements JobPort {
                 // review of w058-2: the lookup also says when no block could be a source by the owner's logs kind (Lookup#refused)
                 ((io.github.mojolowjo.entropybot.aa.NeedChain.Lookup) (item, skip) -> { var s = nearestSource(item, skip); return s == null ? List.of() : List.of(s); })
                         .refusing(item -> c.cutFacts.noSource(io.github.mojolowjo.entropybot.aa.NeedChain.word(item))),
-                this::animalsKnown, currentLootBook(), this::band, 0, LivePathPrice.INSTANCE, this::stationAt).withUses(AaRuntime::usesLeft).withStrip(io.github.mojolowjo.entropybot.aa.brain.StripWays.gate(this::strip)).withCave(this::caveWay)
+                this::animalsKnown, currentLootBook(), this::band, 0, LivePathPrice.INSTANCE, this::stationAt).withUses(AaRuntime::usesLeft).withCave(this::caveWay)
                 .withRooms(rooms(in.pos))
                 // forecast (owner 2026-11-08): the orders' reserves the forecast bag may not place on a way back up (run JBJ-T2).
                 // reserves-once (run 3 w070): computed now from the one store (Goals.orderReserves, as the lease's), never the
                 // pushed ledger; an order's chain world replaces them with Goals.plannerReserves (its bag has the kept amounts off)
                 .withReserves(orderReserves(false))
-                .withWhere(new io.github.mojolowjo.entropybot.aa.NeedChain.WhereFacts(this::whereOf, once(this::surfaceOver), AaRuntime::feetNow, AaRuntime::baseHere))   // 0.39.z68; z69: the feet; z74: the base block
+                .withWhere(new io.github.mojolowjo.entropybot.aa.NeedChain.WhereFacts(this::whereOf, once(this::surfaceOver), AaRuntime::feetNow, AaRuntime::baseHere, LowestFeetLive::now))   // 0.39.z68; z69: the feet; z74: the base block
                 // 0.39.z75 take 2 (run AJ 20:23:41 / 20:24:55): a station take short twice at one cell is out for every order
                 .withoutSources(io.github.mojolowjo.entropybot.aa.moves.TakeHolds.INSTANCE.held(feetNow(), AaRuntime::stationStands,
                         io.github.mojolowjo.entropybot.aa.brain.Failures.movedV()));
@@ -807,7 +799,7 @@ public final class AaRuntime implements JobPort {
      */
     private static int[] feetNow() {
         LocalPlayer p = Minecraft.getInstance().player;
-        return p == null ? null : StepHands.searchStart(Jobs.baritone(), p).cell();
+        return p == null ? null : StepHands.searchStart(p).cell();
     }
 
     /** 0.39.z68: a supplier read once per world snapshot (the sky scan runs only when an explore leaf asks). */
@@ -879,134 +871,6 @@ public final class AaRuntime implements JobPort {
             if (l != null) fs.addAll(l);
         }
         return fs.isEmpty() ? Double.NaN : io.github.mojolowjo.entropybot.aa.brain.OreBand.perSlab(fs, y);
-    }
-
-    /**
-     * 0.39.z43: the strip facts of a need word (NeedChain.StripBand): the blocks that drop it (sourceBlocksOf: the loot data
-     * and its own block) that have a height-placed world-gen feature in this dimension ({@link #ORE_FEATURES}, read with the
-     * catalog), the band's best layer at or below the feet (OreBand.bestY; z75: the feet's own Y counts under ground), its expected ore per chunk, where the bot stands
-     * and faces, and the block the world has at that Y under the bot (loaded: its break is priced; else none, the ore's own).
-     * Null: no world-gen placement read (multiplayer), no player, or none of the blocks is placed at or below the feet.
-     */
-    io.github.mojolowjo.entropybot.aa.NeedChain.StripBand strip(String word) {
-        Minecraft mc = Minecraft.getInstance();
-        LocalPlayer p = mc.player;
-        if (p == null || mc.level == null) return null;
-        int[] at = Jobs.here(p);
-        String key = mc.level.dimension().location() + " " + (at[0] >> 4) + " " + (at[2] >> 4) + " " + System.identityHashCode(io.github.mojolowjo.entropybot.guard.WorldGenReader.ores());
-        if (!key.equals(columnKey) || columnCache == null) { columnCache = columnFeatures(mc, at); columnKey = columnCache == null ? null : key; }
-        var here = columnCache;
-        if (here == null) return null;
-        List<String> ores = new ArrayList<>();
-        List<io.github.mojolowjo.entropybot.aa.brain.OreBand.Feature> fs = new ArrayList<>();
-        for (String b : new java.util.TreeSet<>(sourceBlocksOf(io.github.mojolowjo.entropybot.aa.NeedChain.word(word)))) {
-            var l = here.get(b);
-            if (l == null || l.isEmpty()) continue;
-            ores.add(b);
-            fs.addAll(l);
-        }
-        if (ores.isEmpty()) return null;
-        int[] me = Jobs.here(p);
-        // 0.39.z75 item 2c (run AF 18:22: under ground in coal's band, no coal way): the feet in the rock (no sky over the head,
-        // as SenseRuntime's skyAbove) make the feet's own Y a strip Y. Loader notes: vanilla Level#canSeeSky(BlockPos)
-        boolean inRock = !mc.level.canSeeSky(new net.minecraft.core.BlockPos(me[0], me[1] + 1, me[2]));
-        Integer y = io.github.mojolowjo.entropybot.aa.brain.OreBand.bestY(fs, me[1], inRock);
-        if (y == null) return null;
-        int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
-        for (var ft : fs) { lo = Math.min(lo, ft.lo()); hi = Math.max(hi, ft.hi()); }
-        String host = null;
-        var pos = new net.minecraft.core.BlockPos(me[0], y, me[2]);
-        // 0.39.z55 item 3 (run N: 25 of 75 "no progress" answers were walks to y 96 straight above the bot - OreBand.bestY's
-        // lowest peak above the feet, coal's; the price searched a pillar into open air for a strip with no rock): a band Y
-        // at or above the ground's top in this loaded column is no strip here, said once per column and Y, never searched
-        // z55 review 1 (rule 15), the guard's two branches: a band Y at or below the feet is the old path (the priced path
-        // down tells, the fork answers "chunks not loaded" itself); a band Y above the feet is asked of the column: its
-        // chunk not loaded here = "not loaded", said with that reason and nothing priced (no pillar search into the unknown)
-        if (y > me[1] && !mc.level.hasChunkAt(pos)) {
-            String said = "unloaded " + (me[0] >> 4) + "," + (me[2] >> 4) + "," + y;
-            if (stripAirSaid.add(said)) LOG.info("[entropybot] aa: strip at y {} for {}: not loaded - the column's chunk is not loaded, so whether rock is there is not known (no walk priced; asked again later)", y, word);
-            return null;
-        }
-        if (y > me[1]) {
-            // loader note: vanilla Level#getHeight with a heightmap the client keeps (MOTION_BLOCKING; leaves count as ground: a
-            // tree only keeps the strip)
-            int top = io.github.mojolowjo.entropybot.world.SurfaceHeightLive.top(mc.level, me[0], me[2]);   // z76 surface 2: the one heightmap reader
-            if (!io.github.mojolowjo.entropybot.world.SurfaceHeight.known(top)) {         // rule 15: no data in the column - not known, no strip priced
-                String said = "unknown " + (me[0] >> 4) + "," + (me[2] >> 4) + "," + y;
-                if (stripAirSaid.add(said)) LOG.info("[entropybot] aa: strip at y {} for {}: not known - the column's ground height is not known (no heightmap data; no walk priced, asked again later)", y, word);
-                return null;
-            }
-            if (y >= top) {
-                String said = (me[0] >> 4) + "," + (me[2] >> 4) + "," + y;
-                if (stripAirSaid.add(said)) LOG.info("[entropybot] aa: strip at y {} for {}: no rock there - the ground here ends at y {} (the band's peak lies in the open air above this column; no walk priced)", y, word, top - 1);
-                return null;
-            }
-        }
-        if (mc.level.hasChunkAt(pos)) {
-            var st = mc.level.getBlockState(pos);
-            if (!st.isAir()) host = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString();
-        }
-        // 0.39.z62 item 1b (run S 04:57:22-30: the re-price after crafting at the new table faced the table, so the strip's
-        // heading - the facing - turned east, straight into it): the headings in the order tried - a tunnel of these ores at
-        // this Y already started (its saved progress: resume it), then the facing, then clockwise - less one whose start
-        // cells Baritone will not break (only read when the strip starts at the feet; deeper, the start is dug down to)
-        List<String> order = io.github.mojolowjo.entropybot.aa.brain.StripOrder.headingOrder(
-                StripStep.startedHeading(ores, y), p.getDirection().getName());
-        List<String> open = new ArrayList<>();
-        List<String> shut = new ArrayList<>();
-        for (String h : order) {
-            String why = y == me[1] ? startBlocked(mc.level, me, h) : null;
-            if (why == null) open.add(h);
-            else shut.add(h + " (" + why + ")");
-        }
-        // 0.39.z78 dz: the band's other levels from this cell (a slab apart, at or below the feet), for a start whose every
-        // heading is held or blocked (NeedChain.shutAlts)
-        var otherYs = io.github.mojolowjo.entropybot.aa.brain.OreBand.otherYs(fs, y, inRock ? me[1] : Math.min(me[1], y));
-        if (open.isEmpty()) {
-            String said = "shut " + me[0] + "," + me[1] + "," + me[2];
-            if (stripAirSaid.add(said)) LOG.info("[entropybot] aa: strip at y {} for {}: every heading is blocked at its start here: {} - the strip way prices fresh ground and the band's other levels", y, word, String.join(", ", shut));
-            StripStep.areasLoaded();
-            // 0.39.z78 dz (rule 1): a start blocked in every heading is a fact about this cell - the band stays, shut
-            return new io.github.mojolowjo.entropybot.aa.NeedChain.StripBand(ores, lo, hi, y,
-                    io.github.mojolowjo.entropybot.aa.brain.OreBand.perSlab(fs, y), me[0], me[2], me[1], order.get(0), host, order, 0, otherYs, shut);
-        }
-        if (!shut.isEmpty()) {
-            String said = "shut " + me[0] + "," + me[1] + "," + me[2] + " " + shut;
-            if (stripAirSaid.add(said)) LOG.info("[entropybot] aa: strip at y {} for {}: heading left out, blocked at its start: {}", y, word, String.join(", ", shut));
-        }
-        StripStep.areasLoaded();                         // 0.39.z64 item 4: this world's seen strip areas price the way
-        return new io.github.mojolowjo.entropybot.aa.NeedChain.StripBand(ores, lo, hi, y,
-                io.github.mojolowjo.entropybot.aa.brain.OreBand.perSlab(fs, y), me[0], me[2], me[1], open.get(0), host, open, 0, otherYs, null);
-    }
-
-    /**
-     * 0.39.z62 item 1b: why a strip from the feet {@code me} in heading {@code h} is blocked at its first cell (feet and head
-     * height): a block inside a keep-out / no-break box (first, whatever its structure fact), a block on Baritone's
-     * blocksToAvoidBreaking (a station by default) that BreakPolicy.structure refuses (0.39.z78 J5 1b: one break authority -
-     * the bot's own table in its own area is no longer a block "Baritone will not break") or one no tool breaks (destroy speed below 0); null: open (an unloaded cell is not known to be
-     * blocked: open, the strip says more). Loader notes: vanilla Level#getBlockState / BlockState#getDestroySpeed, Baritone's
-     * Settings; the structure fact via PolicyRuntime.structureFacts (client level).
-     */
-    private static String startBlocked(net.minecraft.world.level.Level lv, int[] me, String h) {
-        var avoid = baritone.api.BaritoneAPI.getSettings().blocksToAvoidBreaking.value;
-        String gdim = io.github.mojolowjo.entropybot.guard.Guard.dimOf(lv);
-        return io.github.mojolowjo.entropybot.aa.brain.StripOrder.startBlocked(me, h, c -> {      // z62 review 4: the pure walk, tested
-            var q = new net.minecraft.core.BlockPos(c[0], c[1], c[2]);
-            if (!lv.isLoaded(q)) return null;
-            var st = lv.getBlockState(q);
-            String id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString().replaceFirst("^minecraft:", "");
-            if (!st.isAir()) {
-                // j5s1 re-review (rule 16): keep-out / no-break first, whatever the structure fact; then the structure rule
-                // for a blocksToAvoidBreaking block (StripOrder.breakRefused)
-                boolean avoided = avoid.contains(st.getBlock());
-                var f = avoided ? io.github.mojolowjo.entropybot.guard.PolicyRuntime.structureFacts(lv, gdim, q) : null;
-                String refused = io.github.mojolowjo.entropybot.aa.brain.StripOrder.breakRefused(id, c, io.github.mojolowjo.entropybot.guard.Guard.INSTANCE.core.policy(),
-                        gdim, avoided, f == null ? null : f.structure(), f != null && f.placedByMe());
-                if (refused != null) return refused;
-            }
-            if (!st.isAir() && st.getDestroySpeed(lv, q) < 0) return id + " at " + c[0] + " " + c[1] + " " + c[2] + " cannot be broken";
-            return null;
-        });
     }
 
     /**
@@ -1633,31 +1497,21 @@ public final class AaRuntime implements JobPort {
         heldUntil = io.github.mojolowjo.entropybot.aa.AaSwitch.heldUntil(s);
         offReason = null;
         if (!on()) lookRestore();
-        // 0.39.z78 strip-off (owner 2026-10-27): this world's strip way switch, no saved answer = off
-        io.github.mojolowjo.entropybot.aa.brain.StripWays.set(s.has(WAYS_STRIP) && s.get(WAYS_STRIP).getAsBoolean());
-        return "aa " + (on() ? "on" : "off") + " in this world, strip way " + (io.github.mojolowjo.entropybot.aa.brain.StripWays.on() ? "on" : "off");
+        return "aa " + (on() ? "on" : "off") + " in this world";
     }
 
-    /** 0.39.z78 strip-off: the world switch's key of the strip way (aa ways strip on|off). */
-    private static final String WAYS_STRIP = "waysStrip";
+    /** An order is on the list and not met yet (running, held or parked): its time counts (DriveCount). */
+    boolean orderOpen() {
+        for (var g : io.github.mojolowjo.entropybot.aa.brain.Goals.of(bb)) if (!g.met) return true;
+        return false;
+    }
 
-    /**
-     * 0.39.z78 strip-off (owner 2026-10-27): aa ways strip on|off - whether the planner may offer a strip way (saved in this
-     * world's switch; no saved answer: off). Off: no strip way, the batch derives without the strip leg, said once
-     * per order. The owner's own strip order (aa want strip ...) is not gated.
-     */
-    String ways(String arg) {
-        String a = arg == null ? "" : arg.trim().toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", " ");
-        String state = "strip way " + (io.github.mojolowjo.entropybot.aa.brain.StripWays.on() ? "on" : "off");
-        if (a.isEmpty() || a.equals("strip")) return state;
-        if (!a.equals("strip on") && !a.equals("strip off")) return "usage: aa ways strip on|off (" + state + ")";
-        boolean v = a.endsWith("on");
-        io.github.mojolowjo.entropybot.aa.brain.StripWays.set(v);
-        sw().addProperty(WAYS_STRIP, v);
+    /** Off Baritone 0b: a world saved with the strip way on loses it, said once in the log and to the owner. */
+    void dropStrip() {
+        if (!io.github.mojolowjo.entropybot.aa.AaSwitch.dropStrip(sw())) return;
         c.saved();
-        knownDue = true;                  // the orders are priced again with the switch
-        LOG.info("[entropybot] aa: ways strip {}", v ? "on" : "off");
-        return "ok: aa ways strip " + (v ? "on - the planner may strip mine again" : "off - " + io.github.mojolowjo.entropybot.aa.brain.StripWays.OFF);
+        LOG.info("[entropybot] aa: this world had the strip way on, it is dropped: {}", OldWords.NO_STRIP);
+        c.whisper(c.owner(), "aa: this world had the strip way on; " + OldWords.NO_STRIP);
     }
 
     String turnOn() {
@@ -1792,7 +1646,7 @@ public final class AaRuntime implements JobPort {
             java.util.Set<String> material = materialOf(m);
             List<String> skipped = new ArrayList<>();
             for (var y : goals) {
-                if (y == x || y.given < x.given || y.parked != null || y.helper || y.depositGoal || y.strip != null) continue;
+                if (y == x || y.given < x.given || y.parked != null || y.helper || y.depositGoal) continue;
                 boolean uses = false;
                 for (String id : y.r.ids()) uses |= io.github.mojolowjo.entropybot.aa.judge.MissingMaterial.craftsWith(map, id, material);
                 if (!uses) continue;
@@ -2559,9 +2413,8 @@ public final class AaRuntime implements JobPort {
             orderRunTold = st.runId();
             LivePathPrice.INSTANCE.orderStarted();
         }
-        // 0.39.z76 review: the running band walk too (feet IN its cell, keyed "in:x,y,z" as its ask)
         var w = typedRun && st.running() ? st.ahead() : null;
-        LivePathPrice.INSTANCE.running(w == null ? null : new net.minecraft.core.BlockPos(w.cell()[0], w.cell()[1], w.cell()[2]), w != null && w.into());
+        LivePathPrice.INSTANCE.running(w == null ? null : new net.minecraft.core.BlockPos(w.cell()[0], w.cell()[1], w.cell()[2]), w == null ? io.github.mojolowjo.entropybot.aa.PathPrice.End.BESIDE : w.end());
         LivePathPrice.INSTANCE.sweep();          // 0.39.z76 J3-mod item 2: withdraw the asks nobody wants (ranked out / the bot left their start)
     }
 
@@ -2670,7 +2523,6 @@ public final class AaRuntime implements JobPort {
             fastEndSeen = -1;                            // review 4: no end held from an earlier task
             LocalPlayer sp = Minecraft.getInstance().player;
             typedStartAt = sp == null ? null : Jobs.here(sp);
-            io.github.mojolowjo.entropybot.aa.moves.VeinRounds.LIVE.clear();   // todo 11: a vein's rounds are counted per order
             // reserves-once (b) / job-review-leftovers (4): typedStartBag is the one store of the bag at the task's first start;
             // keptFromUse reads the run's own kept amounts at its start from it (Goals.keptForRun with the start bag)
         }
@@ -2717,7 +2569,6 @@ public final class AaRuntime implements JobPort {
      * back stored runs the return leg; else the end is the task's end.
      */
     private void typedEnded() {
-        stripAirSaid.clear();                 // z55 review 4: the strip-air / not-loaded lines are said again in the next run
         var st = c.stepRun.steps;
         String msg = st.why();
         boolean done = st.phase() == io.github.mojolowjo.entropybot.aa.moves.Steps.Phase.DONE;
@@ -3899,8 +3750,6 @@ public final class AaRuntime implements JobPort {
 
     private String columnKey;
     private Map<String, List<io.github.mojolowjo.entropybot.aa.brain.OreBand.Feature>> columnCache;
-    /** 0.39.z55 item 3: the strip Ys said to lie in the open air (chunk column, Y), each said once. */
-    private final java.util.Set<String> stripAirSaid = new java.util.HashSet<>();
 
     /**
      * 0.39.z45: block -> its height-placed features in the biomes of the column under the bot (the client's biomes, sent
@@ -4058,7 +3907,6 @@ public final class AaRuntime implements JobPort {
     }
 
     private void goalsTick(LocalPlayer p, long tick) {
-        buildsTick(p, tick);
         // deposit-goal stage 4: no task and the runner idle with a put still open: its end was never read (a stop, a clear,
         // another run took the runner) - the put did not reach the chest, said, and its items are owed again
         putSaid(put.idle(current, c.stepRun.running()));
@@ -4104,79 +3952,13 @@ public final class AaRuntime implements JobPort {
         io.github.mojolowjo.entropybot.aa.brain.OrderEnds.depositSync(bb, tree.brain, lineDeposits, hooks);
     }
 
-    // ---- B7: schematic builds (2.12) ----
-
-    private boolean buildsDue;
-
-    /** Every 10 s while builds exist (at once after aa build): each build scanned in its dimension, a finished one said and dropped. */
-    private void buildsTick(LocalPlayer p, long tick) {
-        var builds = io.github.mojolowjo.entropybot.aa.brain.Blueprint.of(bb);
-        if (builds.isEmpty() || (tick % 200 != 11 && !buildsDue)) return;  // structural: periodic cadence in ticks (20 ticks = 1 s)
-        buildsDue = false;
-        String dim = p.level().dimension().location().toString();
-        for (var b : new ArrayList<>(builds)) {
-            b.lastStop = SchematicBuild.LAST_STOP.get(b.name);
-            if (b.dim != null && !b.dim.equals(dim)) continue;
-            var l = SchematicBuild.LOADED.get(b.name);
-            if (l == null) continue;
-            b.fails = SchematicBuild.FAILS.getOrDefault(b.name, 0);
-            io.github.mojolowjo.entropybot.aa.brain.Blueprint.Scan sc;
-            try {
-                sc = SchematicBuild.scan(l, b.origin, p.level());
-            } catch (RuntimeException e) {
-                LOG.warn("[entropybot] aa: build {} scan failed: {}", b.name, e.toString());
-                continue;
-            }
-            if (sc == null) {                         // review 2: part of it not loaded: the last scan stays; none yet = go there and build
-                if (b.scan == null) b.scan = new io.github.mojolowjo.entropybot.aa.brain.Blueprint.Scan(Map.of(), Map.of(), 0, 1, 0, 0, 1);
-                continue;
-            }
-            b.scan = sc;
-            if (b.scan.done()) {
-                builds.remove(b);
-                tree.brain.remove(b.id(), "build done");
-                SchematicBuild.LAST_STOP.remove(b.name);
-                String msg = "built " + b.name + " (" + b.scan.placed + "/" + b.scan.total + " placed" + (b.scan.occupied > 0 ? ", " + b.scan.occupied + " cells held by other blocks" : "") + ")";
-                LOG.info("[entropybot] aa: {}", msg);
-                c.whisper(c.owner(), "aa: " + msg);
-            }
-        }
-    }
-
-    /** aa build <name> here|at x y z [high|low]: the file read, its material list said, a build goal made. */
-    String build(String arg) {
-        var a = io.github.mojolowjo.entropybot.aa.brain.Blueprint.parse(arg);
-        if (a.err() != null) return a.err();
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null) return "error: no world";
-        String[] err = new String[1];
-        var l = SchematicBuild.load(a.name(), err);              // read again each time (the owner may have changed the file)
-        if (l == null) return "aa build: " + err[0].replaceFirst("^error: ", "");
-        int[] o = a.at() != null ? a.at() : Jobs.here(mc.player);
-        var b = new io.github.mojolowjo.entropybot.aa.brain.Blueprint.Build(a.name(), l.file().getName(), o, a.prio(), io.github.mojolowjo.entropybot.aa.brain.GameClock.ms(), l.need(), l.skipped());
-        b.dim = mc.level.dimension().location().toString();
-        io.github.mojolowjo.entropybot.aa.brain.Blueprint.add(bb, b);
-        tree.brain.remove(b.id(), "aa build again");
-        tree.brain.add(io.github.mojolowjo.entropybot.aa.AaDesires.ownerBuild(b));
-        SchematicBuild.LAST_STOP.remove(b.name);
-        SchematicBuild.FAILS.remove(b.name);
-        buildsDue = true;
-        var s = l.s();
-        LOG.info("[entropybot] aa: build goal {} at {} {} {}", b.name, o[0], o[1], o[2]);
-        return "ok: build " + b.name + " (" + l.file().getName() + ", " + s.widthX() + "x" + s.heightY() + "x" + s.lengthZ() + ", " + s.heightY() + " layers) at "
-                + o[0] + " " + o[1] + " " + o[2] + (b.prio > 0 ? " high" : b.prio < 0 ? " low" : "") + ": "
-                + io.github.mojolowjo.entropybot.aa.brain.Blueprint.materials(l.need())
-                + (l.skipped().isEmpty() ? "" : "; left out: " + String.join(", ", l.skipped()))
-                + "; I only place (blocks in the way stay); aa goals shows the layer" + (on() ? "" : " (aa is off: aa on to work on it)");
-    }
-
     /** 0.39.z77 J2: the batch of the aa want line being read (null: an order alone), and the batches named so far. */
     private String wantBatch;
     private int batchSerial;
 
     /** aa want <thing> [n] [high|low] (also the wants by name: house/build, explore, tidy). */
     String want(String arg) {
-        if (io.github.mojolowjo.entropybot.aa.brain.StripOrder.is(arg)) return wantStrip(arg);
+        if (OldWords.stripWord(arg)) return OldWords.NO_STRIP;
         List<String> many = AaCommands.wantList(arg);
         if (many.size() > 1) {
             StringBuilder out = new StringBuilder();
@@ -4432,24 +4214,7 @@ public final class AaRuntime implements JobPort {
 
     private String debugWant(String arg) {
         String dry = io.github.mojolowjo.entropybot.aa.DebugTree.DRY;
-        if (io.github.mojolowjo.entropybot.aa.brain.StripOrder.is(arg)) {
-            Minecraft mc = Minecraft.getInstance();
-            if (mc.level == null || mc.player == null) return "error: no world";
-            String[] err = new String[1];
-            var s = StripStep.resolve(arg, mc.player, catalog(mc), err);
-            if (s == null) return "aa want: " + err[0];
-            io.github.mojolowjo.entropybot.aa.brain.StripOrder.Saved saved;
-            try {
-                saved = StripStep.load(s);
-            } catch (RuntimeException e) {
-                return "aa want: error: " + e.getMessage();
-            }
-            var loop = io.github.mojolowjo.entropybot.aa.brain.Goals.stripLoop(s);
-            return "aa debug want " + arg + " " + dry + "\norder: " + s.text() + " (" + s.ores().size() + " ore blocks; "
-                    + (saved == null || !saved.started() ? "fresh tunnel" : "resumes at " + saved.blocks() + " blocks dug from " + saved.x() + " " + saved.y() + " " + saved.z()) + ")"
-                    + "\n  no chain: a strip order is the fork's strip mine, its own loop"
-                    + "\n  first step: " + (loop == null || loop.isEmpty() ? "none" : io.github.mojolowjo.entropybot.aa.moves.Steps.started(0, loop) + " (of " + io.github.mojolowjo.entropybot.aa.moves.Step.label(loop) + ")");
-        }
+        if (OldWords.stripWord(arg)) return OldWords.NO_STRIP;
         List<String> many = AaCommands.wantList(arg);
         if (many.size() > 1) {
             StringBuilder out = new StringBuilder();
@@ -4501,29 +4266,6 @@ public final class AaRuntime implements JobPort {
         return "ok: aa " + name + " runs (" + io.github.mojolowjo.entropybot.aa.moves.Step.label(steps) + "; aa status shows it)";
     }
 
-    /** aa want strip <ore|ore,ore|any> [<y>] [<heading>]: an owner order whose one step is the fork's strip mine. */
-    private String wantStrip(String arg) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null) return "error: no world";
-        String[] err = new String[1];
-        var s = StripStep.resolve(arg, mc.player, catalog(mc), err);
-        if (s == null) return "aa want: " + err[0];
-        StripStep.wire();
-        String resume;
-        try {
-            var saved = StripStep.load(s);
-            resume = saved == null || !saved.started() ? "fresh tunnel" : "resumes at " + saved.blocks() + " blocks dug from " + saved.x() + " " + saved.y() + " " + saved.z();
-        } catch (RuntimeException e) {
-            return "aa want: error: " + e.getMessage();
-        }
-        var g =io.github.mojolowjo.entropybot.aa.brain.Goals.addStrip(bb, s, 0, io.github.mojolowjo.entropybot.aa.brain.GameClock.ms());
-        tree.brain.failures.forget(g.id());
-        tree.brain.remove(g.id(), "aa want strip again");
-        tree.brain.add(io.github.mojolowjo.entropybot.aa.AaDesires.ownerGoal(g));
-        LOG.info("[entropybot] aa: owner goal {}", s.text());
-        return "ok: goal " + s.text() + " (" + s.ores().size() + " ore blocks; " + resume + "; aa cancel strip to end it)" + (on() ? "" : " (aa is off: aa on to work on it)");
-    }
-
     /** aa cancel <thing|all>. */
     /**
      * aa drop &lt;item&gt; [n|all] (owner 2026-11-13: "i want drop to be physically dropping items, and then cancel can replace
@@ -4565,11 +4307,6 @@ public final class AaRuntime implements JobPort {
                 LOG.info("[entropybot] aa: skip {}", g.r.key());
                 return cancel(g.r.key());
             }
-        for (var b : io.github.mojolowjo.entropybot.aa.brain.Blueprint.of(bb))
-            if (b.id().equals(head)) {
-                LOG.info("[entropybot] aa: skip build {}", b.name);
-                return cancel(b.name);
-            }
         return "the first order in line (" + head + ") is not an order I can skip";
     }
 
@@ -4605,7 +4342,6 @@ public final class AaRuntime implements JobPort {
         var goals = io.github.mojolowjo.entropybot.aa.brain.Goals.of(bb);
         String w = arg == null ? "" : arg.trim().toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", "_");
         if (w.isEmpty()) return "usage: aa cancel <thing>|all";
-        var builds = io.github.mojolowjo.entropybot.aa.brain.Blueprint.of(bb);
         List<String> gone = new ArrayList<>();
         // 0.39.z61 (ruling 1 option c): a finished order's items stay safe from pillaring until aa cancel names it (or all)
         var fin = io.github.mojolowjo.entropybot.aa.brain.Goals.finished(bb);
@@ -4614,16 +4350,7 @@ public final class AaRuntime implements JobPort {
             fin.remove(f);
             gone.add("finished " + f.key + " (its items may be placed again)");
         }
-        if (goals.isEmpty() && builds.isEmpty() && gone.isEmpty() && lineDeposits.owed().isEmpty()) return "no owner goals";
-        for (var b : new ArrayList<>(builds)) {              // B7: builds by name
-            if (!w.equals("all") && !b.name.equals(w)) continue;
-            builds.remove(b);
-            tree.brain.remove(b.id(), "aa cancel");        // halts its running task too
-            SchematicBuild.LOADED.remove(b.name);
-            SchematicBuild.LAST_STOP.remove(b.name);
-            SchematicBuild.FAILS.remove(b.name);
-            gone.add("build " + b.name);
-        }
+        if (goals.isEmpty() && gone.isEmpty() && lineDeposits.owed().isEmpty()) return "no owner goals";
         for (var g : new ArrayList<>(goals)) {
             if (g.depositGoal) continue;                    // the line's deposit: below
             boolean hit = w.equals("all") || g.r.key().equals(w) || g.r.key().endsWith(":" + w) || g.r.word().trim().toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", "_").equals(w)
@@ -4653,7 +4380,6 @@ public final class AaRuntime implements JobPort {
         if (gone.isEmpty()) {
             List<String> keys = new ArrayList<>();
             for (var g : goals) keys.add(g.r.key());
-            for (var b : builds) keys.add(b.name);
             return "no goal " + w + " (goals: " + String.join(", ", keys) + ")";
         }
         LOG.info("[entropybot] aa: dropped goals {}", gone);
@@ -4665,12 +4391,11 @@ public final class AaRuntime implements JobPort {
         var goals = io.github.mojolowjo.entropybot.aa.brain.Goals.of(bb);
         List<String> out = new ArrayList<>();
         for (var g : goals) out.add(io.github.mojolowjo.entropybot.aa.brain.Goals.line(bb, g, scoreOf(g.id())));
-        for (var b : io.github.mojolowjo.entropybot.aa.brain.Blueprint.of(bb)) out.add("build " + io.github.mojolowjo.entropybot.aa.brain.Blueprint.line(bb, b, scoreOf(b.id())));
         List<String> fin = new ArrayList<>();          // 0.39.z61 (ruling 1 option c): met orders whose items are never pillared
         for (var f : io.github.mojolowjo.entropybot.aa.brain.Goals.finished(bb)) fin.add(f.key + " " + f.n);
         if (!fin.isEmpty()) out.add("finished, kept from pillaring (aa cancel <thing> lets them go): " + String.join(", ", fin));
         out.addAll(depositHeldLines());                 // parked-holds: which order holds a line's deposit
-        return "owner goals" + (out.isEmpty() ? ": none (aa want <thing> [n] [high|low] | aa build <name> here)" : " (" + out.size() + "):\n" + String.join("\n", out));
+        return "owner goals" + (out.isEmpty() ? ": none (aa want <thing> [n] [high|low])" : " (" + out.size() + "):\n" + String.join("\n", out));
     }
 
     /**
@@ -4702,11 +4427,9 @@ public final class AaRuntime implements JobPort {
     /** "goals: iron_ore 0/5 70" for aa status (empty when none). */
     String goalsLine() {
         var goals = io.github.mojolowjo.entropybot.aa.brain.Goals.of(bb);
-        var builds = io.github.mojolowjo.entropybot.aa.brain.Blueprint.of(bb);
-        if (goals.isEmpty() && builds.isEmpty()) return "goals: none";
+        if (goals.isEmpty()) return "goals: none";
         List<String> out = new ArrayList<>();
         for (var g : goals) out.add(g.r.key() + " " + io.github.mojolowjo.entropybot.aa.brain.Goals.have(io.github.mojolowjo.entropybot.aa.brain.Goals.free(bb, g), g) + "/" + g.n + " " + scoreOf(g.id()));
-        for (var b : builds) out.add("build " + b.name + (b.scan == null ? " (not scanned)" : " layer " + Math.min(b.scan.layer + 1, b.scan.layers) + "/" + b.scan.layers + " " + b.scan.placed + "/" + b.scan.total) + " " + scoreOf(b.id()));
         return "goals: " + String.join(", ", out);
     }
 

@@ -21,7 +21,7 @@ public final class StripWays {
     private StripWays() {}
 
     /** The words every reader says while the strip way is off. */
-    public static final String OFF = "strip way off (aa ways strip on to allow it)";
+    public static final String OFF = "no strip mining (out for now)";
 
     private static volatile boolean on = false;
     private static final Set<String> SAID = java.util.concurrent.ConcurrentHashMap.newKeySet();

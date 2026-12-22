@@ -216,17 +216,4 @@ public final class PlaceRules {
     public static ClearBox placeLeaseBox(int x, int y, int z) {
         return placeLeaseBox(x, y, z, null, true);
     }
-
-    // ---- 18c: pickaxes before a big dig ----
-
-    /** A dig bigger than this restocks its stone pickaxes first. */
-    public static long bigDig() { return Tuning.l("placeRules.bigDig"); }
-    public static int stonePicksDefault() { return Tuning.i("placeRules.stonePicksDefault"); }
-
-    /** How many stone pickaxes to top up to before a dig of this volume: 0 = none (small dig, or enough already). */
-    public static int picksToRestock(long volume, int have, Integer supplies) {
-        if (volume <= bigDig()) return 0;
-        int want = supplies != null && supplies > 0 ? supplies : stonePicksDefault();
-        return have >= want ? 0 : want;
-    }
 }

@@ -41,6 +41,12 @@ public final class AaSwitch {
 
     public static void hold(JsonObject sw, long until) { sw.addProperty(HELD, until); }
 
+    /** The strip way's saved switch (off Baritone 0b, m0j 2026-12-22: gone); true = it was on, so its owner is told once. */
+    public static boolean dropStrip(JsonObject sw) {
+        var was = sw.remove("waysStrip");
+        return was != null && was.isJsonPrimitive() && was.getAsBoolean();
+    }
+
     /** Removes the old bot-wide switch keys from the "aa" settings object; the names removed (for the log line). */
     public static List<String> dropOldGlobal(JsonObject aa) {
         List<String> out = new ArrayList<>();

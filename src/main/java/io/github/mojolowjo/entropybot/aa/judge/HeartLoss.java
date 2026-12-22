@@ -9,7 +9,7 @@ import java.util.List;
 
 /**
  * Judgment step 6a (plans/judgment-stress-test.md finding B1, m0j 2026-12-16 "build 6a and 6b"): hearts dropping and
- * the bot does not know why. The death line knows lava, fire, air and falls; a modpack has saws, crushing wheels, hot
+ * the bot does not know why. The death line knows lava, fire and falls, the air budget knows water; a modpack has saws, crushing wheels, hot
  * fluids, radiation, cactus, berry bushes, magma, wither roses and gravel on the head. None is on a list, and none needs
  * to be: health that falls with no known cause is the fact.
  *

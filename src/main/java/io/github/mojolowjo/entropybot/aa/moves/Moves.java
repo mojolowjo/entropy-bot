@@ -3,24 +3,18 @@ package io.github.mojolowjo.entropybot.aa.moves;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * Backbone step 2 (BARITONE_BACKBONE.md, owner: "AA is the driver, Baritone is the car"): the only place AA's options
- * ask for a physical action. Each way is a short list of legs, each leg one {@link Car} command (a Baritone goal or
- * the fork's BurrowProcess) with its own time limit. {@link #tick} follows the car: a leg done starts the next, the
- * last done = ARRIVED, a leg failed or timed out = FAILED with "gave up at &lt;leg&gt;: &lt;the car's reason&gt;" (the
- * stage, the block and the verdict come from the car). Decides nothing: AA picked the way, {@code DangerMoves} found
- * the cells. Pure (no game classes): JUnit runs it on a fake car. Never throws.
+ * The owner's pillar as a short list of legs, each one {@link Car} command with its own time limit. {@link #tick}
+ * follows the car: a leg done starts the next, the last done = ARRIVED, a leg failed or timed out = FAILED with "gave up
+ * at &lt;leg&gt;: &lt;the car's reason&gt;". Decides nothing. Pure (JUnit: MovesTest, a fake car). Never throws. Loader
+ * notes: none.
  */
 public final class Moves {
     public enum Phase { IDLE, RUNNING, ARRIVED, FAILED }
 
-    /** Seconds a leg may take (ticks), per kind. */
-    static long walkTicks() { return (long) (20 * io.github.mojolowjo.entropybot.aa.brain.Tuning.get("moves.walkS")); }
     static long pillarTicks() { return (long) (20 * io.github.mojolowjo.entropybot.aa.brain.Tuning.get("moves.pillarS")); }
-    static long digTicks() { return (long) (20 * io.github.mojolowjo.entropybot.aa.brain.Tuning.get("moves.digS")); }
 
     private record Leg(String name, Consumer<Car> start, long limit) { }
 
@@ -37,68 +31,10 @@ public final class Moves {
 
     // ---- the ways ----
 
-    /** Flee: GoalRunAway {@code dist} from the hostiles' positions. */
-    public void flee(int dist, List<int[]> from) {
-        List<int[]> f = List.copyOf(from);
-        begin("flee", new Leg("run " + dist + " from " + f.size() + " mob(s)", car -> car.runAway(dist, f), walkTicks()));
-    }
-
     /** Pillar: GoalBlock {@code up} over the feet with placing on; Baritone pillars on the bag's throwaway blocks. */
     public void pillar(int[] feet, int up) {
         int[] top = {feet[0], feet[1] + up, feet[2]};
         begin("pillar", new Leg("pillar " + up + " up to " + c(top), car -> car.pillar(top), pillarTicks()));
-    }
-
-    /** rm-threat: dig in here: the fork's BurrowProcess picks the wall beside the feet, digs it, steps in and seals. */
-    public void digInHere() {
-        begin("dig in", new Leg("dig into the nearest wall", car -> car.digInHere((int) digTicks()), digTicks()));
-    }
-
-    // ---- backbone step 4: the reflexes' ways (a car made with the reflex priority runs them) ----
-
-    /** Ticks a reflex leg may take. */
-    static long reflexTicks() { return (long) (20 * io.github.mojolowjo.entropybot.aa.brain.Tuning.get("moves.reflexS")); }
-
-    /** Air: the head in open air (the surface or a pocket); Baritone picks the cell. */
-    public void swimUp() {
-        begin("swim up", new Leg("swim up to air", Car::breathe, reflexTicks()));
-    }
-
-    /** Reflex choosers: the fork's "burrow here" ({@code up}: the cells over the head, out of water); the fork picks them. */
-    public void burrowHere(String way, int depth, boolean up) {
-        begin(way, new Leg(way + " " + depth + (up ? " up" : " down") + " here", car -> car.burrowHere(depth, up, (int) digTicks()), digTicks()));
-    }
-
-    /** Reflex choosers: the feet in water; Baritone picks the water. */
-    public void toWater(String way) {
-        begin(way, new Leg(way, Car::toWater, reflexTicks()));
-    }
-
-    /** The creeper flee: GoalRunAway {@code dist} from the hostiles, leaning toward FleeHeading's {@code prefer}. */
-    public void flee(int dist, List<int[]> from, double[] prefer) {
-        List<int[]> f = List.copyOf(from);
-        double[] h = prefer == null ? null : prefer.clone();
-        begin("flee", new Leg("run " + dist + " from " + f.size() + " mob(s)" + (h == null ? "" : " on the flee heading"),
-                car -> car.runAway(dist, f, h), reflexTicks()));
-    }
-
-    /** Lava / fire: GoalRunAway {@code dist} from the hazard cells ({@code what}: "lava", "fire"). */
-    public void escape(String what, int dist, List<int[]> cells) {
-        List<int[]> f = List.copyOf(cells);
-        begin("escape " + what, new Leg("run " + dist + " from " + f.size() + " " + what + " cell(s)", car -> car.runAway(dist, f, null), reflexTicks()));
-    }
-
-    /** Baritone holds a path for the running leg's goal (the air reflex's jump gap is over). */
-    public boolean pathReady() {
-        return phase == Phase.RUNNING && car.pathReady();
-    }
-
-    /** The tick the running leg started (for the latency line). */
-    public long legStart() { return legStart; }
-
-    /** The camera: Baritone's LookBehavior target this tick. */
-    public void lookAt(double x, double y, double z) {
-        car.look(x, y, z);
     }
 
     /**

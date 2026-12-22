@@ -133,7 +133,7 @@ class VerbTableTest {
         for (String w : OldWords.REMOVED) {
             assertNull(VerbTable.of(w), "an old word in the verb table: " + w);
             String h = HelpCommand.answer(w, true, OWNER);
-            assertTrue(h.contains("is an old word") && (h.contains("that is now") || h.contains("removed in 0.22") || h.contains("is gone") || h.contains("was deleted")), "help " + w + ": " + h);
+            assertTrue(h.contains("is an old word") && (h.contains("that is now") || h.contains("removed in 0.22") || h.contains("is gone") || h.contains("are gone") || h.contains("out for now") || h.contains("was deleted")), "help " + w + ": " + h);
         }
     }
 

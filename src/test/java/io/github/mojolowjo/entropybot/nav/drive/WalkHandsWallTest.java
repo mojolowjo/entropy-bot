@@ -28,7 +28,7 @@ class WalkHandsWallTest {
         g.fill(-5, 64, 0, -5, 70, 0, Blocks.BARRIER.defaultBlockState());
         g.fill(20, 64, 0, 20, 70, 0, Blocks.BARRIER.defaultBlockState());
         g.fill(8, 64, 0, 8, 66, 0, Blocks.STONE.defaultBlockState());          // the wall, 3 high
-        NavConfig cfg = LiveRoute.config(true, walkOnly, false);
+        NavConfig cfg = LiveRoute.config(true, !walkOnly, !walkOnly, false);
         SearchContext c = new SearchContext(cfg, new BlockRules(cfg), g, BodySnapshot.bare(), null);
         Path p = new AStarPathFinder(new BetterBlockPos(0, 64, 0), 0, 64, 0, new GoalBlock(12, 64, 0), Favoring.none(), c)
                 .calculate(600_000, 600_000).getPath().orElse(null);

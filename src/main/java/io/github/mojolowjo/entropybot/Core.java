@@ -297,7 +297,6 @@ public final class Core {
             io.github.mojolowjo.entropybot.baritone.SafetyNet.INSTANCE.tick(tick);
             io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.tick(mc, guard.core);     // mining plan: the rule snapshot (never throws)
             try { io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setCurrentJob(commands.jobs.running() ? commands.jobs.job.id : -1); } catch (Throwable caught) { Quiet.warn("Core.onClientTick failed, carrying on with the fallback", caught); }
-            if (tick % 100 == 50) io.github.mojolowjo.entropybot.commands.Clearing.fallWatch(commands.jobs.running());     // 0.31.1 review 1
             if (!ownerDrives) io.github.mojolowjo.entropybot.engine.WindowCare.INSTANCE.tick(tick,commands.jobs.running(), reflexes.hold());
             io.github.mojolowjo.entropybot.engine.WatchCamera.INSTANCE.tick();
             io.github.mojolowjo.entropybot.watchview.TunnelView.INSTANCE.tick(tick);      // camera v2: known air (never throws)
@@ -344,7 +343,6 @@ public final class Core {
         if (terrain != null) a.add("terrain");
         if (baritone.engineRegistered() && !engine.disabled()) a.add("engine");
         if (baritone.hooked()) a.add("settings:fixed");
-        try { if (baritone.hooked() && io.github.mojolowjo.entropybot.commands.BuilderDig.checkLine().equals("builder: ok")) a.add("builder"); } catch (Throwable caught) { Quiet.warn("Core.features failed, carrying on with the fallback", caught); }
         return a;
     }
 

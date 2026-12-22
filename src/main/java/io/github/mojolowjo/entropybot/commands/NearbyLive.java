@@ -1,19 +1,20 @@
 package io.github.mojolowjo.entropybot.commands;
 
-import baritone.api.IBaritone;
-import baritone.api.BaritoneAPI;
-import baritone.api.utils.BlockOptionalMetaLookup;
 import io.github.mojolowjo.entropybot.aa.Nearby;
 import io.github.mojolowjo.entropybot.aa.NeedChain.Spot;
 import io.github.mojolowjo.entropybot.aa.StationBlocks;
 import io.github.mojolowjo.entropybot.aa.StationFact;
 import io.github.mojolowjo.entropybot.aa.brain.Tuning;
+import io.github.mojolowjo.entropybot.nav.world.BlockScan;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -22,7 +23,7 @@ import java.util.List;
 import java.util.function.Supplier;
 
 /**
- * simple-tools (0.39.w1): the live side of {@link Nearby}: Baritone's cached world scan (the one its mine process uses) for the
+ * simple-tools (0.39.w1): the live side of {@link Nearby}: our scan of the loaded chunks ({@link BlockScan}) for the
  * nearest tree log and the nearest block of any set (live-facts), the level for the leaves and the block id, the policy for what I may touch.
  * The fallbacks (AA's sightings, the ore index) are passed in by the caller. Results are reused for
  * {@code nearby.cacheMs} while the bot stays within {@code nearby.cacheMove} blocks. Client thread only.
@@ -41,10 +42,10 @@ final class NearbyLive {
 
     NearbyLive(Commands c) { this.c = c; }
 
-    /** Where the last answer came from: "baritone", "sightings" or "none" (for aa status / aa why). */
+    /** Where the last answer came from: "scan", "sightings" or "none" (for aa status / aa why). */
     String lastFrom() { return lastFrom; }
 
-    /** The nearest tree log, Baritone first, else {@code fallback}. */
+    /** The nearest tree log, the loaded chunks first, else {@code fallback}. */
     Spot log(Supplier<Spot> fallback) {
         long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
         int[] me = here();
@@ -57,7 +58,7 @@ final class NearbyLive {
         long t0 = LAPS.now();
         logSpot = Nearby.log(scan(), me, () -> { fell[0] = true; return fallback == null ? null : fallback.get(); });
         if (t0 != 0) LAPS.nearby("log", LAPS.now() - t0);         // job-tick: the tree log lookup
-        lastFrom = logSpot == null ? "none" : fell[0] ? "sightings" : logSpot.unloaded() ? "baritone (its structure fact not loaded yet)" : "baritone";
+        lastFrom = logSpot == null ? "none" : fell[0] ? "sightings" : logSpot.unloaded() ? "scan (its structure fact not loaded yet)" : "scan";
         return logSpot;
     }
 
@@ -95,7 +96,7 @@ final class NearbyLive {
     io.github.mojolowjo.entropybot.aa.core.RenewBudget budget() { return budget; }
 
     /**
-     * live-facts: the nearest block of the set (Nearby.source), Baritone first, else {@code fallback}; cached per set as the
+     * live-facts: the nearest block of the set (Nearby.source), the loaded chunks first, else {@code fallback}; cached per set as the
      * log answer is. D10: a set past its time ({@code nearby.cacheMs}) or its move ({@code nearby.cacheMove}) is scanned again
      * only within this tick's {@link io.github.mojolowjo.entropybot.aa.core.RenewBudget}; otherwise its last answer stands
      * this tick (a fact as of that position and moment, a few blocks of walking old at most; rule 14 prices it rough) and
@@ -194,7 +195,7 @@ final class NearbyLive {
 
     /**
      * station-memory (0.39.z14), station-race (0.39.z17, rule 15): the station fact of a recipe kind (ItemWorth.CRAFT /
-     * SMELT): the known ones nearest first ({@link Nearby#stations}: my placements at any distance, then Baritone's scan),
+     * SMELT): the known ones nearest first ({@link Nearby#stations}: my placements at any distance, then the scan),
      * none, or NOT LOADED (the item data is not in yet). Only a known answer is cached (as the other answers are, and
      * dropped at once by {@link #forget} or a new item data); not loaded and none are asked again every time.
      */
@@ -241,7 +242,7 @@ final class NearbyLive {
 
     /**
      * The deposit leg (owner 2026-10-22): the known containers as a station fact (the same three states and the same one
-     * lookup, {@link Nearby#stationFact}: my own placements at any distance, then Baritone's scan), nearest first. The
+     * lookup, {@link Nearby#stationFact}: my own placements at any distance, then the scan), nearest first. The
      * blocks: the game's chest and barrel tags ({@code c:chests}, {@code c:barrels}) that the item data calls a container.
      */
     StationFact containers() {
@@ -391,20 +392,48 @@ final class NearbyLive {
         return l;
     }
 
+    /** When the last slow-scan line was written (nanoTime), and the slow scans since that got none. */
+    private long slowSaidAt;
+    private int slowUnsaid;
+    private boolean slowSaid;
+
+    /** One line for a scan over {@code nearby.slowScanMs}, at most one every {@code nearby.slowScanEveryS}. */
+    private void saySlow(long ns, List<Block> blocks, BlockScan.Seen seen, int found) {
+        if (ns < Tuning.get("nearby.slowScanMs") * 1e6) return;
+        long now = System.nanoTime();
+        if (slowSaid && now - slowSaidAt < Tuning.get("nearby.slowScanEveryS") * 1e9) {
+            slowUnsaid++;
+            return;
+        }
+        LOG.info("[entropybot] nearby: slow scan, {} ms: {} chunks looked at, {} sections read, {} cells found, for {} blocks ({}); {} more slow since the last line",
+                String.format(java.util.Locale.ROOT, "%.1f", ns / 1e6), seen.chunks, seen.sections, found, blocks.size(), blocks.get(0), slowUnsaid);
+        slowSaid = true;
+        slowSaidAt = now;
+        slowUnsaid = 0;
+    }
+
     private List<int[]> scanFor(List<Block> blocks, int radius) {
         List<int[]> out = new ArrayList<>();
         long t0 = LAPS.now();
         long s0 = System.nanoTime();
         try {
-            IBaritone b = Jobs.baritone();
-            if (b == null || blocks.isEmpty()) return out;
-            var found = BaritoneAPI.getProvider().getWorldScanner().scanChunkRadius(b.getPlayerContext(), new BlockOptionalMetaLookup(blocks),
-                    Tuning.i("nearby.scanMax"), Tuning.i("nearby.scanY"), radius);
-            for (BlockPos q : found) out.add(new int[]{q.getX(), q.getY(), q.getZ()});
-        } catch (RuntimeException | LinkageError e) {
-            io.github.mojolowjo.entropybot.Quiet.warn("nearby: Baritone's world scan failed, the sightings answer instead", e);
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player == null || mc.level == null || blocks.isEmpty()) return out;
+            var level = mc.level;
+            BlockScan.Seen seen = new BlockScan.Seen();
+            long f0 = System.nanoTime();
+            out = BlockScan.find(new BlockScan.Chunks() {
+                @Override public LevelChunkSection[] sections(int cx, int cz) {
+                    LevelChunk c = level.getChunkSource().getChunk(cx, cz, ChunkStatus.FULL, false);
+                    return c == null ? null : c.getSections();
+                }
+                @Override public int minY() { return level.getMinBuildHeight(); }
+            }, BlockScan.feet(mc.player.getX(), mc.player.getY(), mc.player.getZ(), level::getBlockState), new java.util.HashSet<>(blocks), radius, Tuning.i("nearby.scanMax"), seen);
+            saySlow(System.nanoTime() - f0, blocks, seen, out.size());
+        } catch (RuntimeException e) {
+            io.github.mojolowjo.entropybot.Quiet.warn("nearby: the scan of the loaded chunks failed, the sightings answer instead", e);
         } finally {
-            if (t0 != 0) LAPS.nearby("scans", LAPS.now() - t0);     // 0.39.z78 D6: Baritone's own share of a renewal
+            if (t0 != 0) LAPS.nearby("scans", LAPS.now() - t0);     // 0.39.z78 D6: the scan's own share of a renewal
             scanBudget.spend(io.github.mojolowjo.entropybot.Core.INSTANCE.tick(), System.nanoTime() - s0);    // job-tick2
         }
         return out;
@@ -424,9 +453,7 @@ final class NearbyLive {
                 BlockPos q = new BlockPos(x, y, z);
                 if (!mc.level.isLoaded(q)) return false;
                 var st = mc.level.getBlockState(q);
-                boolean ore = io.github.mojolowjo.entropybot.cave.OreSpec.oreId(BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString())
-                        || st.is(net.neoforged.neoforge.common.Tags.Blocks.ORES);      // the ore pass's own test (McChunkReader)
-                return !ore || Mining.fairOk(adim, x, y, z);
+                return !TakeBlocks.isOre(st) || Mining.fairOk(adim, x, y, z);
             }
             @Override public boolean leavesNear(int x, int y, int z, int reach) {
                 BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
@@ -436,7 +463,10 @@ final class NearbyLive {
                 }
                 return false;
             }
-            @Override public boolean allowed(int x, int y, int z) { return c.workAllowed(adim, x, y, z); }
+            // off-baritone step 4: a cell a take gave up is no source until something near it, or the tools, change (TakeFails)
+            @Override public boolean allowed(int x, int y, int z) {
+                return c.workAllowed(adim, x, y, z) && io.github.mojolowjo.entropybot.take.TakeFails.LIVE.why(adim, x, y, z) == null;
+            }
             // 0.39.z60 item 2 (runs Q/R: "collect 4 torch" on placed torches): RULES 16 for a source - BreakPolicy.structure over
             // the cell's structure fact (StructureTable + the ledger), the guard's policy and the level's dimension, the same
             // answer the click (GuardCore) and the path cost (CostAdvisorHook) get
@@ -458,14 +488,7 @@ final class NearbyLive {
             // STRUCTURE_BLOCKS: the owner's areas decide which stations are options (Scan.stationUse asks BreakPolicy.stationUse)
             @Override public io.github.mojolowjo.entropybot.guard.Policy stationPolicy() { return io.github.mojolowjo.entropybot.guard.Guard.INSTANCE.core.policy(); }
             @Override public String stationDim() { return adim; }
-            @Override public int treeCap() {
-                try {
-                    return BaritoneAPI.getSettings().chopComponentMax.value;      // the fork's chop: one tree is at most this many logs
-                } catch (LinkageError e) {
-                    io.github.mojolowjo.entropybot.Quiet.warn("nearby: this Baritone has no chopComponentMax (not the Entropy fork), trees counted uncapped", e);
-                    return Nearby.Scan.super.treeCap();
-                }
-            }
+            @Override public int treeCap() { return Tuning.i("take.treeMax"); }
             @Override public Boolean open(int x, int y, int z) {
                 BlockPos q = new BlockPos(x, y, z);
                 if (!mc.level.isLoaded(q)) return null;

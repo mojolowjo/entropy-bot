@@ -48,9 +48,6 @@ public final class PlanLines {
                 case "get" -> {
                     if (w.length == 3) return new Step.Fetch(w[1], i(w[2]));
                 }
-                case "shelter" -> {
-                    if (w.length == 1) return new Step.Shelter();
-                }
                 case "deposit" -> {
                     if (w.length == 1) return new Step.Deposit();
                 }

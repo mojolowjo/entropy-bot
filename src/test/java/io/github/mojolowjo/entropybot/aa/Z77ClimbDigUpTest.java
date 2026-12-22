@@ -45,13 +45,13 @@ class Z77ClimbDigUpTest {
     static final double MIN_IMPROVEMENT = 0.01;
 
     /** Baritone's best-so-far rule: a node {@code levels} up at {@code perLevel} ticks a level beats the start for this coefficient. */
-    static boolean beatsStart(ReflexGoals.UnderSky g, int startY, int levels, double perLevel, double coefficient) {
+    static boolean beatsStart(io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky g, int startY, int levels, double perLevel, double coefficient) {
         double start = g.heuristic(0, startY, 0);
         double node = g.heuristic(0, startY + levels, 0) + levels * perLevel / coefficient;
         return start - node > MIN_IMPROVEMENT;
     }
 
-    static final ReflexGoals.SkyCells ROCK_TO_49 = new ReflexGoals.SkyCells() {
+    static final io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky.Cells ROCK_TO_49 = new io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky.Cells() {
         @Override public boolean open(int x, int y, int z) { return y >= 50 || y == -9 || y == -8; }
         @Override public boolean sky(int x, int y, int z) { return y >= 50; }
         @Override public boolean hole(int x, int y, int z) { return false; }      // flat ground: no shaft
@@ -76,7 +76,7 @@ class Z77ClimbDigUpTest {
         assertEquals(150, cell, 1e-9);
         double stair = 2 * cell + ActionCosts.WALK_ONE_BLOCK_COST + ActionCosts.JUMP_ONE_BLOCK_COST;
         double pillar = cell + 60 * 3 + ActionCosts.JUMP_ONE_BLOCK_COST;
-        var old = new ReflexGoals.UnderSky(ROCK_TO_49, 49, ActionCosts.JUMP_ONE_BLOCK_COST);      // the heuristic of run CM
+        var old = new io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky(ROCK_TO_49, 49, ActionCosts.JUMP_ONE_BLOCK_COST);      // the heuristic of run CM
         assertEquals(58 * ActionCosts.JUMP_ONE_BLOCK_COST, old.heuristic(0, -9, 0), 1e-9, "Baritone's Y-level cost: 3.17 a level");
         for (double c : COEFFICIENTS) {
             assertFalse(beatsStart(old, -9, 6, stair, c), "run CM: no stair node beats the start at " + c);
@@ -84,7 +84,7 @@ class Z77ClimbDigUpTest {
         }
         double level = ReflexGoals.digLevelTicks(cell);
         assertEquals(3 * 150 + ActionCosts.WALK_ONE_BLOCK_COST + ActionCosts.JUMP_ONE_BLOCK_COST, level, 1e-9);
-        var now = new ReflexGoals.UnderSky(ROCK_TO_49, 49, level);
+        var now = new io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky(ROCK_TO_49, 49, level);
         assertTrue(beatsStart(now, -9, 6, stair, COEFFICIENTS[0]), "a stair level dug up is progress");
         assertTrue(beatsStart(now, -9, 6, pillar, COEFFICIENTS[0]), "a pillar level is progress");
         assertTrue(beatsStart(now, -9, 6, 3 * cell + ActionCosts.WALK_ONE_BLOCK_COST + ActionCosts.JUMP_ONE_BLOCK_COST, COEFFICIENTS[0]),
@@ -99,7 +99,7 @@ class Z77ClimbDigUpTest {
     @Test
     void anOpenColumnKeepsAtLeastBaritonesOwnLevelCost() {
         assertEquals(ActionCosts.WALK_ONE_BLOCK_COST + ActionCosts.JUMP_ONE_BLOCK_COST, ReflexGoals.digLevelTicks(0), 1e-9);
-        assertEquals(ActionCosts.JUMP_ONE_BLOCK_COST, new ReflexGoals.UnderSky(ROCK_TO_49, 49, 0).levelTicks(), 1e-9);
+        assertEquals(ActionCosts.JUMP_ONE_BLOCK_COST, new io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky(ROCK_TO_49, 49, 0).levelTicks(), 1e-9);
     }
 
     /**

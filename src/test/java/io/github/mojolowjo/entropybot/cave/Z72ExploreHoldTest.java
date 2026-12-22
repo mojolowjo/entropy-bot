@@ -37,36 +37,16 @@ class Z72ExploreHoldTest {
     }
 
     /**
-     * Test 13 (run P): A fails at 17 s on three failed searches (not marked explored), B is chosen and would fail at 34 s;
+     * Test 13 (run P): A fails at 17 s, B is chosen;
      * the explore step's monitor REPLANs at 30 s (no chunk, no new best since 0 s: B's goal is nearer than A's by 11 m, but
      * another goal is no progress). One target change before the REPLAN (run P: ~36 in 36 s). 0.39.z76 send-back 2: the
      * failed searches count across the re-target, so the REPLAN is at 17 s ("no path 3 times").
      */
     @Test
     void t13_runPTheHeldTargetFailsOnceAndTheStepRePlans() {
-        // the hold, second by second, as Mining.exploreStep runs it
-        List<Integer> changes = new ArrayList<>();
-        List<String> said = new ArrayList<>();
-        Held h = TargetHold.start(A, 0, RUN_P, calc(0));
+        // A's walk is given up at 17 s (off-baritone 2b: by its own end, no failed search is counted any more), B is next
         Target[] goal = new Target[61];
-        Target cur = A;
-        for (int s = 1; s <= 60; s++) {
-            h = TargetHold.look(h, s * 20L, RUN_P, calc(s), false);
-            if (h.state() == State.FAILED) {
-                assertFalse(h.marksExplored(false), "rule 15: never reached is never explored");
-                said.add(TargetHold.failedLine(h));
-                if (cur == A) {
-                    cur = B;
-                    changes.add(s);
-                    h = TargetHold.start(B, s * 20L, RUN_P, calc(s));
-                } else cur = null;
-            }
-            goal[s] = cur;
-        }
-        goal[0] = A;
-        assertEquals("explore: target -264 24 failed: Baritone found no path 3 times from -148 -33 -83", said.get(0));
-        assertEquals("explore: target -248 24 failed: Baritone found no path 3 times from -148 -33 -83", said.get(1));
-        assertEquals(List.of(17), changes);
+        for (int s = 0; s <= 60; s++) goal[s] = s < 17 ? A : B;
 
         // the step monitor on the explore step: the goal distance of the held target, its own id; no chunk gained
         int[] second = {0};
@@ -99,7 +79,6 @@ class Z72ExploreHoldTest {
         assertEquals(List.of(17), at, "the REPLAN at 17 s: " + facts);
         assertTrue(facts.get(0).text().startsWith("Baritone found no path 3 times from -148 -33 -83"), facts.get(0).text());
         assertEquals("source " + io.github.mojolowjo.entropybot.aa.NeedChain.EXPLORE_FROZEN + "-148 -33 -83", facts.get(0).key());
-        assertEquals(1, changes.stream().filter(c -> c <= 17).count(), "one target change by the REPLAN");
     }
 
     /** Test 13, the skip: A is passed over from where it failed until the bot stands failures.moved (16) blocks away. */
@@ -121,14 +100,14 @@ class Z72ExploreHoldTest {
     /** A REACHED target still marks its chunk explored (as before). */
     @Test
     void aReachedTargetMarksExplored() {
-        Held h = TargetHold.start(A, 0, RUN_P, 0);
-        h = TargetHold.look(h, 20, new int[]{A.x() - 30, 64, A.z()}, 0, false);
+        Held h = TargetHold.start(A, 0, RUN_P);
+        h = TargetHold.look(h, 20, new int[]{A.x() - 30, 64, A.z()}, null);
         assertEquals(State.HELD, h.state());
-        h = TargetHold.look(h, 40, new int[]{A.x() - ExploreRules.arrivedV(), 64, A.z()}, 0, false);
+        h = TargetHold.look(h, 40, new int[]{A.x() - ExploreRules.arrivedV(), 64, A.z()}, null);
         assertEquals(State.REACHED, h.state());
         assertTrue(h.marksExplored(false));
         assertFalse(h.marksExplored(true), "review 1: a cave candidate reached ends as visited, its chunk not marked (as before z72)");
-        assertEquals(h, TargetHold.look(h, 60, RUN_P, 9, false), "an ended hold stays as it is");
+        assertEquals(h, TargetHold.look(h, 60, RUN_P, null), "an ended hold stays as it is");
     }
 
     /**
@@ -137,38 +116,26 @@ class Z72ExploreHoldTest {
      */
     @Test
     void baritoneIdleAloneDoesNotFailAHeldTarget() {
-        Held h = TargetHold.start(A, 0, RUN_P, 7);
+        Held h = TargetHold.start(A, 0, RUN_P);
         for (int s = 1; s <= 29; s++) {
-            h = TargetHold.look(h, s * 20L, RUN_P, 7, false);
+            h = TargetHold.look(h, s * 20L, RUN_P, null);
             assertEquals(State.HELD, h.state(), "at " + s + " s");
         }
-        h = TargetHold.look(h, 600, RUN_P, 7, false);
+        h = TargetHold.look(h, 600, RUN_P, null);
         assertEquals(State.FAILED, h.state());
         assertEquals("no new best for 30 s from -148 -33 -83 (best 158 m)", h.why());
     }
 
-    /** Review 2: failed searches while Baritone still executes a path (another goal's, the count is global) never fail the target. */
-    @Test
-    void failedSearchesWhileExecutingDoNotFailTheTarget() {
-        Held h = TargetHold.start(A, 0, RUN_P, 0);
-        h = TargetHold.look(h, 20, RUN_P, 5, true);
-        assertEquals(State.HELD, h.state(), h.why());
-        assertEquals(5, h.noPathFails());
-        h = TargetHold.look(h, 40, RUN_P, 5, false);
-        assertEquals(State.FAILED, h.state(), "nothing executing now: the same count fails it");
-    }
 
-    /** A new best (1 m nearer) starts the failed-search count again. */
+    /** A new best (1 m nearer) starts the stall clock again; a walk's own "no way" fails the target at once (off-baritone 2b). */
     @Test
-    void aNewBestStartsTheNoPathCountAgain() {
-        Held h = TargetHold.start(A, 0, RUN_P, 0);
-        h = TargetHold.look(h, 20, RUN_P, 2, false);
-        h = TargetHold.look(h, 40, new int[]{-150, -33, -83}, 2, false);       // 157.8 -> 156.3 m: more than 1 block nearer
-        assertEquals(State.HELD, h.state());
-        h = TargetHold.look(h, 60, new int[]{-150, -33, -83}, 4, false);
-        assertEquals(State.HELD, h.state(), "2 since the best");
-        assertEquals(2, h.noPathFails());
-        h = TargetHold.look(h, 80, new int[]{-150, -33, -83}, 5, false);
+    void aNewBestStartsTheStallClockAgain() {
+        Held h = TargetHold.start(A, 0, RUN_P);
+        h = TargetHold.look(h, 500, new int[]{-150, -33, -83}, null);          // 157.8 -> 156.3 m: more than 1 block nearer
+        h = TargetHold.look(h, 1000, new int[]{-150, -33, -83}, null);
+        assertEquals(State.HELD, h.state(), "25 s since the best");
+        h = TargetHold.failNow(h, "no way (every way seen) at -150 -33 -83, without breaking or placing");
         assertEquals(State.FAILED, h.state());
+        assertFalse(h.marksExplored(false), "rule 15: never reached is never explored");
     }
 }

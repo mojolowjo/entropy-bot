@@ -20,7 +20,7 @@ import java.util.List;
  *       the CostAdvisor hook (BreakPolicy.boxes); put once and again every 200 ticks, so a raw "set" cannot refill it.</li>
  *   <li>0.39.z8 (owner 2026-10-22): breaking and placing are never flipped here; each fork process owns them for
  *       its own run.</li>
- *   <li>{@link #restore()} for "stop"; {@link #execute} for raw Baritone commands (a "set" never saves the list).</li>
+ *   <li>{@link #restore()} for "stop".</li>
  * </ul>
  * FIXED_OFF stays in {@link BaritoneHook#enforceSettings} (one owner); restore() calls it too.
  */
@@ -66,12 +66,6 @@ public final class SafetyNet {
         if (st != null && st.value != l) st.value = l;
     }
 
-    /** The protected list back to Baritone's default (empty), for the moment a "set" saves settings.txt. */
-    void resetProtected(Settings s) {
-        Settings.Setting<?> st = s.byLowerName.get("blockstodisallowbreaking");
-        if (st != null) st.reset();
-    }
-
     /** What Baritone holds now: "hash, N", "list, N" or "none (N blocks)" when it isn't ours. */
     public String held() {
         try {
@@ -111,14 +105,6 @@ public final class SafetyNet {
     private static void setFalse(Settings s, String name) {
         Settings.Setting<?> st = s.byLowerName.get(name.toLowerCase());
         if (st != null && st.value instanceof Boolean) ((Settings.Setting<Boolean>) st).value = false;
-    }
-
-    /** A raw Baritone command (the `b` verb): true when Baritone took it. A "set" never saves the protected list. */
-    public boolean execute(IBaritone b, String text) {
-        Settings s = BaritoneAPI.getSettings();
-        return SafetyRules.executeGuarded(text, () -> resetProtected(s), () -> b.getCommandManager().execute(text), () -> {
-            putProtected(s);
-        });
     }
 
     public static IBaritone primary() {

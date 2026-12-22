@@ -15,7 +15,7 @@ import io.github.mojolowjo.entropybot.nav.rules.BlockRules;
 import io.github.mojolowjo.entropybot.nav.rules.BodySnapshot;
 import io.github.mojolowjo.entropybot.nav.rules.SearchContext;
 import io.github.mojolowjo.entropybot.nav.search.Favoring;
-import io.github.mojolowjo.entropybot.nav.search.goals.GoalGetToBlock;
+import io.github.mojolowjo.entropybot.nav.search.goals.Goal;
 import io.github.mojolowjo.entropybot.nav.util.BetterBlockPos;
 import io.github.mojolowjo.entropybot.nav.world.BlockView;
 import io.github.mojolowjo.entropybot.nav.world.LiveBlockView;
@@ -114,21 +114,48 @@ public final class NavPricing {
         try { queue.blockChanged(BetterBlockPos.from(pos), now); } catch (RuntimeException e) { Quiet.warn("NavPricing.blockChanged failed, the kept paths are checked at the next ask", e); }
     }
 
-    /** The kept priced path to stand by {@code cell} from here on, for a trip's next part. */
-    PriceQueue.Offer offer(BlockPos cell) {
+    /** The kept priced path to {@code goal} from here on, for a trip's next part. */
+    PriceQueue.Offer offer(Goal goal) {
         offered++;
-        PriceQueue.Offer o = queue().offer(new GoalGetToBlock(cell));
+        PriceQueue.Offer o = queue().offer(goal);
         if (o.path() != null) offersTaken++;
         return o;
     }
 
-    /** A trip to {@code cell} arrived: its kept path is saved as a route. */
-    void arrived(BlockPos cell) {
-        if (queue != null) queue.walkEnded(new GoalGetToBlock(cell));
+    /** A trip to {@code goal} arrived: its kept path is saved as a route. */
+    void arrived(Goal goal) {
+        if (queue != null) queue.walkEnded(goal);
+    }
+
+    /** Our nav's search threads, for the walk's own search too. */
+    Executor executor() { return world.executor(); }
+
+    /**
+     * Ticks from the feet to the goal by a route of ours, searched off the game thread (off-baritone step 3): infinity when
+     * every way was seen and none leads there, NaN when that is not known. Game thread; null with no player.
+     */
+    public java.util.concurrent.CompletableFuture<Double> ticksTo(io.github.mojolowjo.entropybot.nav.search.goals.Goal goal) {
+        LocalPlayer p = Minecraft.getInstance().player;
+        BetterBlockPos from = start();
+        if (p == null || from == null) return null;
+        LiveRoute r = LiveRoute.of(p, Tuning.i("nav.parkour") != 0, true, true, false, 0);
+        long ms = Tuning.i("nav.searchMs"), failMs = Tuning.i("nav.searchFailMs");
+        return java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            var a = r.plan(from, goal, ms, failMs);
+            var path = a.getPath().orElse(null);
+            if (path != null && goal.isInGoal(path.getDest().x, path.getDest().y, path.getDest().z)) return path.ticksRemainingFrom(0);
+            return a.stop() == io.github.mojolowjo.entropybot.nav.search.Stop.EXHAUSTED ? Double.POSITIVE_INFINITY : Double.NaN;
+        }, executor());
     }
 
     /** Where a search starts now (Baritone's pathStart), or null with no player. */
-    BetterBlockPos start() { return world.start(); }
+    public BetterBlockPos start() { return world.start(); }
+
+    /** Our walks may end with the feet in x y z: something they walk on under it, room for the body (the game thread; off-baritone 2c). */
+    public boolean stands(int x, int y, int z) { return world.stands(x, y, z); }
+
+    /** Why our walks would not break the block at x y z (a fluid beside it, an unsupported falling block ...), or null (the game thread; off-baritone step 4). */
+    public String noBreak(int x, int y, int z) { return world.noBreak(x, y, z); }
 
     /** The live game as the pricing reads it. */
     private final class Live implements PriceWorld {
@@ -144,7 +171,7 @@ public final class NavPricing {
         private long viewTick = -1;
 
         private static boolean parkour() { return Tuning.i("nav.parkour") != 0; }
-        private static boolean walkOnly() { return Tuning.i("nav.hands") == 0; }
+        private static boolean hands() { return Tuning.i("nav.hands") != 0; }
 
         @Override public boolean onGameThread() { return Minecraft.getInstance().isSameThread(); }
 
@@ -157,6 +184,17 @@ public final class NavPricing {
             return p == null || Minecraft.getInstance().level == null ? null : WalkRules.start(rules(), view(), body(p));
         }
 
+        boolean stands(int x, int y, int z) {
+            BlockRules r = rules();
+            BlockView v = view();
+            return v != null && r.canWalkOn(v, x, y - 1, z) && r.canWalkThrough(v, x, y, z) && r.canWalkThrough(v, x, y + 1, z);
+        }
+
+        String noBreak(int x, int y, int z) {
+            BlockView v = view();
+            return v == null ? "no world" : rules().avoidBreakingWhy(v, x, y, z, v.get0(x, y, z));
+        }
+
         @Override public BetterBlockPos feet() {
             LocalPlayer p = Minecraft.getInstance().player;
             return p == null ? null : body(p).feet();
@@ -167,7 +205,7 @@ public final class NavPricing {
         private Priced priced(BlockView v) {
             LocalPlayer p = Minecraft.getInstance().player;
             BodySnapshot b = LiveRoute.body(p);
-            SearchContext c = WalkRules.context(v, b, p.getHealth(), new CostAdvisorHook.Ours(), parkour(), walkOnly());
+            SearchContext c = WalkRules.context(v, b, p.getHealth(), new CostAdvisorHook.Ours(), parkour(), hands(), hands(), io.github.mojolowjo.entropybot.commands.AirLive.budget(p));
             return new Priced(c, PriceStamp.of(c, b, WalkRules.stamp(c)));
         }
 
@@ -189,7 +227,7 @@ public final class NavPricing {
             return view;
         }
 
-        @Override public BlockRules rules() { return WalkRules.rules(parkour(), walkOnly()); }
+        @Override public BlockRules rules() { return WalkRules.rules(parkour(), hands(), hands()); }
 
         @Override public void favour(Favoring f) { WalkRules.hazards(f); }
 

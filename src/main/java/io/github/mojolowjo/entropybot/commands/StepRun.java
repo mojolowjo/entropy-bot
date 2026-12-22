@@ -71,8 +71,11 @@ public final class StepRun {
     /** Every tick: follows the run; an owner verb's end goes to its request. */
     void tick() {
         countDriver();
-        if (!steps.running()) return;
         try (var d = io.github.mojolowjo.entropybot.aa.door.Door.scope(driver)) {
+            AirLive.tick(steps, driving());                                    // off-baritone step 3: air, whoever drives
+            var me = Minecraft.getInstance().player;
+            if (me != null && Core.INSTANCE.tick() % io.github.mojolowjo.entropybot.aa.brain.GameTimes.TPS == 0) TakeBlocks.lookAtTools(me);
+            if (!steps.running()) return;
             Steps.Phase ph = steps.tick(Core.INSTANCE.tick());
             if (ph != Steps.Phase.RUNNING) ended();
         }
@@ -86,7 +89,7 @@ public final class StepRun {
     /** One game tick for whoever drives now (Steps.DRIVEN); the totals said once a minute, so a long dig shows too. */
     private void countDriver() {
         if (Minecraft.getInstance().isPaused()) return;
-        Steps.DRIVEN.tick(steps.stepNow(), driving());
+        Steps.DRIVEN.tick(steps.stepNow(), driving(), c.aaRuntime != null && c.aaRuntime.orderOpen());
         long now = Core.INSTANCE.tick();
         if (now >= drivenSaidAt && now - drivenSaidAt < DRIVEN_SAY_S * io.github.mojolowjo.entropybot.aa.brain.GameTimes.TPS) return;
         drivenSaidAt = now;
@@ -107,7 +110,7 @@ public final class StepRun {
 
     /** Who moves the bot now: a trip of our nav, else Baritone while it paths or a process of its own is in control. */
     private static io.github.mojolowjo.entropybot.aa.moves.DriveCount.By driving() {
-        if (io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.driving()) return io.github.mojolowjo.entropybot.aa.moves.DriveCount.By.NAV;
+        if (io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.driving() || io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.breaking()) return io.github.mojolowjo.entropybot.aa.moves.DriveCount.By.NAV;
         try {
             var b = baritone.api.BaritoneAPI.getProvider().getPrimaryBaritone();
             if (b != null && (b.getPathingBehavior().isPathing() || b.getPathingControlManager().mostRecentInControl().map(x -> x.isActive() && !holds(x)).orElse(false)))

@@ -10,7 +10,6 @@ import io.github.mojolowjo.entropybot.guard.Guard;
 import io.github.mojolowjo.entropybot.guard.MixinFlags;
 import io.github.mojolowjo.entropybot.guard.PolicyRuntime;
 import io.github.mojolowjo.entropybot.guard.PolicyStats;
-import io.github.mojolowjo.entropybot.guard.StripSearch;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.Logger;
@@ -41,10 +40,9 @@ public final class CostAdvisorHook {
      * keep-out box walks out by the shortest way: that box is dear, not impassable, for this calculation).
      */
     public record Token(BreakPolicy.Snapshot snapshot, Intent intent, String dim, BreakPolicy.Where me,
-                        io.github.mojolowjo.entropybot.guard.Policy areas, int[] at, int lavaReach, double lavaPenalty,
-                        StripSearch.Said said, String noBreakBy) {
+                        io.github.mojolowjo.entropybot.guard.Policy areas, int[] at, int lavaReach, double lavaPenalty) {
         public Token(BreakPolicy.Snapshot snapshot, Intent intent, String dim, BreakPolicy.Where me) {
-            this(snapshot, intent, dim, me, null, null, 0, 0, null, null);
+            this(snapshot, intent, dim, me, null, null, 0, 0);
         }
 
         /** The token has keep-out or danger boxes to price (moveMultiplier). */
@@ -167,8 +165,7 @@ public final class CostAdvisorHook {
      * Front door F2: the same policy prices for our own route search ({@code nav/rules/CostAdvisor}), so our routes go
      * round keep-out and danger boxes and price protected blocks as Baritone's do. One per search part: the token is taken
      * when it is built, as the fork takes one per calculation. F2 review: the token pins Intent.TRAVEL (our trip is a
-     * travel, whatever the job's intent on this thread) and takes no strip-search set (a nav part must not consume the
-     * strip probe's summary); a token that cannot be built is counted and leaves a null token (every answer NaN, as
+     * travel, whatever the job's intent on this thread); a token that cannot be built is counted and leaves a null token (every answer NaN, as
      * Direct). A throw while pricing is handed to {@code SearchContext} as a RuntimeException (an Error wrapped), which
      * prices the cell COST_INF and keeps the first failure for the trip's "no route" reason.
      */
@@ -177,8 +174,8 @@ public final class CostAdvisorHook {
 
         private static Token travelToken() {
             try {
-                Token t = begin(false);
-                return new Token(t.snapshot(), Intent.TRAVEL, t.dim(), t.me(), t.areas(), t.at(), t.lavaReach(), t.lavaPenalty(), null, t.noBreakBy());
+                Token t = begin();
+                return new Token(t.snapshot(), Intent.TRAVEL, t.dim(), t.me(), t.areas(), t.at(), t.lavaReach(), t.lavaPenalty());
             } catch (Throwable e) {
                 PolicyRuntime.INSTANCE.stats.error("our advisor begin: " + e);
                 Quiet.warn("CostAdvisorHook.Ours: no policy token, our search plans without the guard's prices this part", e);
@@ -256,11 +253,6 @@ public final class CostAdvisorHook {
 
     /** The token for one calculation: the snapshot, the intent on this thread, the dimension, where the bot is. */
     public static Token begin() {
-        return begin(true);
-    }
-
-    /** F2 review: {@code strip} false (our search) leaves the strip probe's said set and summary alone. */
-    static Token begin(boolean strip) {
         PolicyRuntime pr = PolicyRuntime.INSTANCE;
         String dim = null;
         int[] at = null;
@@ -278,27 +270,7 @@ public final class CostAdvisorHook {
             reach = io.github.mojolowjo.entropybot.guard.LavaNear.reach();
             pen = io.github.mojolowjo.entropybot.guard.LavaNear.penalty();
         } catch (RuntimeException caught) { Quiet.warn("CostAdvisorHook.begin: the lava Tuning could not be read, no lava price this calculation", caught); }
-        // 0.39.z77 mineintent: while a strip runs with its probe on, the search carries its own said set (one line per cell);
-        // 0.39.z77 strip 4: the last search's summary line is said as this one starts
-        return new Token(pr.snapshot(), pr.intentNow(), dim, pr.where(), areas, at, reach, pen,
-                strip ? StripSearch.INSTANCE.forSearch(l -> LOG.info("[entropybot] {}", l)) : null, pr.noBreakBy());
-    }
-
-    /**
-     * 0.39.z77 mineintent: a refused cell during a strip's search, said once per cell per search behind the strip's probe
-     * (StripSearch; off by default); returns COST_INF. Pathfinder thread: the line goes to the log only.
-     */
-    private static double refused(Token t, int x, int y, int z, BlockState state, Intent in, String action, String rule, String reason) {
-        StripSearch ss = StripSearch.INSTANCE;
-        if (!ss.probing()) return COST_INF;
-        try {
-            String block = state == null ? null : net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-            String l = ss.refuse(t == null ? null : t.said(), x, y, z, block, in, action, rule, reason, COST_INF);
-            if (l != null) LOG.info("[entropybot] {}", l);
-        } catch (RuntimeException e) {
-            PolicyRuntime.INSTANCE.stats.error("advisor strip refuse probe: " + e);
-        }
-        return COST_INF;
+        return new Token(pr.snapshot(), pr.intentNow(), dim, pr.where(), areas, at, reach, pen);
     }
 
     /**
@@ -360,16 +332,9 @@ public final class CostAdvisorHook {
         BreakPolicy.Where me = t != null ? t.me() : pr.where();
         // review sent back again (5): asked for a place, the probe line says "place" (not a refused break) and every deny is
         // counted once at the place site (placeCost counted the ask; no second ask here)
-        String verb = bs.verb();
         if (in == null || in == Intent.NONE) {
             bs.earlyDeny(pr.stats, "walking only");
-            return refused(t, x, y, z, state, in, verb, "walking only", null);   // the route map's context
-        }
-        // job-climb: a walk run with breaks off (the trail's pillar leg, PolicyRuntime.noBreaks) refuses every break for its run
-        String nb = t != null ? t.noBreakBy() : pr.noBreakBy();
-        if (nb != null) {
-            bs.earlyDeny(pr.stats, "a no-break run: " + nb);
-            return refused(t, x, y, z, state, in, verb, "no breaks", "a no-break run: " + nb);
+            return COST_INF;   // the route map's context
         }
         // STRUCTURE_BLOCKS (RULES 16): every intent's path refuses the cell BreakPolicy refuses for a structure block
         // (Baritone's blocksToDisallowBreaking stays empty: block types never refuse by themselves, this hook does per cell);
@@ -377,14 +342,14 @@ public final class CostAdvisorHook {
         BreakPolicy.Verdict sv = pr.structureVerdict(s, dim, at, x, y, z);
         if (!sv.allowed()) {
             pr.stats.deny(site, sv.reason());
-            return refused(t, x, y, z, state, in, verb, sv.rule(), sv.reason());
+            return COST_INF;
         }
         // 0.39.z77 keepout (RULES 16): a keep-out / no-break cell is refused for every intent, MINE included (MINE never
         // asks pr.judge below); the snapshot is non-null here (pathStructure refused a null one)
         BreakPolicy.Verdict kv = BreakPolicy.pathProtect(s, dim, x, y, z);
         if (!kv.allowed()) {
             pr.stats.deny(site, kv.reason());
-            return refused(t, x, y, z, state, in, verb, kv.rule(), kv.reason());
+            return COST_INF;
         }
         // lava distance (0.39.z40): a break that opens lava onto the bot (lava in the cell or at a face: the fork burrow's test)
         // is refused for every intent, unless the bot starts this calculation in lava (the reflex's dig-out leg)
@@ -392,19 +357,19 @@ public final class CostAdvisorHook {
         if (io.github.mojolowjo.entropybot.guard.LavaNear.opensLava(lava, x, y, z)
                 && !(t != null && t.at() != null && (lava.at(t.at()[0], t.at()[1], t.at()[2]) || lava.at(t.at()[0], t.at()[1] + 1, t.at()[2])))) {
             pr.stats.deny(site, "the break opens lava");
-            return refused(t, x, y, z, state, in, verb, "lava", "the break opens lava");
+            return COST_INF;
         }
         if (dim == null) {
             if (in != Intent.TRAVEL) return Double.NaN;
             bs.earlyDeny(pr.stats, "no dimension, fail closed for travel");
-            return refused(t, x, y, z, state, in, verb, "no dimension", "fail closed for travel");
+            return COST_INF;
         }
         double wet = wetMult(at, x, y, z);                                        // wetbreak: 1 dry, 5 beside water, 25 deep
         switch (in) {
             case TRAVEL -> {
                 // review sent back again (5): for a place, placeCost asked already: the judge counts its deny only (no second ask)
                 BreakPolicy.Verdict v = pr.judge(site, bs.judgeAsks(),BreakPolicy.Action.BREAK, in, dim, x, y, z, pr.facts(at, dim, x, y, z, false), me, s);
-                return v.allowed() ? v.multiplier() * wet : refused(t, x, y, z, state, in, verb, v.rule(), v.reason());
+                return v.allowed() ? v.multiplier() * wet : COST_INF;
             }
             case MINE -> {
                 // phase 1: mining keeps Baritone's rules, except the owner's: no digging down from in the water
@@ -416,13 +381,13 @@ public final class CostAdvisorHook {
                     // aa-water (1f): the risk from this cell's own depth below the water surface and the air now
                     if (me == null || !me.inWater()) {
                         pr.stats.deny(site, "digging down from in the water");
-                        return refused(t, x, y, z, state, in, verb, "water", "digging down from in the water");
+                        return COST_INF;
                     }
                     int depth = 1 + PolicyRuntime.waterColumn(at, x, y + 1, z);
                     double m = io.github.mojolowjo.entropybot.guard.DrownRisk.breakMult(depth, me.air(), me.pickTier());
                     if (Double.isInfinite(m)) {
                         pr.stats.deny(site, "digging down from in the water");
-                        return refused(t, x, y, z, state, in, verb, "drown risk", "digging down from in the water");
+                        return COST_INF;
                     }
                     return m;                                                // its own drowning price (no double count)
                 }
@@ -481,7 +446,7 @@ public final class CostAdvisorHook {
         Intent in = t != null ? t.intent() : pr.intentNow();
         if (in == null || in == Intent.NONE) {
             pr.stats.deny(PolicyStats.SITE_ASTAR_PLACE, "walking only");     // review sent back again (5): asked, so counted
-            return refused(t, x, y, z, current, in, "place", "walking only", null);
+            return COST_INF;
         }
         if (in == Intent.RESTORE) return Double.NaN;
         try {
@@ -490,7 +455,7 @@ public final class CostAdvisorHook {
             BreakPolicy.Where me = t != null ? t.me() : pr.where();
             // review sent back (5): a travel place refused here was asked above, so its deny is counted too
             if ((dim == null || s == null) && in == Intent.TRAVEL) pr.stats.deny(PolicyStats.SITE_ASTAR_PLACE, "no dimension or snapshot, fail closed for travel");
-            if (dim == null || s == null) return in == Intent.TRAVEL ? refused(t, x, y, z, current, in, "place", "no dimension or snapshot", "fail closed for travel") : Double.NaN;
+            if (dim == null || s == null) return in == Intent.TRAVEL ? COST_INF : Double.NaN;
             // job-refusal-fact (worlds run 3 w072, the fork's MovementPillar: it prices only this place at its feet cell, then
             // clicks the rail there): a place into a cell that holds a block first needs that block broken; when that break
             // is refused the place is refused too, so the plan and the click agree. Review: it asks the one break decision
@@ -502,12 +467,12 @@ public final class CostAdvisorHook {
             if (placeNeedsRefusedBreak(token, dimIfNoToken, x, y, z, current, at)) return COST_INF;
             BreakPolicy.Verdict v = BreakPolicy.judge(s, new BreakPolicy.Ask(BreakPolicy.Action.PLACE, in, dim, x, y, z, pr.placeFacts(at, dim, x, y, z), me));
             // the click veto (Guard.vetoPolicyPlace) asks the same policy with the same intent, so a deny here is a deny there
-            if (!v.allowed()) { pr.stats.deny(PolicyStats.SITE_ASTAR_PLACE, v.reason()); return refused(t, x, y, z, current, in, "place", v.rule(), v.reason()); }
+            if (!v.allowed()) { pr.stats.deny(PolicyStats.SITE_ASTAR_PLACE, v.reason()); return COST_INF; }
             double wet = 1;
             // aa-water (1f): placing into a water cell while I am in the water costs its drowning risk (cell depth, air now)
             if (me != null && me.inWater() && current != null && PolicyRuntime.fluidOf(current) == BreakPolicy.Fluid.WATER) {
                 wet = io.github.mojolowjo.entropybot.guard.DrownRisk.placeMult(PolicyRuntime.waterColumn(at, x, y, z), me.air());
-                if (Double.isInfinite(wet)) { pr.stats.deny(PolicyStats.SITE_ASTAR_PLACE, "placing under water: no air to come back"); return refused(t, x, y, z, current, in, "place", "drown risk", "placing under water: no air to come back"); }
+                if (Double.isInfinite(wet)) { pr.stats.deny(PolicyStats.SITE_ASTAR_PLACE, "placing under water: no air to come back"); return COST_INF; }
             }
             return baritoneCost * v.multiplier() * wet;
         } catch (Throwable e) {

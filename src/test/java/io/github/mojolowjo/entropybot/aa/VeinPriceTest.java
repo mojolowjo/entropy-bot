@@ -35,9 +35,6 @@ class VeinPriceTest {
         assertTrue(a.ok() && b.ok(), a.why() + " / " + b.why());
         assertTrue(b.seconds() > a.seconds(), a.seconds() + " vs " + b.seconds());
         assertTrue(t.lines(0).stream().anyMatch(l -> l.contains("2 of 34 blocks exposed, 32 charged a cover break")), String.join("\n", t.lines(0)));
-        Tuning.set("collect.veinKeepsGoing", 0);
-        NeedChain.Chain off = NeedChain.resolve("coal", 34, ScenariosTest.w(bag, true, true, Map.of("coal", List.of(buried))));
-        assertEquals(a.seconds(), off.seconds(), 1e-9, "off: priced as before");
     }
 
     /** Review: a covered spot's own block is paid by its dig, not charged again; unknown exposure charges nothing (rule 15). */

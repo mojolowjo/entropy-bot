@@ -161,7 +161,7 @@ class PilotTest {
         p.start(south(2, 2), "r");
         w.hole(0, 1);
         Pilot.Act a = tick(p, 0.5);
-        assertEquals("r: move 1 (traverse_south 0 64 0 to 0 64 1) failed: needs a block placed at 0 63 1 and the bag has no full block", a.ended());
+        assertEquals("r: move 1 (traverse_south 0 64 0 to 0 64 1) failed: needs a block placed at 0 63 1: the bag has no full block", a.ended());
     }
 
     @Test

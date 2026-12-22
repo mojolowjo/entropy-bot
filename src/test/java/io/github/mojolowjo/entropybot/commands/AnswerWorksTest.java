@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class AnswerWorksTest {
     static final PlanNodes.Fact IRON = new PlanNodes.Fact("seen", "minecraft:raw_iron");
-    static final NeedChain.PathKey KEY = new NeedChain.PathKey(59, 13, 35, 20, false);
+    static final NeedChain.PathKey KEY = new NeedChain.PathKey(59, 13, 35, 20, io.github.mojolowjo.entropybot.aa.PathPrice.End.BESIDE);
     static final PlanNodes.Fact WALK = new PlanNodes.Fact("price", KEY);
 
     static NeedChain.Spot spot(int x, int y, int z) { return new NeedChain.Spot(x, y, z, 20, "minecraft:iron_ore", 4, "minecraft:raw_iron", 0, false, 0, null, 0); }
@@ -76,7 +76,7 @@ class AnswerWorksTest {
         String why = AnswerWorks.check(PLAN, USES, BAG, kept(), now, 0);
         assertNotNull(why);
         assertTrue(why.contains("59 13 35 is unreachable"), why);
-        PlanNodes.Fact loser = new PlanNodes.Fact("price", new NeedChain.PathKey(80, 12, 30, 40, false));
+        PlanNodes.Fact loser = new PlanNodes.Fact("price", new NeedChain.PathKey(80, 12, 30, 40, io.github.mojolowjo.entropybot.aa.PathPrice.End.BESIDE));
         Map<PlanNodes.Fact, Object> k = kept();
         k.put(loser, PathPrice.Answer.priced(new PathPrice.Walk(30, 0, 0, Map.of())));
         Map<PlanNodes.Fact, Object> n = kept();

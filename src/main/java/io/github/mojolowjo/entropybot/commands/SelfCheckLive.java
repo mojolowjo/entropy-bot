@@ -144,17 +144,12 @@ public final class SelfCheckLive implements ConfirmGate.Facts {
                     if (b == null || Math.abs(b[3] - b[0]) + 1 < 7 || Math.abs(b[5] - b[2]) + 1 < 7 || Math.abs(b[4] - b[1]) + 1 < 5) continue;
                     if (Math.abs(b[3] - b[0]) > 64 || Math.abs(b[5] - b[2]) > 64) continue;       // a big base area, not a house
                     List<String> miss = new ArrayList<>();
-                    for (String s : io.github.mojolowjo.entropybot.camp.HousePlan.STATIONS) if (!CampCommands.insideHas(lv, b, s)) miss.add(s.replace('_', ' '));
-                    if (!miss.isEmpty()) f.add(new SelfCheck.Finding("house:" + a.name, "the main area " + a.name + " has no " + String.join(", ", miss) + " inside", "house " + a.name));
+                    for (String s : io.github.mojolowjo.entropybot.camp.StationBlocks.STATIONS) if (!CampCommands.insideHas(lv, b, s)) miss.add(s.replace('_', ' '));
+                    if (!miss.isEmpty()) f.add(new SelfCheck.Finding("house:" + a.name, "the main area " + a.name + " has no " + String.join(", ", miss) + " inside", "aa want " + miss.get(0).replace(' ', '_')));
                 }
             }
         } catch (RuntimeException e) {
             f.add(new SelfCheck.Finding("housecheck", "couldn't check the house areas: " + e, "area list"));
-        }
-        try {
-            f.addAll(BuilderDig.findings());               // 0.29.0: dig via baritone needs the builder
-        } catch (RuntimeException e) {
-            f.add(new SelfCheck.Finding("builder", "couldn't check Baritone's builder: " + e, "status"));
         }
         try {
             f.addAll(RestoreLive.INSTANCE.findings());      // P1: the restore hook, restore.json, blocks waiting, build hints

@@ -87,7 +87,6 @@ class ConfirmGateTest {
         ConfirmGate c = gate();
         runs(c.gate(O, "build clear confirm", false, 0), "build clear");
         runs(c.gate(O, "stripmine reset confirm", false, 0), "stripmine reset");
-        runs(c.gate(O, "dig 0 0 0 20 20 20 ores confirm", false, 0), "dig 0 0 0 20 20 20 ores");
         // area remove keeps its own word
         runs(c.gate(O, "area del base confirm", false, 0), "area del base confirm");
     }
@@ -102,13 +101,9 @@ class ConfirmGateTest {
     }
 
     @Test
-    void digsOver1000AskSmallOnesDont() {
+    void smallDigsDontAsk() {
         ConfirmGate c = gate();
-        runs(c.gate(O, "dig 0 0 0 9 9 9", false, 0), "dig 0 0 0 9 9 9");             // 1000 exactly
-        ConfirmGate.Gate g = c.gate(O, "dig 0 0 0 9 9 10", false, 0);                    // 1100
-        asks(g);
-        assertTrue(g.reply().contains("1100 blocks"), g.reply());
-        runs(c.gate(O, "confirm", false, 10), "dig 0 0 0 9 9 10");
+        runs(c.gate(O, "dig 0 0 0 9 9 9", false, 0), "dig 0 0 0 9 9 9");             // asks nothing; the dig itself refuses over dig.maxCells
         runs(c.gate(O, "dig 1 2 3", false, 0), "dig 1 2 3");                             // dig's own usage answers
         runs(c.gate(O, "dig 5 60 5 4 60 4 force", false, 0), "dig 5 60 5 4 60 4 force");
         assertEquals(1100, ConfirmGate.digVolume(Texts.words("9 9 10 0 0 0")));
@@ -173,7 +168,7 @@ class ConfirmGateTest {
         ConfirmGate c = gate();
         runs(c.gate(O, "build clear then deposit confirm", false, 0), "build clear then deposit");
         runs(c.gate(O, "deposit then build clear confirm", false, 0), "deposit then build clear");
-        runs(c.gate(O, "build clear then dig 0 0 0 20 20 20 confirm", false, 0), "build clear then dig 0 0 0 20 20 20");
+        runs(c.gate(O, "build clear then dig 0 0 0 1 1 1 confirm", false, 0), "build clear then dig 0 0 0 1 1 1");
         runs(c.gate(O, "dig 0 0 0 1 1 1 confirm then deposit", false, 0), "dig 0 0 0 1 1 1 then deposit");
         runs(c.gate(O, "build clear then area del base confirm", false, 0), "build clear then area del base confirm");
         assertFalse(c.waiting(O, 0));
@@ -205,11 +200,10 @@ class ConfirmGateTest {
     void aDigOverTheCapErrorsBeforeAsking() {
         ConfirmGate c = gate();
         ConfirmGate.Gate g = c.gate(O, "dig 0 0 0 99 99 99", false, 0);                   // 1,000,000
-        assertEquals("error: that box is too big (20000 blocks max)", g.reply());
+        assertEquals(DigCommands.tooBig(1_000_000), g.reply());
         assertFalse(c.waiting(O, 0));
-        assertTrue(c.gate(O, "dig 0 0 0 99 99 99 confirm", false, 0).reply().startsWith("error: that box is too big"));
-        assertTrue(c.gate(O, "deposit then dig 0 0 0 99 99 99", false, 0).reply().startsWith("error: that box is too big"));
-        asks(c.gate(O, "dig 0 0 0 19 19 49", false, 0));                                    // 20000 exactly: asks
+        assertTrue(c.gate(O, "dig 0 0 0 99 99 99 confirm", false, 0).reply().startsWith("error: digs over 64 blocks are out"));
+        assertTrue(c.gate(O, "deposit then dig 0 0 0 99 99 99", false, 0).reply().startsWith("error: digs over 64 blocks are out"));
     }
 
     // 0.30.0: "stone" is the quarry's word, never an area (dig stone 24 answered "no area called stone")

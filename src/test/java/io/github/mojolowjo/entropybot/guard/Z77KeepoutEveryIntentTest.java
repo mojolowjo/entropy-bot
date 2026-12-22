@@ -21,42 +21,17 @@ class Z77KeepoutEveryIntentTest {
             + "{\"name\":\"camp\",\"x1\":100,\"z1\":0,\"x2\":140,\"z2\":40}]}";
     static final Snapshot SP = Snapshot.of(Policy.parse(POLICY), false);
 
-    /** What CostAdvisorHook.refused writes for a refused break during a strip's search (its probe on). */
-    static String probeLine(StripSearch ss, StripSearch.Said said, int x, int y, int z, Intent in, Verdict v) {
-        return ss.refuse(said, x, y, z, "minecraft:stone", in, "break", v.rule(), v.reason(), 1e6);
-    }
-
     @Test
-    void aStripUnderMineRefusesTheNextCellInsideAKeepOutAndTheProbeNamesIt() {
-        StripSearch ss = new StripSearch();
-        ss.begin(new StripSearch.Store() {
-            Intent i = Intent.TRAVEL; String by = "default";
-            @Override public Intent intent() { return i; }
-            @Override public String by() { return by; }
-            @Override public void set(Intent n, String b) { i = n; by = b; }
-        }, true);
-        ss.focus(new int[]{5, -20, 5});                     // the strip's next cell (0.39.z77 strip 4: only it and its neighbours print)
-        StripSearch.Said said = ss.forSearch();
-
+    void aKeepOutAndANoBreakCellAreRefusedAndPricedAsNeverThrough() {
         Verdict ko = BreakPolicy.pathProtect(SP, OW, 5, -20, 5);
         assertFalse(ko.allowed(), "keep-out: refused");
         assertTrue(Double.isInfinite(ko.multiplier()), "priced as never through");
         assertEquals("keep-out", ko.rule());
         assertEquals("in neighbour (keep-out)", ko.reason());
-        assertEquals("probe strip refuse: 5 -20 5 minecraft:stone: mine break keep-out (in neighbour (keep-out)) cost inf",
-                probeLine(ss, said, 5, -20, 5, Intent.MINE, ko));
 
         Verdict nb = BreakPolicy.pathProtect(SP, OW, 55, -20, 5);
         assertFalse(nb.allowed(), "no-break: refused");
         assertEquals("no-break", nb.rule());
-        ss.focus(new int[]{55, -20, 5});
-        assertEquals("probe strip refuse: 55 -20 5 minecraft:stone: mine break no-break (in garden (no-break)) cost inf",
-                probeLine(ss, ss.forSearch(), 55, -20, 5, Intent.MINE, nb));
-        ss.end(new StripSearch.Store() {
-            @Override public Intent intent() { return Intent.MINE; }
-            @Override public String by() { return StripSearch.BY; }
-            @Override public void set(Intent n, String b) {}
-        });
     }
 
     @Test

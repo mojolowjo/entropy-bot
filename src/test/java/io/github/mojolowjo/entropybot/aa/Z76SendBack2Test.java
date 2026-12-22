@@ -35,15 +35,17 @@ class Z76SendBack2Test {
 
     // ---- (a) the band walk ----
 
-    /** A provider that records which asks wanted the feet IN the cell (priceInto) and which stand by it (price). */
+    /** A provider that records which asks wanted the feet IN the cell (priceInto), which its level (priceLevel) and which stand by it (price). */
     static final class Asks implements PathPrice {
         final List<String> by = new ArrayList<>(), into = new ArrayList<>();
+        final List<Integer> level = new ArrayList<>();
         @Override public Answer price(int x, int y, int z, double dist) { by.add(x + "," + y + "," + z); return Answer.priced(new Walk(FakePaths.walkS(dist))); }
         @Override public Answer priceInto(int x, int y, int z, double dist) { into.add(x + "," + y + "," + z); return Answer.priced(new Walk(FakePaths.walkS(dist))); }
+        @Override public Answer priceLevel(int y, double dist) { level.add(y); return Answer.priced(new Walk(FakePaths.walkS(dist))); }
     }
 
     /**
-     * Run AN's base dig "to y 56..56" from the feet at y 60: the band walk is asked as the feet IN the band's cell (0 56 0),
+     * Run AN's base dig "to y 56..56" from the feet at y 60: the band walk is asked as the feet on the band's level (y 56, any column),
      * never as "stand by it" (that goal is reached from y 57, outside a one-high band); the tree's walk stays a stand-by ask.
      */
     @Test
@@ -56,7 +58,7 @@ class Z76SendBack2Test {
         Chain c = NeedChain.resolve("diamond", 1, w);
         assertTrue(c.steps().stream().anyMatch(s -> s instanceof Step.ToBand), c.steps().toString());
         assertEquals(new Step.ToBand(56, 56).target(60), 56);
-        assertTrue(pp.into.contains("0,56,0"), "the band cell asked as feet-in: " + pp.into + " / by " + pp.by);
+        assertTrue(pp.level.contains(56), "the band's level asked: " + pp.level + " / in " + pp.into + " / by " + pp.by);
         assertFalse(pp.by.contains("0,56,0"), "never as stand-by: " + pp.by);
     }
 
@@ -124,22 +126,6 @@ class Z76SendBack2Test {
         assertEquals("12 60 3", k.spot(), c.steps().toString());
         assertEquals(new Step.Collect("cobblestone", 3), k, "the spot is not the step's identity");
         assertEquals("collect cobblestone 3", k.text());
-    }
-
-    /**
-     * Run AP: the collect started 75 m from its priced spot; Baritone's mine walked away. Leaving: farther than 75 + 16
-     * (failures.moved) from the spot - at 92 m it ended, at 90 it was still on; walking to it (60 m) is no leaving.
-     */
-    @Test
-    void c_aMineWalkingAwayFromTheSpotEnds() {
-        Step.Collect k = new Step.Collect("oak_planks", 11, new int[]{75, 64, 0});
-        int[] start = {0, 64, 0};
-        double d0 = k.dist(start);
-        assertEquals(75, d0, 1e-9);
-        assertFalse(k.leftSpot(new int[]{15, 64, 0}, d0, 16), "60 m from it: on the way");
-        assertFalse(k.leftSpot(new int[]{-15, 64, 0}, d0, 16), "90 m: within failures.moved of the start's distance");
-        assertTrue(k.leftSpot(new int[]{-17, 64, 0}, d0, 16), "92 m: gone away");
-        assertFalse(new Step.Collect("oak_planks", 11).leftSpot(new int[]{-1000, 64, 0}, Double.NaN, 16), "no spot named: never (rule 15)");
     }
 
     // ---- (d) a throw inside a step ----

@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 0.39.z76 surface (runs AK, AL, AO: every walk-up target "surface at x -64 z"; SightingsRuntime's roof and cave-side
  * checks read the same -64): one answer for the surface height from the heightmaps the client has - MOTION_BLOCKING,
  * walked down past leaves - and "not known" (rule 15) where the client's chunk holds no data, never the world's bottom.
- * Plus the review fix: the running band walk is told and protected by its own "in:x,y,z" key.
+ * Plus the review fix: the running band walk is told and protected by its own key ("lvl:56").
  */
 class Z76SurfaceTest {
     @AfterEach
@@ -47,7 +47,7 @@ class Z76SurfaceTest {
         assertTrue(SurfaceHeight.known(MIN + 1));
     }
 
-    /** Review: the running band walk is "in:x,y,z" (feet IN the band's cell), told and spared by that key, not "x,y,z". */
+    /** Review: the running band walk is "lvl:56" (the feet on that level), told and spared by that key, not "x,y,z". */
     @Test
     void theRunningBandWalkKeepsItsOwnKey() {
         int[] feet = {5, 60, 7};
@@ -60,10 +60,10 @@ class Z76SurfaceTest {
         run.start("goal.torch", List.of(new Step.ToBand(56, 56)), 0, null);
         Steps.Ahead a = run.ahead();
         assertNotNull(a);
-        assertTrue(a.into(), "the band walk's feet end IN its cell");
+        assertEquals(PathPrice.End.LEVEL, a.end(), "the band walk's feet end on its level");
         assertArrayEquals(new int[]{5, 56, 7}, a.cell());
-        String key = AskSweep.key(5, 56, 7, a.into());
-        assertEquals("in:5,56,7", key);
+        String key = AskSweep.key(5, 56, 7, a.end());
+        assertEquals("lvl:56", key);
         List<AskSweep.Ask> pending = List.of(new AskSweep.Ask(key, new int[]{5, 90, 7}));
         assertEquals(List.of(), AskSweep.due(pending, Set.of(), Set.of(key), new int[]{5, 60, 7}, 16, key), "the running band walk is never withdrawn");
         assertEquals(List.of(key), AskSweep.due(pending, Set.of(), Set.of(key), new int[]{5, 60, 7}, 16, "5,56,7"), "a stand-by key would not have spared it");
@@ -73,6 +73,6 @@ class Z76SurfaceTest {
             @Override public void cancel(String why) {}
         });
         walk.start("goal.torch", List.of(new Step.Walk(1, 64, 2, 0)), 0, null);
-        assertFalse(walk.ahead().into(), "a plain walk stands by its cell");
+        assertEquals(PathPrice.End.BESIDE, walk.ahead().end(), "a plain walk stands by its cell");
     }
 }

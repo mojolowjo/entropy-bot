@@ -521,7 +521,8 @@ public final class NeedChain {
      * is priced from it; not known: the ToBand step as before z69 (unpriced, said).
      */
     public record WhereFacts(Function<String, io.github.mojolowjo.entropybot.aa.brain.GenWhere.Fact> of, java.util.function.Supplier<Surface> surface,
-                             java.util.function.Supplier<int[]> feet, java.util.function.Supplier<io.github.mojolowjo.entropybot.aa.brain.GenWhere.Base> base) {
+                             java.util.function.Supplier<int[]> feet, java.util.function.Supplier<io.github.mojolowjo.entropybot.aa.brain.GenWhere.Base> base,
+                             java.util.function.Supplier<Integer> lowest) {
         public static final WhereFacts NONE = new WhereFacts(w -> null, () -> null);
 
         public WhereFacts(Function<String, io.github.mojolowjo.entropybot.aa.brain.GenWhere.Fact> of, java.util.function.Supplier<Surface> surface) {
@@ -534,12 +535,22 @@ public final class NeedChain {
             this(of, surface, feet, null);
         }
 
-        /** 0.39.z74 item 4: {@code base} - this dimension's base block (GenWhere.Base, from its noise settings); null: not known. */
+        /** No lowest level known: nothing is held above the world's floor (the tests' worlds without one). */
+        public WhereFacts(Function<String, io.github.mojolowjo.entropybot.aa.brain.GenWhere.Fact> of, java.util.function.Supplier<Surface> surface,
+                          java.util.function.Supplier<int[]> feet, java.util.function.Supplier<io.github.mojolowjo.entropybot.aa.brain.GenWhere.Base> base) {
+            this(of, surface, feet, base, null);
+        }
+
+        /**
+         * 0.39.z74 item 4: {@code base} - this dimension's base block (GenWhere.Base, from its noise settings); null: not known.
+         * off-baritone step 1a: {@code lowest} - the lowest level the feet can be on here (cave/LowestFeet); null: not known.
+         */
         public WhereFacts {
             if (of == null) of = w -> null;
             if (surface == null) surface = () -> null;
             if (feet == null) feet = () -> null;
             if (base == null) base = () -> null;
+            if (lowest == null) lowest = () -> null;
         }
     }
 
@@ -764,7 +775,7 @@ public final class NeedChain {
         public World withFeetAt(int[] pos, java.util.function.Supplier<Surface> surface) {
             if (pos == null || where == null) return this;
             int[] p = pos.clone();
-            return withWhere(new WhereFacts(where.of(), surface == null ? where.surface() : surface, () -> p, where.base()));
+            return withWhere(new WhereFacts(where.of(), surface == null ? where.surface() : surface, () -> p, where.base(), where.lowest()));
         }
 
         /**
@@ -1850,7 +1861,7 @@ public final class NeedChain {
     }
 
     /** 0.39.z78 D6: a walk's ask as a fact's key (x y z, the straight metres the chain gave, the feet in the cell or by it). */
-    public record PathKey(int x, int y, int z, double dist, boolean into) {}
+    public record PathKey(int x, int y, int z, double dist, PathPrice.End end) {}
 
     /**
      * 0.39.z78 D6: the World one resolve reads, each answer told to the open node ({@link PlanNodes.Run#read}) - the
@@ -1890,7 +1901,8 @@ public final class NeedChain {
             path = w.path() == null ? null : new Recorded(w.path());
             WhereFacts wf = w.where();
             where = new WhereFacts(k -> rec("where", k, wf.of().apply(k)), () -> rec("surface", null, wf.surface().get()),
-                    () -> rec("feet", null, wf.feet().get()), () -> rec("base", null, wf.base().get()));
+                    () -> rec("feet", null, wf.feet().get()), () -> rec("base", null, wf.base().get()),
+                    () -> rec("lowest", null, wf.lowest().get()));
         }
 
         private <T> T rec(String field, Object key, T v) {
@@ -1958,6 +1970,7 @@ public final class NeedChain {
                 case "surface" -> w.where().surface().get();
                 case "feet" -> w.where().feet().get();
                 case "base" -> w.where().base().get();
+                case "lowest" -> w.where().lowest().get();
                 case "path provider" -> p != null;
                 case "horizon" -> w.horizonBlocks();
                 case "held" -> w.held();
@@ -1968,7 +1981,7 @@ public final class NeedChain {
                 case "furnaceNear" -> w.furnaceNear();
                 case "price" -> {
                     PathKey q = (PathKey) k;
-                    yield p == null ? null : q.into() ? p.priceInto(q.x(), q.y(), q.z(), q.dist()) : p.price(q.x(), q.y(), q.z(), q.dist());
+                    yield p == null ? null : p.price(q.end(), q.x(), q.y(), q.z(), q.dist());
                 }
                 case "estimate" -> { List<Integer> q = (List<Integer>) k; yield p == null ? null : p.estimate(q.get(0), q.get(1), q.get(2)); }
                 case "rank" -> rankView(p, (List<List<Integer>>) k);
@@ -1993,9 +2006,11 @@ public final class NeedChain {
 
             Recorded(PathPrice p) { this.p = p; }
 
-            @Override public Answer price(int x, int y, int z, double dist) { return rec("price", new PathKey(x, y, z, dist, false), p.price(x, y, z, dist)); }
+            @Override public Answer price(int x, int y, int z, double dist) { return rec("price", new PathKey(x, y, z, dist, End.BESIDE), p.price(x, y, z, dist)); }
 
-            @Override public Answer priceInto(int x, int y, int z, double dist) { return rec("price", new PathKey(x, y, z, dist, true), p.priceInto(x, y, z, dist)); }
+            @Override public Answer priceInto(int x, int y, int z, double dist) { return rec("price", new PathKey(x, y, z, dist, End.INTO), p.priceInto(x, y, z, dist)); }
+
+            @Override public Answer priceLevel(int y, double dist) { return rec("price", new PathKey(0, y, 0, dist, End.LEVEL), p.priceLevel(y, dist)); }
 
             @Override public double estimate(int x, int y, int z) { return rec("estimate", List.of(x, y, z), p.estimate(x, y, z)); }
 
@@ -4640,7 +4655,9 @@ public final class NeedChain {
         for (var pk : where.peaks(false)) {
             String drop = io.github.mojolowjo.entropybot.cave.BandPrice.peakDrop(pk.y(), surfaceY);
             if (drop != null) { outs.add(drop); continue; }
-            ys.add(io.github.mojolowjo.entropybot.cave.BandPrice.digY(pk.y(), fromY));
+            // off-baritone step 1a: never under the lowest level the feet can be on (15 of 19 failed digs of the item 02
+            // games were asked for the bedrock floor); its ore is read at the level dug
+            ys.add(io.github.mojolowjo.entropybot.cave.LowestFeet.hold(io.github.mojolowjo.entropybot.cave.BandPrice.digY(pk.y(), fromY), c.w.where().lowest().get()));
         }
         for (int py : ys) {
             record P(int y) {}
@@ -4722,7 +4739,7 @@ public final class NeedChain {
         String atBand;
         if (near != null) {
             c.addS(lw.seconds());                              // job-band2: the walk from the dig's end to the lip, priced
-            if (!near.inside() && !near.targets().isEmpty()) { int[] t = near.targets().get(0); c.steps.add(new Step.ToCave(t[0], t[1], t[2])); }
+            if (!insideThen(c.steps, near) && !near.targets().isEmpty()) { int[] t = near.targets().get(0); c.steps.add(new Step.ToCave(t[0], t[1], t[2])); }
             c.steps.add(new Step.Cave(near.x(), near.y(), near.z(), near.family(), n, (int) Math.max(1, Math.ceil(Tuning.get("cave.exploreMinutes")))));
             c.bag.merge(item, lack, Integer::sum);             // a priced way: the need is met by its end (as the cave way)
             atBand = "then the cave at " + near.x() + " " + near.y() + " " + near.z() + " (" + Math.round(near.dist()) + " m, its cells near y " + by + "; " + lw.line() + ")";
@@ -5332,6 +5349,21 @@ public final class NeedChain {
         return true;
     }
 
+    /**
+     * Off-baritone 2c (games/06-diamonds 22:53:25: the plan walked from the cave's inside to iron at 0 21 27 and home to
+     * 0 67 4 to craft, then caved "from inside" with no walk to the lip, and the caving step began on the surface): whether
+     * the feet are inside this cave when its step starts. No step before it moves the bot: as now; the last one that moves it
+     * is a caving of the same cave: yes; any other: no. Pure.
+     */
+    static boolean insideThen(List<Step> before, CaveWay cw) {
+        for (int i = before.size() - 1; i >= 0; i--) {
+            Step s = before.get(i);
+            if (s instanceof Step.Cave k) return k.x() == cw.x() && k.y() == cw.y() && k.z() == cw.z();
+            if (!(s instanceof Step.TakeNear) && !placesHere(List.of(s))) return false;
+        }
+        return cw.inside();
+    }
+
     private static String roomWalk(Ctx c, String item) {
         String here = c.w.rooms().hereFailed();
         List<Spot> cells = new ArrayList<>(c.w.rooms().cells());
@@ -5422,10 +5454,10 @@ public final class NeedChain {
      * (the world's {@link PathPrice}, each spot once a pass) or no price: a walk that is not known sets {@code c.fail} (the
      * way cannot be picked; the chain picks among the ways whose walks are known and the ways without one).
      */
-    private static Walked walk(Ctx c, int x, int y, int z, double dist) { return walk(c, x, y, z, dist, false); }
+    private static Walked walk(Ctx c, int x, int y, int z, double dist) { return walk(c, x, y, z, dist, PathPrice.End.BESIDE); }
 
-    /** 0.39.z76 send-back 2: {@code into} - the feet end in the cell (the band walk, {@link PathPrice#priceInto}), not by it. */
-    private static Walked walk(Ctx c, int x, int y, int z, double dist, boolean into) {
+    /** {@code end}: by the cell, the feet in it (the walk up to the surface), or anywhere on its level (the dig down; x and z only name the feet's column in the notes). */
+    private static Walked walk(Ctx c, int x, int y, int z, double dist, PathPrice.End end) {
         if (c.down != null) {
             // 0.39.z75 item 1 (rule 15, rule 18; D4 1: the fork's priced path starts at the feet, never at a cell the chain
             // will reach later): a walk after the leg to another level is from where that leg leaves the bot - not priced,
@@ -5436,12 +5468,12 @@ public final class NeedChain {
             c.fail = out.fail();
             return out;
         }
-        String key = (into ? "in:" : "") + x + "," + y + "," + z;
+        String key = end == PathPrice.End.LEVEL ? "lvl:" + y : (end == PathPrice.End.INTO ? "in:" : "") + x + "," + y + "," + z;
         Walked out = c.walk(key);
         if (out != null) walkNote(c, x, y, z, dist, "priced before in this pass", out);
         else {
             PathPrice pp = c.w.path();
-            PathPrice.Answer a = pp == null ? PathPrice.Answer.none("no path provider") : into ? pp.priceInto(x, y, z, dist) : pp.price(x, y, z, dist);
+            PathPrice.Answer a = pp == null ? PathPrice.Answer.none("no path provider") : pp.price(end, x, y, z, dist);
             out = estimateFloor(walked(a), dist);     // z76 send-back 3 review (rule 18): an estimate never beats the straight walk
             // 0.39.z77 round fix 2 (run BH): stood twice here with this walk still not known - it drops for the order (no
             // estimate, rule 15: never a price, never a third stand); the other ways compete
@@ -5873,6 +5905,7 @@ public final class NeedChain {
             }
             @Override public Answer price(int x, int y, int z, double dist) { String w = why(x, y, z); return w != null ? Answer.unreachable(w) : p.price(x, y, z, dist); }
             @Override public Answer priceInto(int x, int y, int z, double dist) { String w = why(x, y, z); return w != null ? Answer.unreachable(w) : p.priceInto(x, y, z, dist); }
+            @Override public Answer priceLevel(int y, double dist) { return p.priceLevel(y, dist); }
             @Override public double estimate(int x, int y, int z) { return why(x, y, z) != null ? Double.NaN : p.estimate(x, y, z); }
             @Override public double estimateQuiet(int x, int y, int z) { return why(x, y, z) != null ? Double.NaN : p.estimateQuiet(x, y, z); }
             @Override public double estimateFrom(int[] from, int x, int y, int z) { return p.estimateFrom(from, x, y, z); }
@@ -6279,7 +6312,7 @@ public final class NeedChain {
                     c.steps.add(new Step.Walk(sp.x(), sp.y(), sp.z(), Step.Collect.MINE_SIGHT));
                     c.note(() -> "walk to the spot first: " + Math.round(sp.dist()) + " m is beyond the mine's sight (" + Step.Collect.MINE_SIGHT + ")");
                 }
-                // job-sight (run JAH 00:29): a covered spot is dug to first - the cover column over it on Baritone's builder
+                // job-sight (run JAH 00:29): a covered spot is dug to first - the cover column over it on the dig job
                 // (the dig hand: its own lease, keep-out / no-break refuse, water or lava end it "blocked by"), then the mine
                 // sees it. The price: each cover block's break (Baritone's cost, breakS) by the stored depth
                 if (!log && sp.isCovered()) {
@@ -6317,7 +6350,7 @@ public final class NeedChain {
                 if (c.pickItem != null && tierOf(gives, sp) >= 1 && !sp.isCovered()) c.pickWorn += buriedN;
                 c.note(() -> "vein " + sp.x() + " " + sp.y() + " " + sp.z() + ": " + sp.open() + " of " + sp.count() + " blocks exposed, " + buriedN + " charged a cover break of "
                         + shw(DIG_DOWN_BLOCK) + " (" + s(oneCover) + " each) = " + s(extra));
-            } else if (!log && sp.count() > 1 && sp.open() == Spot.OPEN_UNKNOWN && Tuning.i("collect.veinKeepsGoing") != 0 && sp.block() != null && ItemWorth.hasTag(sp.block(), "c:ores")) {
+            } else if (!log && sp.count() > 1 && sp.open() == Spot.OPEN_UNKNOWN && sp.block() != null && ItemWorth.hasTag(sp.block(), "c:ores")) {
                 c.note(() -> "vein " + sp.x() + " " + sp.y() + " " + sp.z() + ": how many of its " + sp.count() + " blocks are exposed is not known, no cover charged (rule 15)");
             }
             // 0.39.z74 item 1 (run AC 16:51:46: "stick 5 m: 11.9 s" won over "stick from #planks: 28.6 s"; the leaves gave 1 stick
@@ -6830,15 +6863,15 @@ public final class NeedChain {
 
     /**
      * todo 11: the blocks of a vein's take that have no open face (the exposed ones taken first), each charged a cover
-     * break; 0: not a vein, its exposure not read (OPEN_UNKNOWN), or {@code collect.veinKeepsGoing 0}.
+     * break; 0: not a vein, or its exposure not read (OPEN_UNKNOWN).
      */
     static int buriedOf(Spot sp, int take, boolean log) {
-        if (log || sp.open() < 0 || sp.count() <= 0 || Tuning.i("collect.veinKeepsGoing") == 0) return 0;
+        if (log || sp.open() < 0 || sp.count() <= 0) return 0;
         // review: a covered spot's own block is reached by its digTo, already priced - not charged twice
         return Math.max(0, take - sp.open() - (sp.isCovered() ? 1 : 0));
     }
 
-    /** job-sight: the step that digs the cover column over a covered spot (Baritone's builder, the dig hand). */
+    /** job-sight: the step that digs the cover column over a covered spot (the dig job). */
     static Step.Dig digTo(Spot sp) {
         return new Step.Dig(new int[]{sp.x(), sp.y() + 1, sp.z()}, new int[]{sp.x(), sp.y() + sp.cover(), sp.z()}, false, false);
     }
@@ -7645,8 +7678,10 @@ public final class NeedChain {
             c.note(() -> head + ": " + why + " - not walked to; the next opening or cave is priced");
         }
         // run EO (rule 23 (1)): the bot stands INSIDE this cave's volume - its branches are the way from here: no lip walk
-        if (cw.inside()) wk = new Walked(0, "the bot is inside it: its branches from here", null, PathPrice.Kind.PRICED);
-        List<int[]> tgs = cw.inside() ? List.of() : bySum(c, cw);
+        // off-baritone 2c: and stands there still when the step starts; a cave with no opening known keeps the way it has
+        final boolean inside = insideThen(c.steps, cw) || cw.inside() && cw.targets().isEmpty();
+        if (inside) wk = new Walked(0, "the bot is inside it: its branches from here", null, PathPrice.Kind.PRICED);
+        List<int[]> tgs = inside ? List.of() : bySum(c, cw);
         for (int i = 0; i < tgs.size(); i++) {
             int[] t = tgs.get(i);
             wk = walk(c, t[0], t[1], t[2], cw.dist());
@@ -7655,7 +7690,7 @@ public final class NeedChain {
             c.unreach(CaveWay.keyOf(t), wk.fail());
             if (i + 1 < tgs.size()) { c.note(() -> head + ": the opening at " + t[0] + " " + t[1] + " " + t[2] + " unreachable, the next one priced"); c.fail = null; }
         }
-        if (lipAt == null && !cw.inside()) {
+        if (lipAt == null && !inside) {
             if (c.fail == null) c.fail = "no opening with a standable cell within reach and sight of it (the lip test left out " + cw.lipOut().size() + ": " + String.join("; ", cw.lipOut().values()) + ")";   // run EY (rule 7)
             return null;
         }
@@ -7710,7 +7745,7 @@ public final class NeedChain {
         c.steps.add(new Step.Cave(cw.x(), cw.y(), cw.z(), cw.family(), caveBlocks, (int) Math.max(1, Math.ceil(Math.min(cap, holds))), planS));   // at least a minute (the left ore's walk)
         int got = caveBlocks == oreBlocks ? Math.max(lack, (int) Math.floor(oreBlocks * per + 1e-9)) : (int) Math.floor(caveBlocks * per + 1e-9);  // structural: epsilon
         c.bag.merge(gives, got, Integer::sum);
-        final String line = head + ": " + (cw.inside() ? "inside it" : "the walk to its lip " + s(wk.seconds())) + " + the walk in " + in.line()
+        final String line = head + ": " + (inside ? "inside it" : "the walk to its lip " + s(wk.seconds())) + " + the walk in " + in.line()
                 + " + " + caveBlocks + " ore broken " + s(oreS) + " -> " + s(walkS + oreS) + " (" + info + ")";
         c.note(() -> "source: " + shw(word) + " in the cave: " + line);
         String rest = null;
@@ -8355,7 +8390,7 @@ public final class NeedChain {
             return "";
         }
         int ty = tb.target(feet[1]);
-        Walked wk = walk(c, feet[0], ty, feet[2], Math.abs(feet[1] - ty), true);     // z76 send-back 2: the feet end IN the band (run AN)
+        Walked wk = walk(c, feet[0], ty, feet[2], Math.abs(feet[1] - ty), PathPrice.End.LEVEL);     // any column will do (off-baritone 1g)
         if (c.fail != null) {
             if (wk.kind() != PathPrice.Kind.UNREACHABLE && Double.isFinite(modelS) && modelS >= 0) {
                 String why = c.fail;
@@ -8520,7 +8555,7 @@ public final class NeedChain {
         // FN fix (run FN: "arrived near 56 53 3" beside the sky cell 55 53 3, 686 times, the explore still 9 under): the walk up
         // is priced INTO the cell (the fork's GoalBlock, as the band walk) - the feet end on the surface cell, never beside it;
         // StepHands.toSurface walks that very goal (rule 18)
-        Walked wk = walk(c, s.x(), s.y(), s.z(), s.dist(), true);
+        Walked wk = walk(c, s.x(), s.y(), s.z(), s.dist(), PathPrice.End.INTO);
         if (c.fail != null) {
             if (wk.kind() != PathPrice.Kind.UNREACHABLE) return null;
             c.unreach(surfaceKey(s.x(), s.y(), s.z()), wk.fail());

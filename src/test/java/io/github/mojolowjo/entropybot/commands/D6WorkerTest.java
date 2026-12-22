@@ -315,7 +315,7 @@ class D6WorkerTest {
         boolean[] tune = {false};
         PlannerWorker worker = new PlannerWorker(j -> {
             PlannerWorker.Done d = PlannerWorker.resolve(j);
-            if (tune[0]) { tune[0] = false; Tuning.set("walk.farXZ", 129); }    // aa tune while it thought
+            if (tune[0]) { tune[0] = false; Tuning.set("walk.stuckS", 129); }    // aa tune while it thought
             return d;
         });
         PlannerPort port = new PlannerPort(worker, () -> 0, log::add);
@@ -524,13 +524,13 @@ class D6WorkerTest {
         List<Throwable> bad = new java.util.concurrent.CopyOnWriteArrayList<>();
         Thread reader = new Thread(() -> {
             try {
-                for (int i = 0; i < 200_000; i++) if (!(Tuning.get("walk.farXZ") > 0)) bad.add(new IllegalStateException("read " + Tuning.get("walk.farXZ")));
+                for (int i = 0; i < 200_000; i++) if (!(Tuning.get("walk.stuckS") > 0)) bad.add(new IllegalStateException("read " + Tuning.get("walk.stuckS")));
             } catch (RuntimeException e) {
                 bad.add(e);
             }
         });
         reader.start();
-        for (int i = 0; i < 2_000; i++) { Tuning.set("walk.farXZ", 100 + i % 50); if (i % 100 == 0) Tuning.reset(); }
+        for (int i = 0; i < 2_000; i++) { Tuning.set("walk.stuckS", 100 + i % 50); if (i % 100 == 0) Tuning.reset(); }
         reader.join(30_000);
         assertTrue(bad.isEmpty(), "every read saw a whole value: " + bad);
     }

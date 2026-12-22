@@ -2,6 +2,8 @@ package io.github.mojolowjo.entropybot.nav.drive;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import io.github.mojolowjo.entropybot.nav.search.Stop;
+import io.github.mojolowjo.entropybot.nav.search.goals.GoalLevel;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -45,5 +47,23 @@ class NavFailuresTest {
         assertNotNull(n.ended(run().failed(Trip.Stage.GUARD, "the guard refuses to break 1, 64, 0", new int[]{0, 64, 0}, 9), 6, ""));
         assertEquals("trips 4, arrived 1, failed 3 (no route 2, guard 1)", n.status());
         assertEquals(3, n.failed());
+    }
+
+    /** Off-baritone step 1c: only "every way seen" from a cell that holds a body is "there is no way". */
+    @Test void outOfTimeIsNotNoRoute() {
+        assertEquals(Trip.Stage.NO_ROUTE, Trip.noWay(Stop.EXHAUSTED, true));
+        assertEquals(Trip.Stage.OUT_OF_TIME, Trip.noWay(Stop.EXHAUSTED, false), "a start in the air");
+        for (Stop s : new Stop[]{Stop.TIME, Stop.NODES, Stop.COST, Stop.CHUNKS}) assertEquals(Trip.Stage.OUT_OF_TIME, Trip.noWay(s, true), s.name());
+        assertEquals("out of time", Trip.text(Trip.Stage.OUT_OF_TIME));
+    }
+
+    /** A level or the open sky has no cell: the line has no "to", the name says the goal. */
+    @Test void aGoalWithNoCellIsLoggedByItsWords() {
+        TripAsk down = new TripAsk(new GoalLevel(16, 16), null, true, true, null, 0, "dig down to y 16");
+        assertEquals("dig down to y 16: route to level y 16", down.label());
+        Trip t = Trip.running(down.label(), new int[]{0, 64, 0}, null, 0).searched(Stop.TIME, new int[]{0, 40, 0});
+        String line = new NavFailures().ended(t.failed(Trip.Stage.OUT_OF_TIME, "ran out", new int[]{0, 64, 0}, 5), 1L, "");
+        assertTrue(line.contains("level y 16"), line);
+        assertTrue(line.contains("\"to\":[],"), line);
     }
 }
