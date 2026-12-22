@@ -119,10 +119,9 @@ final class TuningDefs {
         Tuning.def("needChain.exploreReturn", 0.5, "rm-bootstrap 0.39.v1", "share of the explore time the walk back costs again (the explore way's return leg)");
         Tuning.def("lava.nearBlocks", 2, "lava distance 0.39.z40 (owner 2026-10-23)", "blocks from a lava block (source or flowing) within which a path cell costs lava.nearPenalty more");
         Tuning.def("lava.nearPenalty", 10, "lava distance 0.39.z40: Baritone ticks; one block walked = 4.63 ticks, so about 2 blocks of walk per cell in reach", "extra Baritone ticks of a move ending within lava.nearBlocks of lava (0 = off)");
-        Tuning.def("nearby.scanR", 32, "simple-tools 0.39.w1", "blocks round the bot Baritone's world scan looks for the nearest tree log and stone (the radius its own mine process uses)");
+        Tuning.def("nearby.scanR", 32, "simple-tools 0.39.w1", "rings of CHUNKS round the bot the scan of the loaded chunks looks in (it always was chunks, not blocks): 32 is every chunk the client has");
         Tuning.def("nearby.useStationsS", 30, "STRUCTURE_BLOCKS 0.39.z26 fix (5)", "seconds off a station's walk price when it stands in a use-stations area (a price, not a sort: a far one still loses to one at hand)");
-        Tuning.def("nearby.scanMax", 64, "simple-tools 0.39.w1", "most blocks one Baritone world scan returns for the nearby fact");
-        Tuning.def("nearby.scanY", 10, "simple-tools 0.39.w1", "the y-level threshold passed to Baritone's world scan (the one its mine process uses)");
+        Tuning.def("nearby.scanMax", 64, "simple-tools 0.39.w1", "most blocks one scan returns for the nearby fact, the nearest chunks first");
         Tuning.def("nearby.maxChecks", 24, "simple-tools 0.39.w1", "scanned blocks checked (nearest first) for leaves, the policy and the tier before the nearby fact falls back to the sightings");
         Tuning.def("nearby.leafReach", 2, "simple-tools 0.39.w1", "blocks above or beside a log a leaf block must be within for the log to count as a tree");
         Tuning.def("nearby.cacheMs", 3000, "simple-tools 0.39.w1", "milliseconds a nearby answer is reused while the bot stays near where it was asked");

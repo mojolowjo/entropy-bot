@@ -15,8 +15,8 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
- * simple-tools (0.39.w1): the one answer to "what is nearby". Baritone is asked first, through the same cached world scan its
- * mine process uses ({@code IWorldScanner.scanChunkRadius}); AA's own sightings are only the fallback when that scan finds
+ * simple-tools (0.39.w1): the one answer to "what is nearby". The loaded chunks are asked first
+ * ({@code nav.world.BlockScan}, our own scan since the move off Baritone, step 9a); AA's own sightings are only the fallback when that scan finds
  * nothing. {@link NeedChain} reads this fact and no other.
  * <ul>
  * <li>{@link #log}: the nearest log block (any block the game tags as logs) that has leaves (any block tagged leaves) within
@@ -26,14 +26,14 @@ import java.util.function.Supplier;
  *     cell only under the fair-play rule ({@link Scan#fairOk}), the policy allowing; legit sources (0.39.z40): a block counts
  *     only with an exposed face ({@link #exposed}); a buried one is skipped and counted ({@link Source#buried}).</li>
  * </ul>
- * Note: Baritone's {@code scanChunkRadius} (FasterWorldScanner) reads the client's loaded chunk sections, not its cache;
+ * Note: the scan reads the client's loaded chunk sections;
  * exposure is read from the same loaded chunks ({@link Scan#open}).
- * Pure (JUnit: NearbyTest, NeedLiveFactsTest); the live {@link Scan} is {@code commands.NearbyLive}. Loader notes: Baritone API only.
+ * Pure (JUnit: NearbyTest, NeedLiveFactsTest); the live {@link Scan} is {@code commands.NearbyLive}. Loader notes: none.
  */
 public final class Nearby {
     private Nearby() {}
 
-    /** What Baritone's scan and the level answer. Lists need not be sorted. */
+    /** What the scan and the level answer. Lists need not be sorted. */
     public interface Scan {
         /** Log blocks (tagged logs) within {@code radius}, as {x, y, z}. */
         List<int[]> logs(int radius);
@@ -215,7 +215,7 @@ public final class Nearby {
     /**
      * station-memory (0.39.z14, owner 2026-10-22: "it should walk to the crafting table it placed and make it there"): every
      * known station of the block set, nearest first: my own placements (the ledger, at any distance; their recorded block)
-     * and every block of the set Baritone's world scan finds. One list, no distance limit on what I placed: a known station is
+     * and every block of the set the scan finds. One list, no distance limit on what I placed: a known station is
      * dropped only when the bot arrives and finds it gone (the ledger record goes then), never for being far.
      */
     public static List<Spot> stations(Scan s, int[] me, Set<String> blocks) {
@@ -461,7 +461,7 @@ public final class Nearby {
     }
 
     /**
-     * legit sources (0.39.z40): one source lookup's answer: the spot (null: none), where it came from ("baritone" for a seen
+     * legit sources (0.39.z40): one source lookup's answer: the spot (null: none), where it came from ("scan" for a seen
      * (exposed) block of the scan, "fallback" for AA's sightings, "none"), and the buried blocks of the scan it skipped, per
      * block id (in the order met, nearest first).
      */
@@ -481,7 +481,7 @@ public final class Nearby {
         public String line() {
             String at = spot == null ? "none known" : "nearest " + shortId(spot.block()) + " at " + spot.x() + " " + spot.y() + " " + spot.z()
                     + ("not loaded".equals(from) ? ": not known yet (its structure fact is not loaded; rule 15)"
-                    : "baritone".equals(from) ? ": seen" + (exposureRuled(spot.block()) ? " (exposed)" : " (in the loaded chunks)") : ": from my sightings");
+                    : "scan".equals(from) ? ": seen" + (exposureRuled(spot.block()) ? " (exposed)" : " (in the loaded chunks)") : ": from my sightings");
             List<String> b = new ArrayList<>();
             for (var e : buried.entrySet()) b.add(e.getValue() + " " + shortId(e.getKey()) + " buried, not counted");
             for (var e : unloaded.entrySet()) {
@@ -596,7 +596,7 @@ public final class Nearby {
                 } else base = new Spot(p[0], p[1], p[2], dist(p, me), id, 0);
                 Spot spot = withCover(s, base, buried);
                 if (spot == null) continue;                 // job-sight: covered deeper than the cap, or marked with no cover: counted
-                return new Source(spot, "baritone", buried, unloaded, refused);
+                return new Source(spot, "scan", buried, unloaded, refused);
             }
         }
         Spot f = fallback == null ? null : fallback.get();
@@ -796,7 +796,7 @@ public final class Nearby {
     public static int leafReach() { return Tuning.i("nearby.leafReach"); }
 
     /**
-     * The nearest tree's log by Baritone's scan, else the fallback (AA's sightings); null: none. Review of the village
+     * The nearest tree's log by the scan, else the fallback (AA's sightings); null: none. Review of the village
      * logs build (rules 15 and 7): a log that would be the tree but whose structure fact is not known yet (the world-gen
      * read still running) is never passed over without a word - with no tree counted and no sighting, the nearest such
      * log comes back marked not loaded ({@link Spot#unloaded}), as {@link #source} hands its wait spot: the reader says

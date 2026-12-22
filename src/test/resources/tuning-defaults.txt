@@ -551,7 +551,6 @@ nearby.leafReach	2.0
 nearby.maxChecks	24.0
 nearby.scanMax	64.0
 nearby.scanR	32.0
-nearby.scanY	10.0
 nearby.useStationsS	30.0
 needChain.exploreReturn	0.5
 needChain.maxTrials	4000.0
