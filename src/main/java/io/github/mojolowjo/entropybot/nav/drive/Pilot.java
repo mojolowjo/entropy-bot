@@ -376,13 +376,19 @@ public final class Pilot {
                     return new Act(air.inWater() ? EnumSet.of(Keys.Key.JUMP) : EnumSet.noneOf(Keys.Key.class), null, null, false, false);
                 }
                 if (need > air.toNone()) return end(AIR + "the way under water from move " + (index + 1) + " needs " + AirBudget.s(need) + ", a full breath gives " + AirBudget.s(now), false);
-            } else if (need > air.toNone()) {
+            } else if (need > air.toNone() && !upFromStart()) {
                 return end(AIR + "the next air is " + AirBudget.s(need) + " away at move " + (index + 1) + ", " + AirBudget.s(air.toNone()) + " left", false);
             }
         }
         airFor = index;
         airWaited = 0;
         return null;
+    }
+
+    /** The route began under water and has had no air yet: the search took the nearest air there is, so a new route would be this one. */
+    private boolean upFromStart() {
+        for (int i = 0; i <= index; i++) if (air.fromAir(path, i)) return false;
+        return true;
     }
 
     /** Resets the counts for a new trip. */

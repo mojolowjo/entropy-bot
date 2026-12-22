@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Off-baritone step 3: the pilot takes a breath before a dive, and gives up a route the air of now does not cover. */
 class PilotAirTest {
     /** Six moves south; the third to the fifth end under water: 30 ticks of breath from there. */
-    static final class Fake implements Pilot.Air {
+    static class Fake implements Pilot.Air {
         double left = 100, max = 240;
         boolean breathes = true;
         @Override public double stretch(Path p, int i) { return i < 2 ? 0 : i > 5 ? 0 : (6 - i) * 10; }
@@ -59,6 +59,16 @@ class PilotAirTest {
         String end = null;
         for (int i = 0; i < 200 && end == null; i++) end = tick(2.05).ended();
         assertTrue(end != null && end.startsWith("t: air: no breath in 101 ticks at move 3"), end);
+    }
+
+    /** Sonnet review 4: a route that starts under water goes for the nearest air whatever is left; a new one would be the same. */
+    @Test void aRouteFromUnderWaterIsNotGivenUpBeforeItsFirstAir() {
+        p.air(new Fake() {
+            { left = -55; }
+            @Override public boolean fromAir(Path p, int i) { return i == 4; }
+        });
+        p.start(PilotTest.slowSouth(6), "t");
+        for (double z = 0.5; z < 3; z += 0.1) assertTrue(tick(z).keys().contains(Keys.Key.FORWARD), "at " + z);
     }
 
     /** Under water with less than the way to the next air: planned again from here at once. The reserve may be used up for it. */

@@ -36,9 +36,10 @@ public final class AirWatch {
         if (!s.under() || s.air() == null) { clear(); blind = false; return Act.FINE; }
         if (s.ours()) return Act.FINE;
         double left = s.air().toNone(), reserve = left - s.air().now();
-        if (!asked || apart(from, s.feet()) >= Tuning.i("air.askBlocks")) return Act.ASK;
-        if (Double.isNaN(toAir) || Double.isInfinite(toAir)) return !blind && left < half(s.air()) ? Act.GO : Act.FINE;
-        return left <= toAir + Math.max(reserve, 0) + checkTicks() ? Act.GO : Act.FINE;
+        boolean known = asked && !Double.isNaN(toAir) && !Double.isInfinite(toAir);
+        // going comes first: a bot that keeps moving (sinking, a leg of Baritone's) always has a newer question open
+        if (known ? left <= toAir + Math.max(reserve, 0) + checkTicks() : !blind && left < half(s.air())) return Act.GO;
+        return !asked || apart(from, s.feet()) >= Tuning.i("air.askBlocks") ? Act.ASK : Act.FINE;
     }
 
     private static double half(AirBudget a) { return a.max() / a.loss() * Tuning.get("air.blindShare"); }

@@ -1826,7 +1826,10 @@ public final class StepHands implements Steps.Hands {
         if (goalWalk == null) return Car.Status.failed(t.text() + ": no walk state");
         return switch (goalWalk.state()) {
             case RUNNING -> Car.Status.running(goalWalk.status());
-            case ENDED -> Car.Status.failed(t.text() + ": " + goalWalk.end().text());
+            case ENDED -> {                                                    // never a failure of the order: its step goes on, the watch looks again
+                LOG.warn("[entropybot] air: the way up ended at {}: {}", Jobs.fmt(Jobs.here(p)), goalWalk.end().text());
+                yield Car.Status.done("no way up: " + goalWalk.end().text());
+            }
             case ARRIVED -> {
                 AirLive.Fill f = AirLive.fill(p);
                 if (f == AirLive.Fill.SANK) goalWalk(p, goalWalk.ask(), goalWalk.label());

@@ -108,7 +108,7 @@ public final class AirLive {
         boolean under = under(p);
         Step step = steps.stepNow();
         String what = step == null ? "no step" : step.text();
-        if (float0 >= 0 && alone == null && !(step instanceof Step.ToAir)) {     // the step that took the breath was ended from outside
+        if (float0 >= 0 && alone == null && (steps.paused() || !(step instanceof Step.ToAir))) {     // the step that took the breath was ended or paused from outside
             float0 = -1;
             DriveLive.INSTANCE.afloat(false);
         }

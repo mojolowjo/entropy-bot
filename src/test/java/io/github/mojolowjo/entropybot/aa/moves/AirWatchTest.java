@@ -42,6 +42,18 @@ class AirWatchTest {
         assertEquals(ASK, w.look(see(true, false, 250, new int[]{12, 50, 10}, 10)));
     }
 
+    /** Sonnet review 1: a sinking bot is two blocks on at every look and must still go in time. */
+    @Test void aNewQuestionNeverHoldsTheWayUpBack() {
+        AirWatch w = new AirWatch();
+        assertEquals(ASK, w.look(see(true, false, 200, HERE, 0)));
+        w.asked(HERE);
+        assertEquals(GO, w.look(see(true, false, 140, new int[]{10, 40, 10}, 10)), "no answer yet, under half");
+        w = new AirWatch();
+        w.asked(HERE);
+        w.answered(100);
+        assertEquals(GO, w.look(see(true, false, 165, new int[]{10, 40, 10}, 10)), "by the last answer");
+    }
+
     @Test void withNoAnswerItGoesAtHalfABreathAndOnlyOnce() {
         for (double answer : new double[]{Double.NaN, Double.POSITIVE_INFINITY}) {
             AirWatch w = new AirWatch();

@@ -20,7 +20,7 @@ import java.util.List;
  * dive. A stretch is the part of a route from one breath to the next; the bot may wait in any cell with its head in air until it is full,
  * so only a stretch longer than one full breath, or a first one longer than the air left, is no route.
  *
- * <p>Pure (JUnit: BreathTest). Loader notes: FluidTags.WATER and the bubble column block, as the game's own breathing check.
+ * <p>Pure (JUnit: AirRouteTest). Loader notes: FluidTags.WATER and the bubble column block, as the game's own breathing check.
  */
 public final class Breath {
     private Breath() {}
