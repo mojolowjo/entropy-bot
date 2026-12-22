@@ -4739,7 +4739,7 @@ public final class NeedChain {
         String atBand;
         if (near != null) {
             c.addS(lw.seconds());                              // job-band2: the walk from the dig's end to the lip, priced
-            if (!near.inside() && !near.targets().isEmpty()) { int[] t = near.targets().get(0); c.steps.add(new Step.ToCave(t[0], t[1], t[2])); }
+            if (!insideThen(c.steps, near) && !near.targets().isEmpty()) { int[] t = near.targets().get(0); c.steps.add(new Step.ToCave(t[0], t[1], t[2])); }
             c.steps.add(new Step.Cave(near.x(), near.y(), near.z(), near.family(), n, (int) Math.max(1, Math.ceil(Tuning.get("cave.exploreMinutes")))));
             c.bag.merge(item, lack, Integer::sum);             // a priced way: the need is met by its end (as the cave way)
             atBand = "then the cave at " + near.x() + " " + near.y() + " " + near.z() + " (" + Math.round(near.dist()) + " m, its cells near y " + by + "; " + lw.line() + ")";
@@ -5347,6 +5347,21 @@ public final class NeedChain {
             if (!(s instanceof Step.Craft || s instanceof Step.Smelt || s instanceof Step.Cook || s instanceof Step.PlaceNear
                     || s instanceof Step.Wait || s instanceof Step.Eat || s instanceof Step.DropJunk)) return false;
         return true;
+    }
+
+    /**
+     * Off-baritone 2c (games/06-diamonds 22:53:25: the plan walked from the cave's inside to iron at 0 21 27 and home to
+     * 0 67 4 to craft, then caved "from inside" with no walk to the lip, and the caving step began on the surface): whether
+     * the feet are inside this cave when its step starts. No step before it moves the bot: as now; the last one that moves it
+     * is a caving of the same cave: yes; any other: no. Pure.
+     */
+    static boolean insideThen(List<Step> before, CaveWay cw) {
+        for (int i = before.size() - 1; i >= 0; i--) {
+            Step s = before.get(i);
+            if (s instanceof Step.Cave k) return k.x() == cw.x() && k.y() == cw.y() && k.z() == cw.z();
+            if (!(s instanceof Step.TakeNear) && !placesHere(List.of(s))) return false;
+        }
+        return cw.inside();
     }
 
     private static String roomWalk(Ctx c, String item) {
@@ -7663,8 +7678,10 @@ public final class NeedChain {
             c.note(() -> head + ": " + why + " - not walked to; the next opening or cave is priced");
         }
         // run EO (rule 23 (1)): the bot stands INSIDE this cave's volume - its branches are the way from here: no lip walk
-        if (cw.inside()) wk = new Walked(0, "the bot is inside it: its branches from here", null, PathPrice.Kind.PRICED);
-        List<int[]> tgs = cw.inside() ? List.of() : bySum(c, cw);
+        // off-baritone 2c: and stands there still when the step starts; a cave with no opening known keeps the way it has
+        final boolean inside = insideThen(c.steps, cw) || cw.inside() && cw.targets().isEmpty();
+        if (inside) wk = new Walked(0, "the bot is inside it: its branches from here", null, PathPrice.Kind.PRICED);
+        List<int[]> tgs = inside ? List.of() : bySum(c, cw);
         for (int i = 0; i < tgs.size(); i++) {
             int[] t = tgs.get(i);
             wk = walk(c, t[0], t[1], t[2], cw.dist());
@@ -7673,7 +7690,7 @@ public final class NeedChain {
             c.unreach(CaveWay.keyOf(t), wk.fail());
             if (i + 1 < tgs.size()) { c.note(() -> head + ": the opening at " + t[0] + " " + t[1] + " " + t[2] + " unreachable, the next one priced"); c.fail = null; }
         }
-        if (lipAt == null && !cw.inside()) {
+        if (lipAt == null && !inside) {
             if (c.fail == null) c.fail = "no opening with a standable cell within reach and sight of it (the lip test left out " + cw.lipOut().size() + ": " + String.join("; ", cw.lipOut().values()) + ")";   // run EY (rule 7)
             return null;
         }
@@ -7728,7 +7745,7 @@ public final class NeedChain {
         c.steps.add(new Step.Cave(cw.x(), cw.y(), cw.z(), cw.family(), caveBlocks, (int) Math.max(1, Math.ceil(Math.min(cap, holds))), planS));   // at least a minute (the left ore's walk)
         int got = caveBlocks == oreBlocks ? Math.max(lack, (int) Math.floor(oreBlocks * per + 1e-9)) : (int) Math.floor(caveBlocks * per + 1e-9);  // structural: epsilon
         c.bag.merge(gives, got, Integer::sum);
-        final String line = head + ": " + (cw.inside() ? "inside it" : "the walk to its lip " + s(wk.seconds())) + " + the walk in " + in.line()
+        final String line = head + ": " + (inside ? "inside it" : "the walk to its lip " + s(wk.seconds())) + " + the walk in " + in.line()
                 + " + " + caveBlocks + " ore broken " + s(oreS) + " -> " + s(walkS + oreS) + " (" + info + ")";
         c.note(() -> "source: " + shw(word) + " in the cave: " + line);
         String rest = null;

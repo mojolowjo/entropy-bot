@@ -122,4 +122,18 @@ class J6bEoTest {
         Chain out = NeedChain.resolve("raw_iron", 3, J6bEhTest.iron(over, Map.of()).withCave(w -> w.contains("raw_iron") || w.contains("iron_ore") ? in.withInside(false) : null));
         assertTrue(out.steps().stream().anyMatch(s -> s instanceof Step.ToCave), "outside it: the lip walk first, as before - " + out.steps());
     }
+
+    /** Off-baritone 2c: inside the cave now, but the chain walks away before its caving step: the lip walk is there. */
+    @Test
+    void insideNow_butTheChainMovesAwayFirst_walksToTheLip() {
+        CaveWay in = new CaveWay(-45, 60, 78, 18, "minecraft:iron_ore", "iron", Double.NaN, Double.NaN, CaveIndex.Size.LARGE, 30, List.of(), List.of(new int[]{-45, 60, 78})).withInside(true);
+        Step away = new Step.Walk(0, 67, 4, 0), craft = new Step.Craft("minecraft:iron_pickaxe", 1, true);
+        Step same = new Step.Cave(-45, 60, 78, "coal", 1, 1), other = new Step.Cave(1, 2, 3, "coal", 1, 1);
+        assertTrue(NeedChain.insideThen(List.of(), in), "nothing before it");
+        assertTrue(NeedChain.insideThen(List.of(craft), in), "a craft moves nothing");
+        assertFalse(NeedChain.insideThen(List.of(away, craft), in), "walked home to craft first");
+        assertTrue(NeedChain.insideThen(List.of(away, same, craft), in.withInside(false)), "the caving before it was in the same cave");
+        assertFalse(NeedChain.insideThen(List.of(same, away), in), "and then it left");
+        assertFalse(NeedChain.insideThen(List.of(other), in), "another cave");
+    }
 }
