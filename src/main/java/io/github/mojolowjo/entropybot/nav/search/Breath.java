@@ -30,7 +30,11 @@ public final class Breath {
 
     /** The head of a body with its feet in x y z is under water; a bubble column is air to the game. */
     public static boolean under(BlockView v, int x, int y, int z) {
-        BlockState s = v.get0(x, y + 1, z);
+        return water(v.get0(x, y + 1, z));
+    }
+
+    /** The game takes air from a head in this block. */
+    public static boolean water(BlockState s) {
         FluidState in = s.getFluidState();
         return !in.isEmpty() && (in.getType() instanceof WaterFluid || in.is(FluidTags.WATER)) && !s.is(Blocks.BUBBLE_COLUMN);
     }

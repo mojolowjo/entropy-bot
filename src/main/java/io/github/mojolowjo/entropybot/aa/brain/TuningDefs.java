@@ -157,6 +157,11 @@ final class TuningDefs {
         Tuning.def("judge.burnS", 8, "judgment step 4 (vanilla: fire from a fire block burns 8 s)", "seconds of burning the death line counts on after the bot leaves the fire");
         Tuning.def("judge.fallScan", 64, "judgment step 4 (m0j 2026-12-05)", "blocks the death line looks down for the ground while falling");
         Tuning.def("judge.outRadius", 4, "judgment step 4 (m0j 2026-12-05)", "blocks around the feet the death line looks for a cell out of lava or fire");
+        Tuning.def("air.checkTicks", 10, "off-baritone step 3 (10-air.md Addendum 2)", "ticks between looks at the air while the head is under water and no walk of ours drives");
+        Tuning.def("air.askBlocks", 2, "off-baritone step 3 (10-air.md Addendum 2)", "blocks the feet move before the way to the nearest air is searched again");
+        Tuning.def("air.blindShare", 0.5, "off-baritone step 3 (10-air.md Addendum 2)", "with the way to air not known the bot goes for it when less than this share of a full breath is left");
+        Tuning.def("air.loopS", 10, "off-baritone step 3 (the old rescue's 61 alarms in one game)", "seconds after a full breath in which a step cut again at the same place counts as a loop and fails");
+        Tuning.def("air.loopBlocks", 3, "off-baritone step 3", "blocks around the last cut that count as the same place");
         Tuning.def("judge.airReserveS", 3, "off-baritone step 3 (m0j 2026-12-16, to-do 10)", "seconds of air a route never spends, and the lead a step that nobody plans gets to go for air");
         Tuning.def("judge.safeMaxS", 20, "judgment step 4 (m0j 2026-12-05)", "seconds the death line's way out may take before it fails (then the next try)");
         Tuning.def("judge.safeTries", 3, "judgment step 4 review (Sonnet 2026-12-06: a way out that keeps failing cut the order every few seconds)", "ways out the death line tries while one danger lasts; then it says so and the order runs on until the danger ends");

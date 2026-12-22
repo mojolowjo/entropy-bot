@@ -1987,6 +1987,27 @@ public final class Steps {
         }
     }
 
+    /**
+     * Off-baritone step 3: the running step stops for air ({@link AirWatch}) - a pause of it, no failure and no strike - and
+     * {@link Step.ToAir} runs in front of it; then the same step starts again where the bot is, and the planner is asked once
+     * as at any step's start. False: nothing runs that could stop, or the bot is on its way up already.
+     */
+    public boolean forAir(String why) {
+        if (phase != Phase.RUNNING || paused || idx < 0 || idx >= steps.size() || steps.get(idx) instanceof Step.ToAir) return false;
+        if (dryHold == null) safeCancel("paused: " + why);
+        dryHold = null;
+        splice(idx, List.of(new Step.ToAir()), null, idx);
+        stepStart = now;
+        FactChange.clear();
+        Step up = steps.get(idx);
+        lookNeeds(up);
+        startFeet = feetNow();
+        bandFrom = standNow();
+        repriceAtNextStep(FactChange.priced(why));
+        begin(up, reservationsFromHere(needsFromHere()), null);
+        return true;
+    }
+
     public boolean paused() { return paused; }
 
     /** The step the run is at, paused or not (null: none runs). */

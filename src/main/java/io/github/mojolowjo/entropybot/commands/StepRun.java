@@ -71,8 +71,9 @@ public final class StepRun {
     /** Every tick: follows the run; an owner verb's end goes to its request. */
     void tick() {
         countDriver();
-        if (!steps.running()) return;
         try (var d = io.github.mojolowjo.entropybot.aa.door.Door.scope(driver)) {
+            AirLive.tick(steps, driving());                                    // off-baritone step 3: air, whoever drives
+            if (!steps.running()) return;
             Steps.Phase ph = steps.tick(Core.INSTANCE.tick());
             if (ph != Steps.Phase.RUNNING) ended();
         }

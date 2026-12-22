@@ -130,6 +130,24 @@ public final class NavPricing {
     /** Our nav's search threads, for the walk's own search too. */
     Executor executor() { return world.executor(); }
 
+    /**
+     * Ticks from the feet to the goal by a route of ours, searched off the game thread (off-baritone step 3): infinity when
+     * every way was seen and none leads there, NaN when that is not known. Game thread; null with no player.
+     */
+    public java.util.concurrent.CompletableFuture<Double> ticksTo(io.github.mojolowjo.entropybot.nav.search.goals.Goal goal) {
+        LocalPlayer p = Minecraft.getInstance().player;
+        BetterBlockPos from = start();
+        if (p == null || from == null) return null;
+        LiveRoute r = LiveRoute.of(p, Tuning.i("nav.parkour") != 0, true, true, false);
+        long ms = Tuning.i("nav.searchMs"), failMs = Tuning.i("nav.searchFailMs");
+        return java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            var a = r.plan(from, goal, ms, failMs);
+            var path = a.getPath().orElse(null);
+            if (path != null && goal.isInGoal(path.getDest().x, path.getDest().y, path.getDest().z)) return path.ticksRemainingFrom(0);
+            return a.stop() == io.github.mojolowjo.entropybot.nav.search.Stop.EXHAUSTED ? Double.POSITIVE_INFINITY : Double.NaN;
+        }, executor());
+    }
+
     /** Where a search starts now (Baritone's pathStart), or null with no player. */
     public BetterBlockPos start() { return world.start(); }
 

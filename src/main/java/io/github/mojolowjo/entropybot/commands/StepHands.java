@@ -464,6 +464,7 @@ public final class StepHands implements Steps.Hands {
                 case Step.Walk w -> walk(w);
                 case Step.ToStation t -> toStation(t);     // 0.39.z65 item 1: the chain's priced walk
                 case Step.ToCave t -> toCave(p, t);         // J6b run EF: to the cave's lip (a reach goal)
+                case Step.ToAir t -> { goalWalk(p, AirLive.ask(p), "up for air"); yield null; }
                 case Step.ToSurface t -> toSurface(p, t);  // 0.39.z68: the explore's priced walk up
                 case Step.ChopTree t -> chop(p, t);
                 case Step.Collect k -> collect(p, k);
@@ -533,6 +534,7 @@ public final class StepHands implements Steps.Hands {
                 case Step.AwaitPaths a -> standStatus(a);     // 0.39.z76 send-back 3 (rule 22)
                 case Step.ToStation t -> toStationStatus(t);
                 case Step.ToCave t -> toCaveStatus(p, t);
+                case Step.ToAir t -> toAirStatus(p, t);
                 case Step.ToSurface t -> toSurfaceStatus(p, t);
                 case Step.Walk w -> walkStatus(w);
                 default -> requestStatus();
@@ -1817,6 +1819,22 @@ public final class StepHands implements Steps.Hands {
      * 0.39.z68: done with the feet ON the surface cell; ended failed, it is the walk up's fact (a re-plan). FN fix: Baritone's
      * walk ending with the feet elsewhere is "ended short" - the cell is out for the order (its last calc's words), never done.
      */
+    /** Off-baritone step 3: up at the nearest air, and there until the breath is full. */
+    private Car.Status toAirStatus(LocalPlayer p, Step.ToAir t) {
+        Car.Status stopped = goalWalkStopped(p, t.text());
+        if (stopped != null) return stopped;
+        if (goalWalk == null) return Car.Status.failed(t.text() + ": no walk state");
+        return switch (goalWalk.state()) {
+            case RUNNING -> Car.Status.running(goalWalk.status());
+            case ENDED -> Car.Status.failed(t.text() + ": " + goalWalk.end().text());
+            case ARRIVED -> {
+                AirLive.Fill f = AirLive.fill(p);
+                if (f == AirLive.Fill.SANK) goalWalk(p, goalWalk.ask(), goalWalk.label());
+                yield f == AirLive.Fill.FULL ? Car.Status.done("ok: a full breath at " + Jobs.fmt(Jobs.here(p))) : Car.Status.running(t.text() + ": taking a breath, air " + p.getAirSupply());
+            }
+        };
+    }
+
     private Car.Status toSurfaceStatus(LocalPlayer p, Step.ToSurface t) {
         if (instant != null) return Car.Status.done(instant);
         // 0.39.z78 J6b run EI (the manager's fix; 01:07:44.919 "on the surface at 9 64 4" mid-path, the walk's own cut at 9 65 3

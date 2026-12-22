@@ -71,6 +71,7 @@ public record StepId(String kind, String target) {
             case Step.Obtain o -> new StepId("obtain", o.what() + " " + o.n() + (o.anyOf() == null ? "" : " any of " + o.anyOf()));
             case Step.ToBand b -> new StepId("toBand", b.minY() + ".." + b.maxY());
             case Step.ToStrip t -> new StepId("toStrip", cell(t.x(), t.y(), t.z()) + " " + t.strip());
+            case Step.ToAir t -> new StepId("toAir", "");
             case Step.ToSurface t -> new StepId("toSurface", cell(t.x(), t.y(), t.z()));
             case Step.StripLeg l -> new StepId("stripLeg", cell(l.x(), l.y(), l.z()) + " " + l.dir() + " " + l.dx() + "," + l.dz() + " " + l.levels() + (l.mark() ? " mark" : ""));
             case Step.ClearChunk c -> new StepId("clearChunk", cell(c.x0(), c.y(), c.z0()) + " slab " + c.slab());

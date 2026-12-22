@@ -191,6 +191,14 @@ public final class DriveLive {
         return pilot.driving() || searching();
     }
 
+    private boolean afloat;
+
+    /** Off-baritone step 3: with no trip of its own the body is kept at the top of the water (jump held) while the bot takes a breath. */
+    public void afloat(boolean on) {
+        if (afloat && !on && !driving() && driver.task() == null) letGo(Minecraft.getInstance());
+        afloat = on;
+    }
+
     /** The trip waits for its route (off-baritone step 1d); no key is held but jump in water. */
     public boolean searching() { return search.running(); }
 
@@ -717,6 +725,10 @@ public final class DriveLive {
         }
         if (pilot.driving()) {
             pilotTick(mc, p);
+            return;
+        }
+        if (afloat && driver.task() == null && p != null && mc.level != null) {
+            hold(mc, p);
             return;
         }
         if (driver.task() == null) {

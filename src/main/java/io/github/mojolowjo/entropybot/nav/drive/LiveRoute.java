@@ -137,6 +137,7 @@ final class LiveRoute {
         // todo 2: a far climb or dig is searched with the price's steering (ClimbGoal, DigDownGoal): armor game 2026-12-21, a
         // walk 53 up "no route (failure, 2002 ms)" four times, its time gone on the flat
         Goal searched = NavPricing.on() ? io.github.mojolowjo.entropybot.nav.search.goals.ClimbGoal.steer(goal, feet, context) : goal;
+        if (goal instanceof io.github.mojolowjo.entropybot.nav.search.goals.GoalAir) context.air = null;   // off-baritone step 3: to the nearest air, whatever is left
         AStarPathFinder f = new AStarPathFinder(feet, feet.x, feet.y, feet.z, searched, favoring, context);
         finder = f;
         if (cancelled) f.cancel();

@@ -628,6 +628,11 @@ public sealed interface Step {
         public String text() { return "up to the surface at " + x + " " + y + " " + z + " (priced path)"; }
     }
 
+    /** Off-baritone step 3: to the nearest air by a planned route, done with the head in it and a full breath ({@link AirWatch}). */
+    record ToAir() implements Step {
+        public String text() { return "up for air"; }
+    }
+
     /**
      * job-deposit-park-wake review 1 (the deposit goal's wake: rule 22 allows no explore without a target; the fact the park
      * waits on is a distance): Baritone's run-away goal (GoalRunAway) {@code dist} blocks across from x y z - Baritone picks

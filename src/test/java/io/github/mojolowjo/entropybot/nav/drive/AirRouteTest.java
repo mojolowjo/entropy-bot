@@ -15,6 +15,7 @@ import io.github.mojolowjo.entropybot.nav.search.Path;
 import io.github.mojolowjo.entropybot.nav.search.PathCalculationResult;
 import io.github.mojolowjo.entropybot.nav.search.Stop;
 import io.github.mojolowjo.entropybot.nav.search.goals.Goal;
+import io.github.mojolowjo.entropybot.nav.search.goals.GoalAir;
 import io.github.mojolowjo.entropybot.nav.search.goals.GoalBlock;
 import io.github.mojolowjo.entropybot.nav.util.BetterBlockPos;
 import io.github.mojolowjo.entropybot.nav.world.GridView;
@@ -168,6 +169,24 @@ class AirRouteTest {
     }
 
     // ---- the price ----
+
+    /** Addendum 2: to the nearest air, whatever is left: the pocket 6 cells away, not the room 13 cells back. A wall that holds water back stays shut, as on every walk: opening it floods the pocket. */
+    @Test void theNearestAirIsAGoalOfTheSearch() {
+        GridView g = tunnel(30);
+        g.set(24, 66, 0, AIR);
+        GoalAir air = new GoalAir((x, y, z) -> Breath.under(g, x, y - 1, z));
+        Answer a = search(context(g, null), new BetterBlockPos(18, 64, 0), air);
+        assertEquals(new BetterBlockPos(24, 65, 0), a.path().getDest());
+
+        GridView shut = new GridView(ROCK, 80, N);
+        shut.fill(1, 64, 0, 5, 65, 0, WATER);
+        shut.fill(6, 64, 0, 6, 65, 0, Blocks.DIRT.defaultBlockState());
+        shut.fill(7, 64, 0, 9, 65, 0, AIR);
+        GoalAir behind = new GoalAir((x, y, z) -> Breath.under(shut, x, y - 1, z));
+        Answer b = search(context(shut, null), new BetterBlockPos(1, 64, 0), behind);
+        assertFalse(b.there(behind));
+        assertEquals(Stop.EXHAUSTED, b.r().stop(), "no air in reach is known, not a time limit");
+    }
 
     static final IPricedPath.Limits LIM = new IPricedPath.Limits(6000, 1200, 16, 4);
 
