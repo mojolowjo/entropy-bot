@@ -135,11 +135,6 @@ public final class ProbeLines {
                 + " | allowInventory " + flag(inv) + " | fork lease " + (fork == null ? "not read (Baritone not loaded)" : fork);
     }
 
-    /** Run EN: the walk line's last-calc part (the fork's WalkCalc.line(); null: no "no path" end in this walk yet). Pure. */
-    public static String lastCalc(String line) {
-        return " | last calc " + (line == null ? "none (no 'no path' end in this walk)" : line);
-    }
-
     /**
      * Run EQ: a place step's walk line part - the fork's last face check that found no usable face
      * (IBuilderProcess.legFaceCheck, job-vein d1d15445; null: every face check passed). Pure.
@@ -429,12 +424,12 @@ public final class ProbeLines {
      * One client tick of a walk step. {@code origin}: "kept" (PathingBehavior got the executing path from the priced path),
      * "fresh" (a search of its own), "-" (no path executing); {@code offer}: segments the walk offered / taken so far.
      */
-    public record Walk(long tick, int[] feet, String step, String goal, String inControl, boolean goalProcessActive, boolean executing,
+    public record Walk(long tick, int[] feet, String step, String goal, String inControl, boolean ownWalk, boolean executing,
                        int[] src, int[] dest, int pos, int len, boolean calc, String origin, int[] offer, String walkAnswer,
                        String move, String moveFacts, String intent, boolean hold) {
         public String line() {
             return "t=" + tick + " feet " + at(feet) + " | step " + step + " | goal " + goal + " | in control " + inControl
-                    + " | custom goal active " + goalProcessActive
+                    + " | our walk " + ownWalk
                     + " | path " + (executing ? at(src) + " -> " + at(dest) + " at " + pos + "/" + len : "none executing")
                     + " | calc " + (calc ? "in progress" : "none")
                     + " | origin " + origin + " (offered " + offer[0] + ", taken " + offer[1] + "; walk start: " + walkAnswer + ")"

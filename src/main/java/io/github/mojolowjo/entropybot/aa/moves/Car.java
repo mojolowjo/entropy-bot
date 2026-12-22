@@ -1,11 +1,8 @@
 package io.github.mojolowjo.entropybot.aa.moves;
 
-import java.util.List;
-
 /**
- * Backbone step 2 ("AA is the driver, Baritone is the car"): what {@link Moves} asks Baritone for. One command at a
- * time; a new one replaces the last. Cells are {x, y, z}. The real one is {@link BaritoneCar}; tests use a fake.
- * Never throws (a failure is a FAILED status with its reason).
+ * How a command of the step's hands stands: running, done or failed, with its reason. The word is from when Baritone was "the
+ * car"; nothing drives through it any more (off-baritone step 7). Pure. Loader notes: none.
  */
 public interface Car {
     enum State { RUNNING, DONE, FAILED }
@@ -24,16 +21,4 @@ public interface Car {
         public static Status failed(String why, int[] cell) { return new Status(State.FAILED, why, false, cell); }
         public static Status lost(String why) { return new Status(State.FAILED, why, true, null); }
     }
-
-    /** GoalBlock {@code top} with allowPlace on and the bag's throwaway list (planks, cobble, dirt...): Baritone pillars. */
-    void pillar(int[] top);
-
-    /** The last command's state now. */
-    Status status();
-
-    /** Ends the last command; Baritone keeps holding the job (the danger hold) until {@link #release()}. */
-    void stop(String why);
-
-    /** Baritone back to the job. */
-    void release();
 }

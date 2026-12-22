@@ -17,8 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Backbone step 2 (BARITONE_BACKBONE.md, owner: "AA is the driver, Baritone is the car"): no mod code presses keys,
- * sets the camera, or breaks / places by hand outside {@code aa/moves} (Moves and its Baritone car), the air and hit
- * reflexes ({@code engine/Reflexes}), the lava / fire reflex ({@code engine/FireReflex}) and Baritone itself (not in
+ * sets the camera, or breaks / places by hand outside {@code aa/moves} (the job hands), the asked-for meal
+ * ({@code engine/Reflexes}), the lava / fire reflex ({@code engine/FireReflex}) and Baritone itself (not in
  * this tree), and since nav step 8 (owner 2026-11-27) {@code nav/drive} (our own pathing's driver, the car that
  * replaces Baritone's driving at step 9; the two never drive together). The other sites the movers audit (docs/runs/movers-audit.md) found are the exception list below, each
  * with its exact count today: a new caller anywhere, or one more in a listed file, fails the build; one fewer fails too
@@ -56,15 +56,15 @@ class MoversTest {
                 int n = 0;
                 while (m.find()) n++;
                 int max = CEILING.getOrDefault(rel, 0);
-                if (n > max) bad.add(rel + ": " + n + " key/camera/break/place calls, " + max + " allowed (use aa/moves/Moves)");
+                if (n > max) bad.add(rel + ": " + n + " key/camera/break/place calls, " + max + " allowed (use aa/moves/JobHands or nav/drive)");
                 else if (n < max) bad.add(rel + ": " + n + " calls, the list says " + max + ": lower its count in CEILING to " + n + (n == 0 ? " (drop the line)" : ""));
             }
         }
-        assertTrue(bad.isEmpty(), "physical actions outside Moves (BARITONE_BACKBONE.md):\n" + String.join("\n", bad));
+        assertTrue(bad.isEmpty(), "physical actions outside the movers (BARITONE_BACKBONE.md):\n" + String.join("\n", bad));
     }
 
     @Test
     void theDangerWaysAreOffTheListForGood() {
-        assertTrue(!CEILING.containsKey("engine/DangerMoves.java"), "DangerMoves is a thin caller of Moves now");
+        assertTrue(!CEILING.containsKey("engine/DangerMoves.java"), "DangerMoves walks on our nav and turns the head with HeadTurn");
     }
 }

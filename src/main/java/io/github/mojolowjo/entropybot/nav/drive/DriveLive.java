@@ -439,12 +439,10 @@ public final class DriveLive {
             return "nav: not started, no world";
         }
         var reflexes = io.github.mojolowjo.entropybot.Core.INSTANCE.reflexes;
-        baritoneGrace = 0;                                                       // S4 review: no grace left over from an earlier trip
-        if (baritoneDriving() && reflexes.hold()) {                             // steering S4: the trip takes over from a reflex
+        if (reflexes.hold() && !reflexes.owns(ask.name())) {                    // steering S4: the trip takes over from a fight, a meal or a pillar
             say(name + ": takes over from the " + reflexes.yieldToNav("aa nav go takes over") + " reflex");
-            baritoneGrace = BARITONE_GRACE_TICKS;
         }
-        if (baritoneDriving() && baritoneGrace == 0) {
+        if (baritoneDriving()) {
             String old = stopRoute("replaced by " + name);                       // F1 review 2: the old trip ends first
             if (old != null) {
                 say(old);
@@ -603,7 +601,7 @@ public final class DriveLive {
             keys.releaseAll();
             return;
         }
-        if (baritoneDrivingNow()) {
+        if (baritoneDriving()) {
             say(stopRoute("let go while searching: Baritone is driving (the two never drive together)"));
             letGo(mc);
             return;
@@ -1022,7 +1020,7 @@ public final class DriveLive {
         Pilot.Act act;
         if (steer != null) steer.newTick();
         try {
-            act = pilot.tick(b, w, hands, mc.isPaused(), baritoneDrivingNow(), mc.level == level, r::impossible);
+            act = pilot.tick(b, w, hands, mc.isPaused(), baritoneDriving(), mc.level == level, r::impossible);
         } catch (RuntimeException | LinkageError e) {
             if (steer == null) throw e;
             GhostSteer.warn(e);                                                  // the ghost broke: steering off for this trip
@@ -1200,19 +1198,6 @@ public final class DriveLive {
             mc.gameMode.stopDestroyBlock();
         }
         hitting = false;
-    }
-
-    /** Steering S4: ticks after a reflex was told to stop in which Baritone's last process may still show in control. */
-    static final int BARITONE_GRACE_TICKS = 5;                                  // structural: a few ticks for Baritone's control manager to clear
-    private int baritoneGrace;
-
-    /** Baritone drives, past the grace ticks after a reflex handed over. */
-    private boolean baritoneDrivingNow() {
-        if (baritoneGrace > 0) {
-            baritoneGrace--;
-            return false;
-        }
-        return baritoneDriving();
     }
 
     private static boolean baritoneDriving() {

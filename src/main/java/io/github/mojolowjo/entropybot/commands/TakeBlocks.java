@@ -143,6 +143,15 @@ public final class TakeBlocks {
         return t;
     }
 
+    /** Off-baritone step 7: only picks up - the items of {@code drops} that fell round {@code at} (an animal that died there). Nothing is broken for the job itself. */
+    static TakeBlocks pickUp(LocalPlayer p, int[] at, Predicate<ItemStack> drops, String label) {
+        TakeBlocks t = start(p, new Job(TakePlan.Mode.CELLS, List.of(), st -> false, null, 0, drops, false, false, label), q -> false);
+        t.brokenAt.add(at.clone());
+        t.lastBreak = Core.INSTANCE.tick();
+        t.toDrops(t.lastBreak);
+        return t;
+    }
+
     /** Fair play and the owner's areas for a cell: an ore must have been seen (the lookups' own rule), and work there allowed. */
     static Predicate<int[]> allowed(Commands c, Level level) {
         String dim = Storage.dim();

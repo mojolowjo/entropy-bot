@@ -87,16 +87,6 @@ public final class StepSignalsLive {
         return gm.getDestroyStage();
     }
 
-    /** J6c run ET: the fork's last calc of the walk's failed search exhausted the graph (null: no calc kept, an older fork). */
-    static Boolean exhausted(IBaritone b) {
-        try {
-            var c = b.getCustomGoalProcess().lastCalc();
-            return c == null ? null : c.exhausted();
-        } catch (LinkageError e) {
-            return null;
-        }
-    }
-
     /**
      * The signals now. {@code notLoaded}: the hands' own rule-15 wait (the station fact not loaded), null: none;
      * {@code ownWait}: the step waits on its own clock (the furnace, the first-answer wait), null: none;
@@ -123,7 +113,7 @@ public final class StepSignalsLive {
         boolean in = g != null && g.isInGoal(f[0], f[1], f[2]);
         Hand h = hand(p);
         return new StepSignals(true, null, f, d, g == null ? null : String.valueOf(g), in, b.getPathingBehavior().getCurrent() != null, b.getPathingBehavior().getInProgress().isPresent(),
-                io.github.mojolowjo.entropybot.baritone.BaritoneHook.calcFailed(), h.made(), h.stage(), h.cell(), placed, explores ? Mining.get().exploredChunks() : caveSeen, ownWait, exhausted(b));
+                io.github.mojolowjo.entropybot.baritone.BaritoneHook.calcFailed(), h.made(), h.stage(), h.cell(), placed, explores ? Mining.get().exploredChunks() : caveSeen, ownWait, null);      // null: no failed search kept, our own walk ends at one
     }
 
     /** The signals while the step's own walk on our nav runs: a wait for Baritone to let go counts as searching. */

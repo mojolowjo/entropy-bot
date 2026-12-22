@@ -7,7 +7,6 @@ import baritone.api.IBaritone;
 import baritone.api.Settings;
 import baritone.api.event.events.PathEvent;
 import baritone.api.event.listener.AbstractGameEventListener;
-import baritone.api.process.IBaritoneProcess;
 import com.mojang.logging.LogUtils;
 import io.github.mojolowjo.entropybot.events.EventRing;
 import net.minecraft.network.chat.Component;
@@ -30,7 +29,7 @@ public final class BaritoneHook {
      */
     static final String[] FIXED_OFF = { "chatcontrol", "chatcontrolanyway", "prefixcontrol", "exploreforblocks", "allowwaterbucketfall" };
 
-    private boolean hooked, engineRegistered;
+    private boolean hooked;
     private final PathEventFilter pathFilter = new PathEventFilter();
     private int attempts;
     private String lastError;
@@ -69,8 +68,6 @@ public final class BaritoneHook {
     }
 
     public boolean hooked() { return hooked; }
-
-    public boolean engineRegistered() { return engineRegistered; }
 
     public String lastError() { return lastError; }
 
@@ -115,16 +112,12 @@ public final class BaritoneHook {
     }
 
     /** Tries once; call again later when it fails(Baritone's primary instance may not exist yet). */
-    public void tryHook(EventRing ring, IBaritoneProcess engine) {
+    public void tryHook(EventRing ring) {
         if (hooked) return;
         attempts++;
         try {
             IBaritone b = BaritoneAPI.getProvider().getPrimaryBaritone();
             if (b == null) { lastError = "no primary Baritone yet"; return; }
-            if (!engineRegistered) {
-                b.getPathingControlManager().registerProcess(engine);
-                engineRegistered = true;
-            }
             b.getGameEventHandler().registerEventListener(new AbstractGameEventListener() {
                 @Override
                 public void onPathEvent(PathEvent event) {

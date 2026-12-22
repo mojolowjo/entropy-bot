@@ -1853,7 +1853,7 @@ public final class Commands implements Chains.Env {
             GoalWalk own = GoalWalk.running();
             if (own != null) return own.status();
             baritone.api.IBaritone b = Jobs.baritone();
-            if (b == null || Jobs.idle(b)) return null;
+            if (b == null || Jobs.baritoneIdle(b)) return null;
             return "baritone " + b.getPathingControlManager().mostRecentInControl().map(pr -> pr.displayName()).orElse("pathing");
         }
 
@@ -2274,7 +2274,6 @@ public final class Commands implements Chains.Env {
             IBaritone bar = BaritoneAPI.getProvider().getPrimaryBaritone();
             b.addProperty("pathing", bar.getPathingBehavior().isPathing());
             bar.getPathingControlManager().mostRecentInControl().ifPresent(pr -> b.addProperty("process", pr.displayName()));
-            if (bar.getCustomGoalProcess().getGoal() != null) b.addProperty("goal", bar.getCustomGoalProcess().getGoal().toString());
             GoalWalk own = GoalWalk.running();
             if (own != null) b.addProperty("ownWalk", own.status());
             b.addProperty("allowBreak", BaritoneAPI.getSettings().allowBreak.value);

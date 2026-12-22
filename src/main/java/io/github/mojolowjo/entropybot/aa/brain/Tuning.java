@@ -82,7 +82,6 @@ public final class Tuning {
         def("quarry.digK", 1.5, "AA_ROUND4 C","walk-blocks one planned dig cell costs in a quarry site's price");
         def("run.weight", 2, "aa-danger 2", "heuristic units per block along the preferred run heading (Baritone walks ~4.6 per block)");
         // builder placements (0.39.q1): the movers' time limits and retries, out of aa/moves
-        def("moves.calcFails", 20, "backbone step 2", "Baritone ticks of failed path calculation before a move leg fails");
         def("job.bagCheckTicks", 20, "0.39.z34 (S39, owner 2026-10-23: more bag checks during a job)", "game ticks between a running tool step's bag looks (its tool gone ends the step with the fact and the order re-plans)");
         def("steps.stepMaxS", 600, "rm-execution (was the hunt's 10 min cap)", "seconds one typed step of an option (walk, cut, hunt, mine, craft...) may run before the option fails 'timed out'");
         def("steps.fishMin", 5, "rm-execution2 (was the food way's 'fish 4')", "minutes the food set's fishing way fishes for");
