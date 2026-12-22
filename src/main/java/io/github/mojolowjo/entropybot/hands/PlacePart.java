@@ -80,11 +80,11 @@ final class PlacePart extends HandPart {
             if (aim != null) return click(aim, now);
             if (!walked) walked = true;
             else if (!notSeenHere()) return null;
-            else if (refused.size() > 1) return end(Kind.NO_SIGHT, "no side to place " + shown() + " against in sight from " + tried(), cell);
+            else if (triedEnough()) return end(Kind.NO_SIGHT, "no side to place " + shown() + " against in sight from " + tried(), cell);
         } else if (!walking() && w.steady()) {
             if (walked && !notSeenHere()) return null;                         // it stands in the cell: step aside
             walked = true;
-            if (refused.size() > 1) return end(Kind.IN_WAY, "I stand in " + at(cell) + " and found no place beside it", cell);
+            if (triedEnough()) return end(Kind.IN_WAY, "I stand in " + at(cell) + " and found no place beside it", cell);
         }
         clickAt = -1;
         return walkTo(HandWorld.For.PLACE, cell, "cell for " + item.replaceFirst("^minecraft:", ""), false, stuck, now);

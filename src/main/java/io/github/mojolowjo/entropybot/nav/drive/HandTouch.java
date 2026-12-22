@@ -12,9 +12,10 @@ import net.minecraft.world.phys.Vec3;
  * @param face  only on this side (null: any)
  * @param at    the point the head turns to
  * @param sneak hold sneak
+ * @param item  the item does the work when the block takes no click (a bucket)
  * @param click one right click with what is in the hand, if the crosshair is there after the turn
  */
-public record HandTouch(BlockPos on, Direction face, Vec3 at, boolean sneak, boolean click) {
+public record HandTouch(BlockPos on, Direction face, Vec3 at, boolean sneak, boolean item, boolean click) {
     /** What came of it: the click went out, the game took it, and what the crosshair was on. */
     public record Result(boolean clicked, boolean taken, String under) {}
 }

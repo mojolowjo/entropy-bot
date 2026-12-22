@@ -25,7 +25,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.BlockItem;
@@ -36,7 +35,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -64,7 +62,7 @@ public final class HandsLive implements HandWorld {
     /** The game's own hands. */
     public static OwnHand hand() {
         HandsLive w = new HandsLive();
-        return new OwnHand(w, w::near, at -> DriveLive.INSTANCE.touch(new HandTouch(null, null, new Vec3(at[0], at[1], at[2]), false, false)));
+        return new OwnHand(w, w::near, at -> DriveLive.INSTANCE.touch(new HandTouch(null, null, new Vec3(at[0], at[1], at[2]), false, false, false)));
     }
 
     private static LocalPlayer p() { return Minecraft.getInstance().player; }
@@ -96,15 +94,8 @@ public final class HandsLive implements HandWorld {
             @Override public boolean obstructed(BlockPos q) { return block != null && !lv.isUnobstructed(block, q, CollisionContext.of(p)); }
             @Override public double breakTicks(BlockPos q) { return HandsLive.breakTicks(p, lv, q); }
             @Override public int surfaceY(int x, int z) {
-                if (!lv.hasChunkAt(x, z)) return PlaceCells.NO_SURFACE;
-                BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos(x, 0, z);
-                int y = lv.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) - 1, min = lv.getMinBuildHeight();
-                while (y > min) {
-                    BlockState s = lv.getBlockState(m.setY(y));
-                    if (!s.is(BlockTags.LEAVES) && s.blocksMotion()) return y + 1;
-                    y--;
-                }
-                return PlaceCells.NO_SURFACE;
+                int y = io.github.mojolowjo.entropybot.world.SurfaceHeightLive.noLeaves(lv, x, z);
+                return y == io.github.mojolowjo.entropybot.world.SurfaceHeight.NOT_KNOWN ? PlaceCells.NO_SURFACE : y;
             }
         };
     }
@@ -113,7 +104,8 @@ public final class HandsLive implements HandWorld {
     private static double breakTicks(LocalPlayer p, Level lv, BlockPos q) {
         BlockState s = lv.getBlockState(q);
         float hard = s.getDestroySpeed(lv, q);
-        if (s.isAir() || !s.getFluidState().isEmpty() || hard < 0 || s.hasBlockEntity() || NavPricing.INSTANCE.noBreak(q.getX(), q.getY(), q.getZ()) != null) return Double.POSITIVE_INFINITY;
+        if (s.isAir() || !s.getFluidState().isEmpty() || hard < 0 || s.hasBlockEntity() || OwnStations.mineAt(q.getX(), q.getY(), q.getZ())
+                || OwnStations.station(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString()) || NavPricing.INSTANCE.noBreak(q.getX(), q.getY(), q.getZ()) != null) return Double.POSITIVE_INFINITY;
         double best = hard * (s.requiresCorrectToolForDrops() ? WRONG_TOOL : HAND_BREAK);
         for (ItemStack i : p.getInventory().items) {
             if (!i.isEmpty()) best = Math.min(best, hard * (!s.requiresCorrectToolForDrops() || i.isCorrectToolForDrops(s) ? HAND_BREAK : WRONG_TOOL) / Math.max(1f, i.getDestroySpeed(s)));
@@ -125,7 +117,11 @@ public final class HandsLive implements HandWorld {
 
     @Override public long tick() { return Core.INSTANCE.tick(); }
     @Override public boolean present() { return p() != null && lv() != null && Minecraft.getInstance().gameMode != null; }
-    @Override public String held() { return Core.INSTANCE.reflexes.hold() ? "a danger move has the bot" : null; }
+    @Override public String held() {
+        if (Core.INSTANCE.reflexes.hold()) return "a danger move has the bot";
+        GoalWalk g = GoalWalk.running();
+        return g != null && g != own ? "another walk drives (" + g.label() + ")" : null;
+    }
 
     @Override public int ticks(int n) {
         LocalPlayer p = p();
@@ -216,6 +212,7 @@ public final class HandsLive implements HandWorld {
 
     @Override public int menu() { return p().containerMenu.containerId; }
     @Override public boolean screen() { return Minecraft.getInstance().screen != null; }
+    @Override public void shutMenu() { if (p().containerMenu != p().inventoryMenu) p().closeContainer(); }
 
     // ---- the guard ----
 
@@ -236,11 +233,11 @@ public final class HandsLive implements HandWorld {
 
     private static Vec3 eye(LocalPlayer p, boolean sneak) { return new Vec3(p.getX(), p.getY() + p.getEyeHeight(sneak ? Pose.CROUCHING : Pose.STANDING), p.getZ()); }
 
-    @Override public Aim see(BlockPos on, boolean topFirst) { return see(p(), eye(p(), false), p().blockInteractionRange(), on, topFirst); }
+    @Override public Aim see(BlockPos on, boolean top) { return see(p(), eye(p(), false), p().blockInteractionRange(), on, top); }
 
-    private static Aim see(LocalPlayer p, Vec3 eye, double reach, BlockPos on, boolean topFirst) {
-        HandSight.Seen s = topFirst ? HandSight.side(p, eye, reach, on, HandSight.FACE_ORDER) : HandSight.any(p, eye, reach, on);
-        return s == null ? null : new Aim(on, s.face(), s.at(), false);
+    private static Aim see(LocalPlayer p, Vec3 eye, double reach, BlockPos on, boolean top) {
+        HandSight.Seen s = top ? HandSight.side(p, eye, reach, on, List.of(Direction.UP)) : HandSight.any(p, eye, reach, on);
+        return s == null ? null : new Aim(on, s.face(), s.at(), false, top);
     }
 
     @Override public Aim seePlace(BlockPos cell) { return seePlace(p(), eye(p(), true), p().blockInteractionRange(), cell); }
@@ -248,21 +245,22 @@ public final class HandsLive implements HandWorld {
     private static Aim seePlace(LocalPlayer p, Vec3 eye, double reach, BlockPos cell) {
         if (outline(cell)) {
             HandSight.Seen s = HandSight.any(p, eye, reach, cell);
-            if (s != null) return new Aim(cell, null, s.at(), true);
+            if (s != null) return new Aim(cell, null, s.at(), true, false);
         }
         for (Direction d : HandSight.FACE_ORDER) {
             BlockPos on = cell.relative(d.getOpposite());
             if (!support(on)) continue;
             HandSight.Seen s = HandSight.side(p, eye, reach, on, List.of(d));
-            if (s != null) return new Aim(on, d, s.at(), true);
+            if (s != null) return new Aim(on, d, s.at(), true, false);
         }
         return null;
     }
 
     @Override public void touch(Aim a, boolean click) {
+        if (a == null) { DriveLive.INSTANCE.touch(null); return; }
         var b = Jobs.baritone();
         if (b != null && !Jobs.baritoneIdle(b)) Jobs.cancelBaritone(b);         // goes with Baritone (off-baritone step 9)
-        DriveLive.INSTANCE.touch(new HandTouch(a.on(), a.face(), a.at(), a.sneak(), click));
+        DriveLive.INSTANCE.touch(new HandTouch(a.on(), a.face(), a.at(), a.sneak(), a.item(), click));
     }
 
     @Override public Touched touched() {
@@ -273,20 +271,28 @@ public final class HandsLive implements HandWorld {
     // ---- the walk ----
 
     @Override public Walk walk(For what, BlockPos q, Set<BlockPos> refused, boolean dig) {
-        if (what == For.NEAR) return new Trip(GoalWalk.start(p(), GoalWalk.Ask.to(new GoalNear(q, NEAR)), "near " + Jobs.fmt(new int[]{q.getX(), q.getY(), q.getZ()})));
+        if (what == For.NEAR) return mine(GoalWalk.start(p(), GoalWalk.Ask.to(new GoalNear(q, NEAR)), "near " + Jobs.fmt(new int[]{q.getX(), q.getY(), q.getZ()})));
         LocalPlayer p = p();
         double reach = p.blockInteractionRange() - INNER, eye = p.getEyeHeight(what == For.PLACE ? Pose.CROUCHING : Pose.STANDING);
         GoalReachBlock g = new GoalReachBlock(q, reach, eye, (x, y, z) -> !refused.contains(new BlockPos(x, y, z)) && !(what == For.PLACE && x == q.getX() && z == q.getZ() && y == q.getY() - 1)
                 && LipGoals.standable(lv(), x, y, z) && standNo(new BlockPos(x, y, z)) == null, (x, y, z) -> {
             Vec3 e = new Vec3(x + 0.5, y + eye, z + 0.5);                      // structural: the middle of the cell
-            return (what == For.PLACE ? seePlace(p, e, reach, q) : see(p, e, reach, q, false)) != null;
+            return (what == For.PLACE ? seePlace(p, e, reach, q) : see(p, e, reach, q, what == For.CLICK)) != null;
         });
         if (g.isEmpty() && !dig) return null;
         // the dug way ends beside the block, never through it: its own cell and the one over it are no goal
         Goal beside = dig ? new GoalBesideBlock(q, false) : null;
         Goal goal = beside == null ? g : g.isEmpty() ? beside : new GoalComposite(g, beside);
-        String label = (what == For.USE ? "to use " : what == For.PLACE ? "to place at " : "to break ") + Jobs.fmt(new int[]{q.getX(), q.getY(), q.getZ()});
-        return new Trip(GoalWalk.start(p, GoalWalk.Ask.to(goal), label));
+        String label = (what == For.USE || what == For.CLICK ? "to use " : what == For.PLACE ? "to place at " : "to break ") + Jobs.fmt(new int[]{q.getX(), q.getY(), q.getZ()});
+        return mine(GoalWalk.start(p, GoalWalk.Ask.to(goal), label));
+    }
+
+    /** The hands' own last walk. */
+    private GoalWalk own;
+
+    private Trip mine(GoalWalk g) {
+        own = g;
+        return new Trip(g);
     }
 
     /** A walk of our nav. */

@@ -1,6 +1,6 @@
 package io.github.mojolowjo.entropybot.commands;
 
-import baritone.api.process.Reserves;
+import io.github.mojolowjo.entropybot.hands.Reserves;
 import io.github.mojolowjo.entropybot.aa.StationBook;
 import io.github.mojolowjo.entropybot.aa.moves.Reservations;
 import io.github.mojolowjo.entropybot.aa.trail.Trail;

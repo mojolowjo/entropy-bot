@@ -20,7 +20,10 @@ final class UsePart extends HandPart {
     private final String item;
     private final boolean dig;
     private String name;
+    private static final int STARTS = 5;                                       // structural: the block may slip out of sight this often before a click (bobbing in water)
+
     private boolean clicking, walked;
+    private int starts;
     private long stageAt, lastClick;
     private int clicks;
     private boolean taken, opened0;
@@ -41,16 +44,24 @@ final class UsePart extends HandPart {
             return walkTo(HandWorld.For.NEAR, on, name == null ? "block" : name, false, stuck, now);
         }
         if (clicking) return click(now);
+        if (clicks > 0) {                                                      // it was held right after a click: that click may have done it
+            End did = did(now);
+            if (did != null) return did;
+        }
         String is = w.name(on);
         if (name == null && !w.air(on)) name = is;
         if (w.air(on) || !is.equals(name)) return end(Kind.GONE, "the " + (name == null ? "block" : name) + " at " + at(on) + " is gone: the block there is " + is + " now", on);
         if (!walking() && w.steady()) {
-            if (w.see(on, item != null) != null) { start(now); return click(now); }
+            if (w.see(on, item != null) != null) {
+                if (++starts > STARTS) return end(Kind.NO_SIGHT, "the " + name + " at " + at(on) + " slipped out of sight " + STARTS + " times before a click (from " + at(w.feet()) + ")", on);
+                start(now);
+                return click(now);
+            }
             if (!walked) walked = true;
             else if (!notSeenHere()) return null;
-            else if (refused.size() > 1) return end(Kind.NO_SIGHT, "no side of the " + name + " at " + at(on) + " in sight from " + tried(), on);
+            else if (triedEnough()) return end(Kind.NO_SIGHT, "no side of the " + name + " at " + at(on) + " in sight from " + tried(), on);
         }
-        return walkTo(HandWorld.For.USE, on, name, dig, stuck, now);
+        return walkTo(item == null ? HandWorld.For.USE : HandWorld.For.CLICK, on, name, dig, stuck, now);
     }
 
     private void start(long now) {
@@ -66,6 +77,15 @@ final class UsePart extends HandPart {
         count0 = item == null ? 0 : w.count(item);
     }
 
+    /** What the clicks did, or null: nothing yet. */
+    private End did(long now) {
+        if (w.menu() != menu0 || w.screen() != opened0) return end(Kind.DONE, "opened " + what(on) + " (" + clicks + (clicks == 1 ? " click, " : " clicks, ") + (now - stageAt) + " ticks at it)", on);
+        if (!Objects.equals(w.state(on), state0)) return end(Kind.DONE, "used " + name + " at " + at(on) + ": " + state0 + " -> " + w.state(on), on);
+        if (item != null && !Objects.equals(w.state(on.above()), above0)) return end(Kind.DONE, "used " + item + " on " + what(on) + ": over it " + above0 + " -> " + w.state(on.above()), on);
+        if (item != null && w.count(item) != count0) return end(Kind.DONE, "used " + item + " on " + what(on) + ": " + count0 + " -> " + w.count(item) + " in the bag", on);
+        return null;
+    }
+
     private End click(long now) {
         var t = w.touched();
         if (t != null && t.clicked()) {
@@ -74,10 +94,8 @@ final class UsePart extends HandPart {
             taken = t.taken();
         }
         if (clicks > 0) {
-            if (w.menu() != menu0 || w.screen() != opened0) return end(Kind.DONE, "opened " + what(on) + " (" + clicks + (clicks == 1 ? " click, " : " clicks, ") + (now - stageAt) + " ticks at it)", on);
-            if (!Objects.equals(w.state(on), state0)) return end(Kind.DONE, "used " + name + " at " + at(on) + ": " + state0 + " -> " + w.state(on), on);
-            if (item != null && !Objects.equals(w.state(on.above()), above0)) return end(Kind.DONE, "used " + item + " on " + what(on) + ": over it " + above0 + " -> " + w.state(on.above()), on);
-            if (item != null && w.count(item) != count0) return end(Kind.DONE, "used " + item + " on " + what(on) + ": " + count0 + " -> " + w.count(item) + " in the bag", on);
+            End did = did(now);
+            if (did != null) return did;
         } else if (!Objects.equals(w.state(on), state0)) {
             clicking = false;                                                  // it changed by itself (a chest shut, a furnace lit): look again
             return null;
@@ -110,6 +128,8 @@ final class UsePart extends HandPart {
     }
 
     @Override void letGo(String why) {
+        var t = clicking ? w.touched() : null;
+        if (t != null && t.clicked()) clicks++;
         super.letGo(why);
         clicking = false;
     }

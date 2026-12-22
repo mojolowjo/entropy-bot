@@ -61,7 +61,11 @@ public final class OwnHand implements JobHands.Hand {
         limit = timeoutTicks;
         lastTick = Long.MIN_VALUE;
         status = Car.Status.running("started " + name);
-        if (w.present()) { w.touched(); return true; }
+        if (w.present()) {
+            w.touched();
+            w.shutMenu();
+            return true;
+        }
         finish(HandPart.end(HandPart.Kind.CALLED_OFF, "no world", null));
         return false;
     }
@@ -170,6 +174,7 @@ public final class OwnHand implements JobHands.Hand {
     private void letGo(String why) {
         HandPart p = parts.peek();
         if (p != null) p.letGo(why);
+        w.touch(null, false);
     }
 
     @Override public boolean reflexActive() { return w.present() && w.held() != null; }
@@ -187,5 +192,6 @@ public final class OwnHand implements JobHands.Hand {
         return "; guard (" + action + ") on " + w.name(p) + " at " + HandPart.at(p) + ": " + (no == null ? "allowed" : no);
     }
 
-    @Override public void look(double x, double y, double z) { looker.accept(new double[]{x, y, z}); }
+    /** A job's own look; never over a running piece of hand work, which has the head. */
+    @Override public void look(double x, double y, double z) { if (status == null || status.state() != Car.State.RUNNING) looker.accept(new double[]{x, y, z}); }
 }

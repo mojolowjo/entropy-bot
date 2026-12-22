@@ -30,6 +30,7 @@ abstract class HandPart {
     final Set<BlockPos> refused = new HashSet<>();
     private HandWorld.Walk walk;
     private int walkTries, unseen;
+    private boolean again;
     private BlockPos still;
     private long stillSince;
 
@@ -88,7 +89,7 @@ abstract class HandPart {
             case NO_WAY -> {
                 String why = walk.text();
                 walk = null;
-                return end(Kind.NO_WAY, "no way to the " + name + " at " + at(p) + " (" + (dig ? "breaking allowed; " : "") + why + ")", p);
+                return end(Kind.NO_WAY, "no path to the " + name + " at " + at(p) + " (" + (dig ? "breaking allowed; " : "") + why + ")", p);
             }
             case OVER -> {
                 String why = walk.text();
@@ -110,9 +111,12 @@ abstract class HandPart {
     boolean notSeenHere() {
         if (!w.steady() || ++unseen < LOOK_AGAIN) { doing = "looking"; return false; }
         unseen = 0;
-        refused.add(w.feet());
+        if (!refused.add(w.feet())) again = true;
         return true;
     }
+
+    /** Two places tried, or one twice: no more of it. */
+    boolean triedEnough() { return refused.size() > 1 || again; }
 
     void seen() { unseen = 0; }
 

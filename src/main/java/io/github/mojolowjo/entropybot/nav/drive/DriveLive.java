@@ -244,6 +244,7 @@ public final class DriveLive {
         String under = menu ? "a menu is open" : describe(mc, hr);
         if (!t.click() || !on || menu || p.isShiftKeyDown() != t.sneak()) { touched = new HandTouch.Result(false, false, under); return; }
         InteractionResult r = mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, hr);
+        if (t.item() && r == InteractionResult.PASS) r = mc.gameMode.useItem(p, InteractionHand.MAIN_HAND);   // as the game itself does: a bucket pours by its own use
         if (r.consumesAction()) p.swing(InteractionHand.MAIN_HAND);
         touched = new HandTouch.Result(true, r.consumesAction(), under);
     }

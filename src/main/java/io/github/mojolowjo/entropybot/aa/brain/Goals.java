@@ -1679,8 +1679,8 @@ public final class Goals {
      * and every finished order's items, each lowered first to what {@code bag} (path -> count, as {@link #have}) holds now.
      * A queued order reserves nothing (it plans from the bag when it starts; D1 3.4 "two orders, one bag").
      */
-    public static List<baritone.api.process.Reserves.Reserve<String>> orderReserves(Goal running, List<Finished> finished, Map<String, Integer> bag) {
-        List<baritone.api.process.Reserves.Reserve<String>> out = new ArrayList<>();
+    public static List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> orderReserves(Goal running, List<Finished> finished, Map<String, Integer> bag) {
+        List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> out = new ArrayList<>();
         if (running != null && running.strip == null && !running.r.ids().isEmpty()) {
             if (running.r.group()) for (String id : running.r.ids()) out.add(io.github.mojolowjo.entropybot.aa.moves.Reservations.order(running.r.key(), List.of(id), running.n));
             else out.add(io.github.mojolowjo.entropybot.aa.moves.Reservations.order(running.r.key(), running.r.ids(), running.n));
@@ -1719,8 +1719,8 @@ public final class Goals {
      * the item takes nothing off. The members are the order's full ids ({@link LineDeposits#fullId}): a modded item was
      * reserved as minecraft:&lt;path&gt;.
      */
-    public static List<baritone.api.process.Reserves.Reserve<String>> orderReserves(Goal running, List<Finished> finished, Map<String, Integer> bag, List<LineDeposits.Kept> kept) {
-        List<baritone.api.process.Reserves.Reserve<String>> out = orderReserves(running, finished, bag);
+    public static List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> orderReserves(Goal running, List<Finished> finished, Map<String, Integer> bag, List<LineDeposits.Kept> kept) {
+        List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> out = orderReserves(running, finished, bag);
         if (kept == null) return out;
         // what each order's own reserve above holds, used up as its kept entries are counted (an order may be listed twice)
         Map<Goal, Integer> own = new java.util.IdentityHashMap<>();
@@ -1985,7 +1985,7 @@ public final class Goals {
         // reserves as for any order (keptFromOthers). Its chain never crafts, places or lends what is owed; the put alone
         // uses it (Step.Deposit carries the owed counts, its free bag counts them: keptForRun without consume)
         Map<String, Integer> kept = keptFromOthers(bb, g);
-        var reserves = bb.in == null || bb.in.bag == null ? List.<baritone.api.process.Reserves.Reserve<String>>of()
+        var reserves = bb.in == null || bb.in.bag == null ? List.<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>>of()
                 : plannerReserves(g, finished(bb), bb.in.bag, keptPer(bb), notOff);
         // job-kept-crafts review 3 (w044): the same orders' holds that are not whole fill from what comes in first, so a
         // source way of their item asks those on top of its need (World.fills); the runner holds them the same (keptForRun)
@@ -2018,7 +2018,7 @@ public final class Goals {
      * What is left: {@code g}'s own target, its own and its trip's kept amounts, and the finished orders' items that no
      * deposit keeps. Pure; {@code finished} is copied (never lowered here).
      */
-    public static List<baritone.api.process.Reserves.Reserve<String>> plannerReserves(Goal g, List<Finished> finished, Map<String, Integer> bag,
+    public static List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> plannerReserves(Goal g, List<Finished> finished, Map<String, Integer> bag,
                                                                                     List<LineDeposits.Kept> kept, java.util.Collection<Goal> notOff) {
         java.util.Set<Goal> stay = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         if (notOff != null) stay.addAll(notOff);

@@ -102,16 +102,17 @@ class OwnHandTest {
         @Override public String inHand() { return hand; }
         @Override public int menu() { return menu; }
         @Override public boolean screen() { return menu > 0; }
+        @Override public void shutMenu() { menu = 0; }
         @Override public String placeNo(BlockPos p) { return noPlace; }
         @Override public String breakNo(BlockPos p) { return noBreak; }
         @Override public String standNo(BlockPos p) { return noStand; }
         private boolean near(BlockPos p) { return feet.distManhattan(p) <= 3 && !hidden.contains(feet); }
-        @Override public Aim see(BlockPos on, boolean topFirst) { return near(on) ? new Aim(on, topFirst ? Direction.UP : null, Vec3.atCenterOf(on), false) : null; }
+        @Override public Aim see(BlockPos on, boolean topFirst) { return near(on) ? new Aim(on, topFirst ? Direction.UP : null, Vec3.atCenterOf(on), false, topFirst) : null; }
         @Override public Aim seePlace(BlockPos cell) {
             if (!near(cell)) return null;
-            if (!air(cell)) return new Aim(cell, null, Vec3.atCenterOf(cell), true);
+            if (!air(cell)) return new Aim(cell, null, Vec3.atCenterOf(cell), true, false);
             for (Direction d : List.of(Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST, Direction.DOWN)) {
-                if (!soft(cell.relative(d.getOpposite()))) return new Aim(cell.relative(d.getOpposite()), d, Vec3.atCenterOf(cell), true);
+                if (!soft(cell.relative(d.getOpposite()))) return new Aim(cell.relative(d.getOpposite()), d, Vec3.atCenterOf(cell), true, false);
             }
             return null;
         }
@@ -302,6 +303,36 @@ class OwnHandTest {
         Car.Status s = Car.Status.running("");
         for (int i = 0; i <= JobHands.waitTicks() + 2 && s.state() == Car.State.RUNNING; i++) { f.drive(); s = h.status(); }
         assertTrue(s.lostControl(), s.why());
+    }
+
+    /** Review: a danger move right after the click: what the click did still counts, nothing is clicked again. */
+    @Test
+    void aClickThatWorkedJustBeforeAPauseCounts() {
+        Fake f = new Fake();
+        BlockPos dirt = new BlockPos(1, 63, 0);
+        f.bag.put("minecraft:iron_hoe", 1);
+        OwnHand h = hand(f);
+        h.start(List.of(), List.of(new JobHands.Click(c(dirt), "minecraft:iron_hoe")), 100);
+        while (f.clicks == 0) { h.status(); f.drive(); }
+        f.held = "a danger move has the bot";
+        for (int i = 0; i < 20; i++) { h.status(); f.drive(); }
+        f.held = null;
+        assertEquals(Car.State.DONE, run(f, h).state(), h.status().why());
+        assertEquals(1, f.clicks);
+    }
+
+    /** Review: a job's look in the same tick must not take the click away. */
+    @Test
+    void aJobsLookDoesNotTakeTheHead() {
+        Fake f = table();
+        List<double[]> looks = new ArrayList<>();
+        OwnHand h = new OwnHand(f, (item, feet, r) -> new PlaceCells.Ask(feet, feet, r, false, true), looks::add);
+        h.startUse(c(TABLE), false);
+        h.look(1, 2, 3);
+        assertEquals(0, looks.size());
+        run(f, h);
+        h.look(1, 2, 3);
+        assertEquals(1, looks.size());
     }
 
     // ---- a click with an item ----

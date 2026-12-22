@@ -57,9 +57,9 @@ public final class RunThrowaway {
      * replaces the whole table). Ids become the game's items; a member the registry does not know is left out and said; a
      * reserve with no member left is said and dropped (it could hold nothing). Empty: nothing reserved.
      */
-    public static void reserve(List<baritone.api.process.Reserves.Reserve<String>> reserves) {
+    public static void reserve(List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> reserves) {
         reservedNow = List.copyOf(reserves);
-        List<baritone.api.process.Reserves.Reserve<Item>> out = new ArrayList<>();
+        List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<Item>> out = new ArrayList<>();
         List<String> missing = new ArrayList<>();
         for (var r : reserves) {
             List<Item> members = new ArrayList<>();
@@ -71,12 +71,15 @@ public final class RunThrowaway {
                 if (r.weightOf(id) != 1) weight.put(it, r.weightOf(id));
             }
             if (members.isEmpty()) { LOG.warn("[entropybot] run throwaway: reserve {}: none of its items is in this game's registry (not reserved)", r); continue; }
-            out.add(new baritone.api.process.Reserves.Reserve<>(r.word, members, weight, r.units, r.kind, r.step, r.owner));
+            out.add(new io.github.mojolowjo.entropybot.hands.Reserves.Reserve<>(r.word, members, weight, r.units, r.kind, r.step, r.owner));
         }
         if (!missing.isEmpty()) LOG.warn("[entropybot] run throwaway: reserve: no such item in this game's registry (left out): {}", missing);
+        reservedItems = List.copyOf(out);
         var l = lease("reserve the run's items " + reserves.size());
         if (l == null) return;
-        l.reserve(out);
+        List<baritone.api.process.Reserves.Reserve<Item>> forFork = new ArrayList<>();   // goes with the fork's lease (off-baritone step 9)
+        for (var r : out) forFork.add(new baritone.api.process.Reserves.Reserve<>(r.word, r.members, r.weight, r.units, baritone.api.process.Reserves.Kind.valueOf(r.kind.name()), r.step, r.owner));
+        l.reserve(forFork);
         // 0.39.z55 item 1 / z61 (D1 3.7): the table at every step start and what the fork's lease can spare, behind debug.walkProbe
         if (io.github.mojolowjo.entropybot.commands.WalkProbe.on()) {
             var p = Minecraft.getInstance().player;
@@ -85,7 +88,7 @@ public final class RunThrowaway {
     }
 
     /** The reserves as the lines write them ("stick 2 (craft stone_pickaxe), ..."; "nothing"). */
-    private static String table(List<baritone.api.process.Reserves.Reserve<String>> reserves) {
+    private static String table(List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> reserves) {
         List<String> p = new ArrayList<>();
         for (var r : reserves) p.add(io.github.mojolowjo.entropybot.aa.moves.Reservations.forText(r));   // D1 ledger: "stick 2 for craft stone_pickaxe 1"
         return p.isEmpty() ? "nothing" : String.join(", ", p);
@@ -118,19 +121,20 @@ public final class RunThrowaway {
         }
     }
 
-    /** off-baritone step 1e: how many of {@code item} the reserves can spare now; -1: not known (no lease in this Baritone, said once a world). */
+    /** How many of {@code item} the bag holds over what the reserves need (off-baritone step 5: our own count, not the fork's lease). */
     public static int spare(Item item) {
-        var l = lease("read the spare blocks");
-        if (l == null) return -1;
-        try {
-            return l.spare(item);
-        } catch (RuntimeException e) {
-            io.github.mojolowjo.entropybot.Quiet.warn("RunThrowaway.spare failed, the reserves are not known", e);
-            return -1;
-        }
+        var p = Minecraft.getInstance().player;
+        return p == null ? 0 : io.github.mojolowjo.entropybot.hands.Reserves.spare(reservedItems, bag(p), item);
     }
 
-    private static List<baritone.api.process.Reserves.Reserve<String>> reservedNow = List.of();
+    private static java.util.Map<Item, Integer> bag(net.minecraft.world.entity.player.Player p) {
+        java.util.Map<Item, Integer> bag = new java.util.HashMap<>();
+        for (var st : p.getInventory().items) if (!st.isEmpty()) bag.merge(st.getItem(), st.getCount(), Integer::sum);
+        return bag;
+    }
+
+    private static List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<Item>> reservedItems = List.of();
+    private static List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> reservedNow = List.of();
 
     /** The reserves as last set, for a line ("cobblestone 8 for craft furnace 1"; "nothing"). */
     public static String reservedLine() { return table(reservedNow); }
@@ -144,12 +148,10 @@ public final class RunThrowaway {
         var l = lease("read the reserves");
         if (l == null) return "unknown (no lease in this Baritone)";
         try {
-            var reserves = l.reserves();
+            var reserves = reservedItems;
             var p = Minecraft.getInstance().player;
-            if (p != null && baritone.api.process.Reserves.reserved(reserves, item)) {
-                java.util.Map<Item, Integer> bag = new java.util.HashMap<>();
-                for (var st : p.getInventory().items) if (!st.isEmpty()) bag.merge(st.getItem(), st.getCount(), Integer::sum);
-                if (!baritone.api.process.Reserves.feasible(reserves, bag)) return "RESERVED (spare 0: a lease failure)";
+            if (p != null && io.github.mojolowjo.entropybot.hands.Reserves.reserved(reserves, item)) {
+                if (!io.github.mojolowjo.entropybot.hands.Reserves.feasible(reserves, bag(p))) return "RESERVED (spare 0: a lease failure)";
             }
             return BaritoneAPI.getSettings().acceptableThrowawayItems.value.contains(item) ? "throwaway (spare " + l.spare(item) + " after it)" : "not throwaway (a build's or a station's block)";
         } catch (RuntimeException e) {

@@ -42,7 +42,7 @@ final class DigPart extends HandPart {
             }
             if (!walked) walked = true;
             else if (!notSeenHere()) return null;
-            else if (refused.size() > 1) return end(Kind.NO_SIGHT, "no side of the " + name + " at " + at(cell) + " in sight from " + tried(), cell);
+            else if (triedEnough()) return end(Kind.NO_SIGHT, "no side of the " + name + " at " + at(cell) + " in sight from " + tried(), cell);
         }
         return walkTo(HandWorld.For.BREAK, cell, name, true, w.ticks(Tuning.i("interact.stuckTicks")), now);
     }

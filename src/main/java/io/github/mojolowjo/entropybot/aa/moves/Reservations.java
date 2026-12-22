@@ -1,6 +1,6 @@
 package io.github.mojolowjo.entropybot.aa.moves;
 
-import baritone.api.process.Reserves;
+import io.github.mojolowjo.entropybot.hands.Reserves;
 import io.github.mojolowjo.entropybot.aa.NeedChain;
 import io.github.mojolowjo.entropybot.aa.brain.ItemWorth;
 

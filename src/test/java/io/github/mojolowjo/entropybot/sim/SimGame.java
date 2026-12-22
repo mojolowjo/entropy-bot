@@ -400,7 +400,7 @@ final class SimGame {
      * The brain ticks between the steps and may cancel the run.
      */
     /** The reserves the mod's Steps last sent to the lease (the fork's IRunThrowaway.reserve in the game); empty: none. */
-    List<baritone.api.process.Reserves.Reserve<String>> lease = List.of();
+    List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> lease = List.of();
 
     /**
      * How many of {@code id} (a full item id) Baritone may place now: 0 for a block that is no filler (AaEscape.pillarBlock,
@@ -409,7 +409,7 @@ final class SimGame {
      */
     int spare(String id) {
         if (!io.github.mojolowjo.entropybot.aa.AaEscape.pillarBlock(id) || bag.getOrDefault(id, 0) <= 0) return 0;
-        return Math.max(0, baritone.api.process.Reserves.spare(lease, bag, id));
+        return Math.max(0, io.github.mojolowjo.entropybot.hands.Reserves.spare(lease, bag, id));
     }
 
     /** Step 3: the moves (walk, climb, the way to a block) are Baritone's real search on these blocks; false: the sim's own dug-stair search. */
@@ -518,10 +518,10 @@ final class SimGame {
         @Override public void log(String line) { say("  steps: " + line); }
 
         /** The fork's lease in the game (RunThrowaway.reserve): the table Steps counted for the steps from here, kept for {@link #spare}. */
-        @Override public void reserve(List<baritone.api.process.Reserves.Reserve<String>> reserves) { lease = reserves == null ? List.of() : List.copyOf(reserves); }
+        @Override public void reserve(List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> reserves) { lease = reserves == null ? List.of() : List.copyOf(reserves); }
 
         /** As AaRuntime.orderReserves: the running order's, the finished ones' and every -d amount in the bag. */
-        @Override public List<baritone.api.process.Reserves.Reserve<String>> orderReserves() {
+        @Override public List<io.github.mojolowjo.entropybot.hands.Reserves.Reserve<String>> orderReserves() {
             Goals.Goal running = null;
             if (runDesire != null) for (Goals.Goal g : Goals.of(bb)) if (g.id().equals(runDesire)) running = g;
             return Goals.orderReserves(running, Goals.finished(bb), bb.in.bag, Goals.keptPer(bb));
