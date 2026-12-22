@@ -19,7 +19,8 @@ class GoneWordsTest {
 
     /** The planner's strip pricing is still in the code (tidied after step 9); nothing in the mod can switch it on or feed it. */
     @Test void noCodeCanSwitchTheStripWayOn() throws Exception {
-        assertFalse(io.github.mojolowjo.entropybot.aa.brain.StripWays.on(), "off from the start");
+        String ways = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/java/io/github/mojolowjo/entropybot/aa/brain/StripWays.java"));
+        assertTrue(ways.contains("private static volatile boolean on = false;"), "off from the start");      // the tests themselves turn it on (StripsOnInTests)
         try (var files = java.nio.file.Files.walk(java.nio.file.Path.of("src/main/java"))) {
             for (var f : files.filter(p -> p.toString().endsWith(".java")).toList()) {
                 String s = java.nio.file.Files.readString(f);

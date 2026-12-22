@@ -772,7 +772,7 @@ public final class AaRuntime implements JobPort {
                 // reserves-once (run 3 w070): computed now from the one store (Goals.orderReserves, as the lease's), never the
                 // pushed ledger; an order's chain world replaces them with Goals.plannerReserves (its bag has the kept amounts off)
                 .withReserves(orderReserves(false))
-                .withWhere(new io.github.mojolowjo.entropybot.aa.NeedChain.WhereFacts(this::whereOf, once(this::surfaceOver), AaRuntime::feetNow, AaRuntime::baseHere))   // 0.39.z68; z69: the feet; z74: the base block
+                .withWhere(new io.github.mojolowjo.entropybot.aa.NeedChain.WhereFacts(this::whereOf, once(this::surfaceOver), AaRuntime::feetNow, AaRuntime::baseHere, LowestFeetLive::now))   // 0.39.z68; z69: the feet; z74: the base block
                 // 0.39.z75 take 2 (run AJ 20:23:41 / 20:24:55): a station take short twice at one cell is out for every order
                 .withoutSources(io.github.mojolowjo.entropybot.aa.moves.TakeHolds.INSTANCE.held(feetNow(), AaRuntime::stationStands,
                         io.github.mojolowjo.entropybot.aa.brain.Failures.movedV()));

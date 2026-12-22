@@ -65,7 +65,7 @@ public final class BaritoneCar implements Car {
     }
 
     /** The look of an asked-for fight and of the pillar's hold: Baritone's LookBehavior, without turning the player's own camera. */
-    public static void lookAt(Vec3 at) {
+    public static void face(Vec3 at) {
         try {
             var ctx = b().getPlayerContext();
             if (ctx.player() == null) return;

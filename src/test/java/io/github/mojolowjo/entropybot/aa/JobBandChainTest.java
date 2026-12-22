@@ -58,6 +58,17 @@ class JobBandChainTest {
         assertTrue(c.why().contains("the band way: dig down to y " + peak) && c.why().contains("band price:"), c.why());
     }
 
+    /** off-baritone step 1a: a peak at the world's bottom is dug at the lowest level the feet can be on, not dropped. */
+    @Test
+    void aPeakUnderTheLowestLevel_isDugAtTheLowestLevel() {
+        int peak = where("raw_iron").peaks(false).get(0).y(), lowest = peak + 5;
+        NeedChain.World w = world();
+        Chain c = NeedChain.resolve("raw_iron", 3, w.withWhere(new NeedChain.WhereFacts(w.where().of(), w.where().surface(), w.where().feet(), w.where().base(), () -> lowest)));
+        assertTrue(c.ok(), c.why());
+        assertEquals(new Step.ToBand(lowest, lowest), c.steps().get(0), c.steps().toString());
+        assertTrue(c.steps().get(1) instanceof Step.Tunnel t && t.y() == lowest, c.steps().toString());
+    }
+
     @Test
     void aCaveKnownNearTheBand_digDownThenTheCave() {
         int peak = where("raw_iron").peaks(false).get(0).y();

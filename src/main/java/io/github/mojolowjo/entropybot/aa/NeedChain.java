@@ -521,7 +521,8 @@ public final class NeedChain {
      * is priced from it; not known: the ToBand step as before z69 (unpriced, said).
      */
     public record WhereFacts(Function<String, io.github.mojolowjo.entropybot.aa.brain.GenWhere.Fact> of, java.util.function.Supplier<Surface> surface,
-                             java.util.function.Supplier<int[]> feet, java.util.function.Supplier<io.github.mojolowjo.entropybot.aa.brain.GenWhere.Base> base) {
+                             java.util.function.Supplier<int[]> feet, java.util.function.Supplier<io.github.mojolowjo.entropybot.aa.brain.GenWhere.Base> base,
+                             java.util.function.Supplier<Integer> lowest) {
         public static final WhereFacts NONE = new WhereFacts(w -> null, () -> null);
 
         public WhereFacts(Function<String, io.github.mojolowjo.entropybot.aa.brain.GenWhere.Fact> of, java.util.function.Supplier<Surface> surface) {
@@ -534,12 +535,22 @@ public final class NeedChain {
             this(of, surface, feet, null);
         }
 
-        /** 0.39.z74 item 4: {@code base} - this dimension's base block (GenWhere.Base, from its noise settings); null: not known. */
+        /** No lowest level known: nothing is held above the world's floor (the tests' worlds without one). */
+        public WhereFacts(Function<String, io.github.mojolowjo.entropybot.aa.brain.GenWhere.Fact> of, java.util.function.Supplier<Surface> surface,
+                          java.util.function.Supplier<int[]> feet, java.util.function.Supplier<io.github.mojolowjo.entropybot.aa.brain.GenWhere.Base> base) {
+            this(of, surface, feet, base, null);
+        }
+
+        /**
+         * 0.39.z74 item 4: {@code base} - this dimension's base block (GenWhere.Base, from its noise settings); null: not known.
+         * off-baritone step 1a: {@code lowest} - the lowest level the feet can be on here (cave/LowestFeet); null: not known.
+         */
         public WhereFacts {
             if (of == null) of = w -> null;
             if (surface == null) surface = () -> null;
             if (feet == null) feet = () -> null;
             if (base == null) base = () -> null;
+            if (lowest == null) lowest = () -> null;
         }
     }
 
@@ -764,7 +775,7 @@ public final class NeedChain {
         public World withFeetAt(int[] pos, java.util.function.Supplier<Surface> surface) {
             if (pos == null || where == null) return this;
             int[] p = pos.clone();
-            return withWhere(new WhereFacts(where.of(), surface == null ? where.surface() : surface, () -> p, where.base()));
+            return withWhere(new WhereFacts(where.of(), surface == null ? where.surface() : surface, () -> p, where.base(), where.lowest()));
         }
 
         /**
@@ -1890,7 +1901,8 @@ public final class NeedChain {
             path = w.path() == null ? null : new Recorded(w.path());
             WhereFacts wf = w.where();
             where = new WhereFacts(k -> rec("where", k, wf.of().apply(k)), () -> rec("surface", null, wf.surface().get()),
-                    () -> rec("feet", null, wf.feet().get()), () -> rec("base", null, wf.base().get()));
+                    () -> rec("feet", null, wf.feet().get()), () -> rec("base", null, wf.base().get()),
+                    () -> rec("lowest", null, wf.lowest().get()));
         }
 
         private <T> T rec(String field, Object key, T v) {
@@ -1958,6 +1970,7 @@ public final class NeedChain {
                 case "surface" -> w.where().surface().get();
                 case "feet" -> w.where().feet().get();
                 case "base" -> w.where().base().get();
+                case "lowest" -> w.where().lowest().get();
                 case "path provider" -> p != null;
                 case "horizon" -> w.horizonBlocks();
                 case "held" -> w.held();
@@ -4640,7 +4653,9 @@ public final class NeedChain {
         for (var pk : where.peaks(false)) {
             String drop = io.github.mojolowjo.entropybot.cave.BandPrice.peakDrop(pk.y(), surfaceY);
             if (drop != null) { outs.add(drop); continue; }
-            ys.add(io.github.mojolowjo.entropybot.cave.BandPrice.digY(pk.y(), fromY));
+            // off-baritone step 1a: never under the lowest level the feet can be on (15 of 19 failed digs of the item 02
+            // games were asked for the bedrock floor); its ore is read at the level dug
+            ys.add(io.github.mojolowjo.entropybot.cave.LowestFeet.hold(io.github.mojolowjo.entropybot.cave.BandPrice.digY(pk.y(), fromY), c.w.where().lowest().get()));
         }
         for (int py : ys) {
             record P(int y) {}
