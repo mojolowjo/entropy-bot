@@ -1283,6 +1283,9 @@ public final class Steps {
     public static final java.util.concurrent.atomic.AtomicLong STOOD_TICKS = new java.util.concurrent.atomic.AtomicLong();
     public static final java.util.concurrent.atomic.AtomicInteger STANDS = new java.util.concurrent.atomic.AtomicInteger();
 
+    /** Off Baritone, step 0: who drove each kind of step, in seconds (StepRun counts; read by the planner's counts line). */
+    public static final DriveCount DRIVEN = new DriveCount();
+
     /** todo 13: where the door's lines go (AaRuntime: the log; tests: nowhere, so the step logs they pin stay as they are). */
     public static volatile java.util.function.Consumer<String> DOOR_LOG = l -> {};
 
@@ -1305,7 +1308,7 @@ public final class Steps {
     /** todo 13: the door's counts in words (the "planner counts:" line). */
     public static String doorCounts() {
         return "door by cause " + new java.util.TreeMap<>(DOOR) + ", stood: " + STANDS.get() + " stands, "
-                + Math.round(STOOD_TICKS.get() / (double) io.github.mojolowjo.entropybot.aa.brain.GameTimes.TPS) + " s";
+                + Math.round(STOOD_TICKS.get() / (double) io.github.mojolowjo.entropybot.aa.brain.GameTimes.TPS) + " s, driven: " + DRIVEN.words();
     }
 
     /** todo 6: the start of the line said for each offer taken (a switch of the running steps by a re-price). */
@@ -1976,6 +1979,9 @@ public final class Steps {
     }
 
     public boolean paused() { return paused; }
+
+    /** The step that runs now (null: none, or paused). */
+    public Step runningStep() { return phase == Phase.RUNNING && !paused && idx >= 0 && idx < steps.size() ? steps.get(idx) : null; }
 
     /** One tick: follows the running step. Returns the phase after it. */
     public Phase tick(long tick) {

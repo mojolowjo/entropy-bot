@@ -204,6 +204,8 @@ public final class PlannerPort implements BatchWay.Planner {
         int takenIndex = -1;
         /** todo 13 D1: why the last pace let an ask through (the ask's cause), null: held or not paced. */
         String paceCause;
+        /** 13 addendum 1: the landed prices the applied stand already asked for (cleared with a new applied answer). */
+        Set<PlanNodes.Fact> standAsked = Set.of();
         /** review 1 (06b): by the note's fact (its words before ": "), so a note held over many checks counts once. */
         Map<String, FactKinds.Kind> pendingNotes = new LinkedHashMap<>();
     }
@@ -381,12 +383,16 @@ public final class PlannerPort implements BatchWay.Planner {
                 s.dropReason = null;
                 s.sameDropsInRow = 0;
             }
-            if (changed.isEmpty() || take) {
+            // 13 addendum 1: a stand whose price landed while the planner thought waits for nothing - it goes around, never applied
+            // (a stand that waits on two walks: the second landing). Bounded: the last rounds before the cap apply it
+            boolean late = door() && !take && changed.isEmpty() && s.dropsInRow < ROUNDS / 2 && stands(r) && !settled(r, live, null).isEmpty();
+            if ((changed.isEmpty() || take) && !late) {
                 long a0 = System.nanoTime();
                 r.read().runEffects(w.path());
                 laps.split("apply", System.nanoTime() - a0);
                 if (!take && vd.notes().isEmpty()) sayGap(key, r.job().version(), vd);    // todo 6 (a note is said when it asks again)
                 s.applied = r;
+                s.standAsked = Set.of();
                 resetProgress(s);
                 s.appliedLive = take ? new HashMap<>(live) : null;     // job-planner-stick: a taken answer is kept on the facts it was taken on
                 s.appliedBag = take ? startBag(r.job(), w) : null;
@@ -412,7 +418,10 @@ public final class PlannerPort implements BatchWay.Planner {
             String said = null;
             FactKinds.Kind saidKind = FactKinds.Kind.OTHER;
             for (int i = 0; i < changed.size(); i++) if (!changed.get(i).startsWith(MISS)) { said = changed.get(i); saidKind = vd.staleKind(i); break; }
-            if (said != null) {
+            if (late) {
+                cause = STAND_PRICE;
+                log.accept("planner: trip " + key + ": answer " + r.job().version() + " stands for a price that landed while it thought: asked again");
+            } else if (said != null) {
                 drops++;
                 dropsByKind.merge(saidKind, 1, Integer::sum);
                 cause = "stale";
@@ -465,8 +474,14 @@ public final class PlannerPort implements BatchWay.Planner {
                 io.github.mojolowjo.entropybot.aa.core.TickLaps.AA.split("check", System.nanoTime() - c0);
                 long v = s.applied.job().version();
                 boolean news = vd.noteKinds().contains(FactKinds.Kind.NEWS);
-                boolean paced = vd.kept() && !vd.notes().isEmpty() && v != s.notedVersion && !pace(s, pr, news, vd);
-                if (vd.kept() && (vd.notes().isEmpty() || v == s.notedVersion || paced)) {
+                // 13 addendum 1 (coal 2 2026-12-21 23:34:40: the price landed after 0.6 s, the bot stood 30 s): a stand whose price
+                // landed has nothing left to wait for - each landing asks at once, whatever was asked before
+                Set<PlanNodes.Fact> due = door() && vd.kept() && (stands(s.applied) || pr.running() instanceof io.github.mojolowjo.entropybot.aa.moves.Step.AwaitPaths)
+                        ? new java.util.HashSet<>(settled(s.applied, live, s.progressBase)) : new java.util.HashSet<>();
+                due.removeAll(s.standAsked);
+                boolean landed = !due.isEmpty();
+                boolean ask = landed || !vd.notes().isEmpty() && v != s.notedVersion;
+                if (vd.kept() && (!ask || !pace(s, pr, news, landed, vd))) {
                     long a0 = System.nanoTime();
                     s.applied.read().runEffects(w.path());
                     io.github.mojolowjo.entropybot.aa.core.TickLaps.AA.split("apply", System.nanoTime() - a0);
@@ -480,6 +495,7 @@ public final class PlannerPort implements BatchWay.Planner {
                     // answer; this answer stands in (standIn) until one that holds lands
                     sayGap(key, v, vd);
                     s.notedVersion = v;
+                    s.standAsked = union(s.standAsked, due);
                     cause = door() && s.paceCause != null ? s.paceCause
                             : vd.noteKinds().contains(FactKinds.Kind.NEWS) ? "news" : !vd.noteKinds().isEmpty() && vd.noteKinds().stream().allMatch(k -> k == FactKinds.Kind.AWAITED) ? "awaited" : "notes";
                 } else {
@@ -1006,13 +1022,13 @@ public final class PlannerPort implements BatchWay.Planner {
      * the last such ask. No: the notes are held (counted), the kept answer is served. Yes: said with what was held.
      * Never asked for a stale answer, a failed step or the first ask of a trip (those are not notes).
      */
-    private boolean pace(State s, FactKinds.Progress p, boolean news, Verdict vd) {
+    private boolean pace(State s, FactKinds.Progress p, boolean news, boolean landed, Verdict vd) {
         long now = tick.getAsLong();
         s.paceCause = null;
         // todo 13 D1: with the one door the pacing is the only gate, whatever planner.askPacing says
         if (door() || io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.askPacing") != 0) {
             FactKinds.Progress pr = p == null ? FactKinds.Progress.NONE : p;
-            String why = paceCause(now, s.lastBgAskTick, s.bgRun, s.bgIndex, pr, news);
+            String why = landed ? STAND_PRICE : paceCause(now, s.lastBgAskTick, s.bgRun, s.bgIndex, pr, news);
             if (why == null) {
                 hold(s, vd);
                 return false;
@@ -1028,6 +1044,25 @@ public final class PlannerPort implements BatchWay.Planner {
         s.pendingNotes.clear();
         s.lastBgAskTick = now;
         return true;
+    }
+
+    /** 13 addendum 1: the ask's cause word when a stand's awaited price landed. */
+    static final String STAND_PRICE = "stand's price";
+
+    /** The answer is a stand for walks' prices: its first step is {@link io.github.mojolowjo.entropybot.aa.moves.Step.AwaitPaths}. */
+    static boolean stands(PlannerWorker.Done r) {
+        return hasSteps(r) && r.legs().chain().steps().get(0) instanceof io.github.mojolowjo.entropybot.aa.moves.Step.AwaitPaths;
+    }
+
+    /** The prices {@code r} read as computing that are known in {@code live} now ({@code base}: the facts rebased at a step's end). */
+    static Set<PlanNodes.Fact> settled(PlannerWorker.Done r, Map<PlanNodes.Fact, Object> live, Map<PlanNodes.Fact, Object> base) {
+        Set<PlanNodes.Fact> out = new java.util.HashSet<>();
+        for (var e : r.read().facts().entrySet()) {
+            Object kept = base != null && base.containsKey(e.getKey()) ? base.get(e.getKey()) : PlanNodes.unboxed(e.getValue());
+            if (kept instanceof io.github.mojolowjo.entropybot.aa.PathPrice.Answer a && live.get(e.getKey()) instanceof io.github.mojolowjo.entropybot.aa.PathPrice.Answer b
+                    && FactKinds.settled(a, b)) out.add(e.getKey());
+        }
+        return out;
     }
 
     private static void hold(State s, Verdict vd) {
@@ -1173,6 +1208,7 @@ public final class PlannerPort implements BatchWay.Planner {
         io.github.mojolowjo.entropybot.aa.moves.Steps.DOOR.clear();
         io.github.mojolowjo.entropybot.aa.moves.Steps.STOOD_TICKS.set(0);
         io.github.mojolowjo.entropybot.aa.moves.Steps.STANDS.set(0);
+        io.github.mojolowjo.entropybot.aa.moves.Steps.DRIVEN.clear();
         countsSaid = "";
         countsSaidAt = -1_000_000_000L;
     }

@@ -164,6 +164,80 @@ class AnswerWorksPortTest {
         assertTrue(port.counts().contains("step end=1"), port.counts());
     }
 
+    // ---- 13 addendum 1 (games 2026-12-21, coal 2 23:34:40): a landed price ends the stand ----
+
+    private static final String T1 = "12,64,0", T2 = "25,64,0";
+
+    /** A port whose applied answer is a stand for the walks to the two trees, its run standing. */
+    private static final class Stand {
+        final Live live = new Live();
+        final List<String> log = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final PlannerWorker worker;
+        final PlannerPort port;
+        final Playbook pb;
+        Stand(PlannerWorker worker) throws InterruptedException {
+            this.worker = worker;
+            port = new PlannerPort(worker, () -> 0, log::add);
+            data();
+            Tuning.set("planner.offers", 1);
+            live.walks.put(T1, PathPrice.Answer.computing("test"));
+            live.walks.put(T2, PathPrice.Answer.computing("test"));
+            pb = Playbook.derive(KIT, Playbook.facts(live.world(), null));
+            NeedChain.Legs l = untilApplied(port, worker, pb, live, 30);
+            assertInstanceOf(io.github.mojolowjo.entropybot.aa.moves.Step.AwaitPaths.class, l.chain().steps().get(0), "the answer is a stand: " + l.chain().why());
+            port.progress(() -> new FactKinds.Progress(true, 1, 0, l.chain().steps().get(0), java.util.Map.of(), null, null));
+            legs();                                                                       // the run's first step: whatever it asks is asked
+            for (int i = 0; i < 200 && port.asking("b1"); i++) { Thread.sleep(5); legs(); }
+        }
+        NeedChain.Legs legs() { return port.legs("b1", pb, Set.of(), live.world()); }
+        boolean stands(NeedChain.Legs l) { return l.chain().steps().get(0) instanceof io.github.mojolowjo.entropybot.aa.moves.Step.AwaitPaths; }
+        /** Looks again until the answer is no stand; false after 10 s. */
+        boolean ends() throws InterruptedException {
+            for (int i = 0; i < 2000; i++) { if (!stands(legs())) return true; Thread.sleep(5); }
+            return false;
+        }
+    }
+
+    @Test
+    void aStandWhosePriceLanded_asksAtTheNextLook_andEnds() throws InterruptedException {
+        Stand s = new Stand(new PlannerWorker());
+        int before = asks(s.port);
+        for (int i = 0; i < 5; i++) assertTrue(s.stands(s.legs()));
+        assertEquals(before, asks(s.port), "nothing landed: no job");
+        s.live.walks.put(T1, PathPrice.Answer.priced(new PathPrice.Walk(6)));
+        s.live.walks.put(T2, PathPrice.Answer.priced(new PathPrice.Walk(12)));
+        s.legs();
+        assertEquals(before + 1, asks(s.port), "one job at the first look after the landing: " + s.port.counts());
+        assertTrue(s.port.counts().contains("stand's price=1"), s.port.counts());
+        assertTrue(s.ends(), "the stand is over: " + s.log);
+    }
+
+    @Test
+    void aStandOnTwoWalks_theSecondLandingAsksToo_evenWhileTheFirstAskIsThinking() throws InterruptedException {
+        java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CountDownLatch> gate = new java.util.concurrent.atomic.AtomicReference<>();
+        Stand s = new Stand(new PlannerWorker(j -> {
+            var g = gate.get();
+            try { if (g != null) g.await(10, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            return PlannerWorker.resolve(j);
+        }));
+        gate.set(new java.util.concurrent.CountDownLatch(1));
+        s.live.walks.put(T1, PathPrice.Answer.priced(new PathPrice.Walk(6)));
+        s.legs();                                                                         // the first landing asks; its job is held at the gate
+        s.live.walks.put(T2, PathPrice.Answer.priced(new PathPrice.Walk(12)));             // the second lands meanwhile
+        s.legs();
+        gate.get().countDown();
+        assertTrue(s.ends(), "no landing is lost: " + s.log);
+    }
+
+    @Test
+    void aStandWhoseWalkTurnsOutToHaveNoWay_asksToo() throws InterruptedException {
+        Stand s = new Stand(new PlannerWorker());
+        int before = asks(s.port);
+        s.live.walks.put(T1, PathPrice.Answer.unreachable("no way (test)"));
+        s.legs();
+        assertEquals(before + 1, asks(s.port), s.port.counts());
+    }
+
     private static int asks(PlannerPort port) {
         String c = port.counts();
         int i = c.indexOf("asks by cause {"), j = c.indexOf('}', i);

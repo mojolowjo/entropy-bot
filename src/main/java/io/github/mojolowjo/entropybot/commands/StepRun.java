@@ -70,6 +70,7 @@ public final class StepRun {
 
     /** Every tick: follows the run; an owner verb's end goes to its request. */
     void tick() {
+        countDriver();
         if (!steps.running()) return;
         try (var d = io.github.mojolowjo.entropybot.aa.door.Door.scope(driver)) {
             Steps.Phase ph = steps.tick(Core.INSTANCE.tick());
@@ -77,7 +78,43 @@ public final class StepRun {
         }
     }
 
+    /** Off Baritone, step 0: seconds between the "driven:" lines while something drives (a person reads the log). */
+    private static final int DRIVEN_SAY_S = 60;                                // structural: a log line's pace
+    private long drivenSaidAt;
+    private String drivenSaid = "";
+
+    /** One game tick for whoever drives now (Steps.DRIVEN); the totals said once a minute, so a long dig shows too. */
+    private void countDriver() {
+        if (Minecraft.getInstance().isPaused()) return;
+        Steps.DRIVEN.tick(steps.runningStep(), driving());
+        long now = Core.INSTANCE.tick();
+        if (now >= drivenSaidAt && now - drivenSaidAt < DRIVEN_SAY_S * io.github.mojolowjo.entropybot.aa.brain.GameTimes.TPS) return;
+        drivenSaidAt = now;
+        sayDriven();
+    }
+
+    private void sayDriven() {
+        String w = Steps.DRIVEN.words();
+        if (w.equals(drivenSaid)) return;
+        drivenSaid = w;
+        LOG.info("[entropybot] driven: {}", w);
+    }
+
+    /** Who moves the bot now: a trip of our nav, else Baritone while it paths or a process of its own is in control. */
+    private static io.github.mojolowjo.entropybot.aa.moves.DriveCount.By driving() {
+        if (io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.driving()) return io.github.mojolowjo.entropybot.aa.moves.DriveCount.By.OURS;
+        try {
+            var b = baritone.api.BaritoneAPI.getProvider().getPrimaryBaritone();
+            if (b != null && (b.getPathingBehavior().isPathing() || b.getPathingControlManager().mostRecentInControl().map(x -> x.isActive()).orElse(false)))
+                return io.github.mojolowjo.entropybot.aa.moves.DriveCount.By.BARITONE;
+        } catch (RuntimeException | LinkageError e) {
+            io.github.mojolowjo.entropybot.Quiet.warn("StepRun.driving: Baritone could not be read, the tick is counted as neither", e);
+        }
+        return io.github.mojolowjo.entropybot.aa.moves.DriveCount.By.NEITHER;
+    }
+
     private void ended() {
+        sayDriven();
         String why = steps.why();
         LOG.info("[entropybot] steps: {} ended: {}", label, why);
         JobRequests.Request r = req;

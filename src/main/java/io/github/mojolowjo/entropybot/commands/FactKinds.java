@@ -105,6 +105,9 @@ public final class FactKinds {
         return a.kind() == PathPrice.Kind.COMPUTING && (b.kind() == PathPrice.Kind.PRICED || b.kind() == PathPrice.Kind.ESTIMATED);
     }
 
+    /** Off Baritone, step 0 (13 addendum 1): a price that was computing is known now, whatever it says - a walk, an estimate or no way there. */
+    static boolean settled(PathPrice.Answer a, PathPrice.Answer b) { return a.kind() == PathPrice.Kind.COMPUTING && b.kind() != PathPrice.Kind.COMPUTING; }
+
     /** A price the answer read is being searched again (the bot moved off the last path; queued): the read price is kept. */
     public static boolean searchedAgain(PathPrice.Answer a, PathPrice.Answer b) {
         return (a.kind() == PathPrice.Kind.PRICED || a.kind() == PathPrice.Kind.ESTIMATED) && b.kind() == PathPrice.Kind.COMPUTING;
