@@ -393,6 +393,26 @@ final class NearbyLive {
         return l;
     }
 
+    /** When the last slow-scan line was written (nanoTime), and the slow scans since that got none. */
+    private long slowSaidAt;
+    private int slowUnsaid;
+    private boolean slowSaid;
+
+    /** One line for a scan over {@code nearby.slowScanMs}, at most one every {@code nearby.slowScanEveryS}. */
+    private void saySlow(long ns, List<Block> blocks, BlockScan.Seen seen, int found) {
+        if (ns < Tuning.get("nearby.slowScanMs") * 1e6) return;
+        long now = System.nanoTime();
+        if (slowSaid && now - slowSaidAt < Tuning.get("nearby.slowScanEveryS") * 1e9) {
+            slowUnsaid++;
+            return;
+        }
+        LOG.info("[entropybot] nearby: slow scan, {} ms: {} chunks looked at, {} sections read, {} cells found, for {} blocks ({}); {} more slow since the last line",
+                String.format(java.util.Locale.ROOT, "%.1f", ns / 1e6), seen.chunks, seen.sections, found, blocks.size(), blocks.get(0), slowUnsaid);
+        slowSaid = true;
+        slowSaidAt = now;
+        slowUnsaid = 0;
+    }
+
     private List<int[]> scanFor(List<Block> blocks, int radius) {
         List<int[]> out = new ArrayList<>();
         long t0 = LAPS.now();
@@ -401,13 +421,16 @@ final class NearbyLive {
             Minecraft mc = Minecraft.getInstance();
             if (mc.player == null || mc.level == null || blocks.isEmpty()) return out;
             var level = mc.level;
+            BlockScan.Seen seen = new BlockScan.Seen();
+            long f0 = System.nanoTime();
             out = BlockScan.find(new BlockScan.Chunks() {
                 @Override public LevelChunkSection[] sections(int cx, int cz) {
                     LevelChunk c = level.getChunkSource().getChunk(cx, cz, ChunkStatus.FULL, false);
                     return c == null ? null : c.getSections();
                 }
                 @Override public int minY() { return level.getMinBuildHeight(); }
-            }, BlockScan.feet(mc.player.getX(), mc.player.getY(), mc.player.getZ(), level::getBlockState), new java.util.HashSet<>(blocks), radius, Tuning.i("nearby.scanMax"));
+            }, BlockScan.feet(mc.player.getX(), mc.player.getY(), mc.player.getZ(), level::getBlockState), new java.util.HashSet<>(blocks), radius, Tuning.i("nearby.scanMax"), seen);
+            saySlow(System.nanoTime() - f0, blocks, seen, out.size());
         } catch (RuntimeException e) {
             io.github.mojolowjo.entropybot.Quiet.warn("nearby: the scan of the loaded chunks failed, the sightings answer instead", e);
         } finally {

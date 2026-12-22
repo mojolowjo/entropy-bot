@@ -41,6 +41,14 @@ public final class BlockScan {
         int minY();
     }
 
+    /** What one scan looked at, for the slow-scan line. */
+    public static final class Seen {
+        /** Loaded chunks looked at. */
+        public int chunks;
+        /** Sections read cell by cell: their palette names a wanted block. */
+        public int sections;
+    }
+
     private static final int SIDE = LevelChunkSection.SECTION_WIDTH;
 
     /**
@@ -51,6 +59,11 @@ public final class BlockScan {
      * @param max    the most cells; below 0: no limit
      */
     public static List<int[]> find(Chunks chunks, int[] feet, Set<Block> blocks, int rings, int max) {
+        return find(chunks, feet, blocks, rings, max, new Seen());
+    }
+
+    /** As above; {@code seen} is filled with what was looked at. */
+    public static List<int[]> find(Chunks chunks, int[] feet, Set<Block> blocks, int rings, int max, Seen seen) {
         List<int[]> out = new ArrayList<>();
         if (blocks.isEmpty() || max == 0) return out;
         Predicate<BlockState> wanted = s -> blocks.contains(s.getBlock());
@@ -58,8 +71,9 @@ public final class BlockScan {
         for (int[] c : rings(Math.floorDiv(feet[0], SIDE), Math.floorDiv(feet[2], SIDE), rings)) {
             LevelChunkSection[] ss = chunks.sections(c[0], c[1]);
             if (ss == null) continue;
+            seen.chunks++;
             for (int i : sectionOrder(section, ss.length)) {
-                if (read(ss[i], wanted, c[0] * SIDE, chunks.minY() + i * SIDE, c[1] * SIDE, max, out)) return out;
+                if (read(ss[i], wanted, c[0] * SIDE, chunks.minY() + i * SIDE, c[1] * SIDE, max, out, seen)) return out;
             }
         }
         return out;
@@ -113,8 +127,9 @@ public final class BlockScan {
     }
 
     /** Adds the section's cells; true: {@code max} is reached. */
-    private static boolean read(LevelChunkSection s, Predicate<BlockState> wanted, int x0, int y0, int z0, int max, List<int[]> out) {
+    private static boolean read(LevelChunkSection s, Predicate<BlockState> wanted, int x0, int y0, int z0, int max, List<int[]> out, Seen seen) {
         if (s == null || s.hasOnlyAir() || !s.maybeHas(wanted)) return false;
+        seen.sections++;
         if (oneState(s.getStates())) {
             for (int x = 0; x < SIDE; x++) for (int y = 0; y < SIDE; y++) for (int z = 0; z < SIDE; z++) {
                 out.add(new int[]{x0 + x, y0 + y, z0 + z});
