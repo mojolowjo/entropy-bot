@@ -50,6 +50,18 @@ class BlockScanTest {
         assertEquals(63 * 63, BlockScan.rings(0, 0, 32).size());
     }
 
+    @Test void theFeetAreTheCellStoodInAsTheForkCountsIt() {
+        java.util.function.Function<net.minecraft.core.BlockPos, BlockState> air = p -> Blocks.AIR.defaultBlockState();
+        assertArrayEquals(new int[]{-1, 64, 2}, BlockScan.feet(-0.5, 64, 2.5, air));
+        assertArrayEquals(new int[]{0, 64, 0}, BlockScan.feet(0.5, 63.9375, 0.5, air), "on farmland or a path");
+        assertArrayEquals(new int[]{0, 64, 0}, BlockScan.feet(0.5, 63.875, 0.5, air), "on soul sand");
+        assertArrayEquals(new int[]{0, 63, 0}, BlockScan.feet(0.5, 63.5, 0.5, air));
+        assertArrayEquals(new int[]{0, 64, 0}, BlockScan.feet(0.5, 63.5, 0.5, p -> Blocks.STONE_SLAB.defaultBlockState()), "on a slab");
+        BlockState snow = Blocks.SNOW.defaultBlockState();
+        assertArrayEquals(new int[]{0, 64, 0}, BlockScan.feet(0.5, 63.5, 0.5, p -> snow.setValue(net.minecraft.world.level.block.SnowLayerBlock.LAYERS, 5)));
+        assertArrayEquals(new int[]{0, 63, 0}, BlockScan.feet(0.5, 63.375, 0.5, p -> snow.setValue(net.minecraft.world.level.block.SnowLayerBlock.LAYERS, 4)));
+    }
+
     @Test void stopsAtTheMost() {
         SectionWorld w = new SectionWorld();
         for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) w.set(x, 64, z, log);

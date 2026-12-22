@@ -407,7 +407,7 @@ final class NearbyLive {
                     return c == null ? null : c.getSections();
                 }
                 @Override public int minY() { return level.getMinBuildHeight(); }
-            }, Jobs.here(mc.player), new java.util.HashSet<>(blocks), radius, Tuning.i("nearby.scanMax"));
+            }, BlockScan.feet(mc.player.getX(), mc.player.getY(), mc.player.getZ(), level::getBlockState), new java.util.HashSet<>(blocks), radius, Tuning.i("nearby.scanMax"));
         } catch (RuntimeException e) {
             io.github.mojolowjo.entropybot.Quiet.warn("nearby: the scan of the loaded chunks failed, the sightings answer instead", e);
         } finally {

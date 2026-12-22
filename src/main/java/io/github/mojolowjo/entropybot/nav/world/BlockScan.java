@@ -1,6 +1,9 @@
 package io.github.mojolowjo.entropybot.nav.world;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.PalettedContainer;
@@ -8,6 +11,7 @@ import net.minecraft.world.level.chunk.PalettedContainer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -42,7 +46,7 @@ public final class BlockScan {
     /**
      * Up to {@code max} cells holding a block of {@code blocks}, as {x, y, z}.
      *
-     * @param feet   the bot's feet: the rings start at its chunk, the sections at its section
+     * @param feet   the bot's feet ({@link #feet}): the rings start at its chunk, the sections at its section
      * @param rings  how many rings of CHUNKS, the bot's own chunk counted as the first (0 and 1: that chunk only)
      * @param max    the most cells; below 0: no limit
      */
@@ -59,6 +63,17 @@ public final class BlockScan {
             }
         }
         return out;
+    }
+
+    /**
+     * The cell the scan starts from, as Baritone's playerFeet: the feet lifted 0.1251, so farmland, a path or soul sand counts
+     * as stood on and not in; one cell up from a slab, or from snow of 5 or more layers. {@code at}: the block at a cell.
+     */
+    public static int[] feet(double x, double y, double z, Function<BlockPos, BlockState> at) {
+        BlockPos p = BlockPos.containing(x, y + 0.1251, z);                    // structural: the fork's lift
+        BlockState s = at.apply(p);
+        boolean up = s.getBlock() instanceof SlabBlock || s.getBlock() instanceof SnowLayerBlock && s.getValue(SnowLayerBlock.LAYERS) >= 5;   // structural: snow the body stands above
+        return new int[]{p.getX(), up ? p.getY() + 1 : p.getY(), p.getZ()};
     }
 
     /** The chunks {x, z} of the rings round (cx, cz), the nearest ring first; in a ring the middles of its sides before its corners. */
