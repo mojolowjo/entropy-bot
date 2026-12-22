@@ -90,6 +90,7 @@ public final class DebugVerbs {
                 int n = DebugRules.optInt(w, 1, DebugRules.eventsDefault(), 1, DebugRules.eventsMax(), "usage: debug events [n]");
                 return core.events.since(Math.max(0, core.events.lastSeq() - n), n);
             }
+            case "b" -> { return OldWords.NO_RAW; }
             case "baritone" -> { return baritone(); }
             case "hits", "hit", "damage" -> {      // 0.24.4 damage log
                 int n = DebugRules.optInt(w, 1, 10, 1, io.github.mojolowjo.entropybot.threat.HitLog.CAP, "usage: debug hits [n]");

@@ -484,8 +484,8 @@ public final class Jobs {
         boolean fixed = !j.reflex && d != null && j.goal != null && j.goal.startsWith("goto ");
         j.status = j.label;
         // front door F3 (to-do/nav-front-door.md, m0j 2026-11-28): a walk to a fixed cell goes through our nav (walk only,
-        // no break or place); one log line says which car took it. Our refusal is a fallback to Baritone (nav.fallback),
-        // logged with our reason, or, fallback off, the trip's failure the next walk check ends the job on.
+        // no break or place); one log line says which car took it. Our refusal is
+        // the trip's failure: the next walk check ends the job on it (off Baritone 0b: Baritone never takes the walk over).
         var nav = io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE;
         if (fixed && Tuning.i("nav.front") != 0) {
             cancel(b);                                                        // our nav does not start while Baritone drives
@@ -500,17 +500,13 @@ public final class Jobs {
             }
             var t = nav.trip();
             String stage = t == null ? "error" : io.github.mojolowjo.entropybot.nav.drive.Trip.text(t.stage());
-            if (Tuning.i("nav.fallback") == 0) {
-                j.ours = true;                                                // the walk check ends the job on the failed trip
-                LOG.info("[entropybot] walk {}: our nav refused ({}: {}), no fallback (nav.fallback 0)", j.goal, stage, no);
-                return;
-            }
-            nav.door.fallback(stage);
-            LOG.info("[entropybot] walk {}: Baritone fallback (our nav: {}: {})", j.goal, stage, no);
-        } else {
-            nav.door.baritone();
-            LOG.info("[entropybot] walk {}: Baritone ({})", j.goal, !fixed ? (j.reflex ? "a reflex walk" : "not a fixed cell") : "nav.front 0");
+            j.ours = true;                                                    // the walk check ends the job on the failed trip
+            nav.door.refused(stage);
+            LOG.info("[entropybot] walk {}: our nav refused ({}: {})", j.goal, stage, no);
+            return;
         }
+        nav.door.baritone();
+        LOG.info("[entropybot] walk {}: Baritone ({})", j.goal, !fixed ? (j.reflex ? "a reflex walk" : "not a fixed cell") : "nav.front 0");
         baritoneTravel(p, j, b, d, fixed);
     }
 
@@ -541,8 +537,7 @@ public final class Jobs {
     /**
      * Front door F3: the walk check for a walk on our nav, once a second. Running: the travel job's own no-progress
      * check (walk.stuckS) gives the trip up (a nav failure, logged). Arrived: the end spot decides as for Baritone (short
-     * of the cell is shortEnd, so AA re-plans unchanged). Failed: Baritone takes the walk from here (nav.fallback 1,
-     * logged with our reason), else the job fails with our reason. Stopped (the owner's aa nav stop, another trip): the
+     * of the cell is shortEnd, so AA re-plans unchanged). Failed: the job fails with our reason. Stopped (the owner's aa nav stop, another trip): the
      * walk ends failed, said.
      */
     private void oursStep(LocalPlayer p, Job j, IBaritone b) {
@@ -572,23 +567,12 @@ public final class Jobs {
         }
         String stage = t == null ? "error" : io.github.mojolowjo.entropybot.nav.drive.Trip.text(t.stage());
         String why = t == null ? "no trip" : t.why();
-        // F3 review 4: the owner's aa nav stop ends the walk; any other stop (a let-go: a pause, Baritone took the keys) is
-        // handed to Baritone like a failure when nav.fallback is on
+        // F3 review 4: the owner's aa nav stop ends the walk; any other stop (a let-go: a pause, Baritone took the keys) fails it
         if (t != null && t.stage() == io.github.mojolowjo.entropybot.nav.drive.Trip.Stage.STOPPED && why != null && why.startsWith("aa nav stop")) {
             finish("error: " + j.label + ": our nav was stopped (" + why + ")");
             return;
         }
-        if (Tuning.i("nav.fallback") != 0 && b != null && d != null) {
-            nav.door.fallback(stage);
-            LOG.info("[entropybot] walk {}: Baritone fallback (our nav: {}: {})", j.goal, stage, why);
-            j.startTick = core.tick();
-            j.lastStepTick = -1;
-            baritoneTravel(p, j, b, d, true);
-            // F3 review 3: a near walk walks the goal the chain priced (LivePathPrice.walkGoal, as StepHands does for a walk
-            // Baritone takes from the start), never a plain GoalNear search of its own
-            if (j.near > 0 && j.finalGoal == null) j.goalObj = LivePathPrice.walkGoal(b, new BlockPos(d[0], d[1], d[2]));
-            return;
-        }
+        nav.door.refused(stage);
         finish(noPathResult(p, j) + " (walk: our nav " + stage + ": " + why + ")");
     }
 

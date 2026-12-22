@@ -524,7 +524,6 @@ moves.reflexS	15.0
 moves.walkS	30.0
 nav.diagJump	1.0
 nav.diagLetGo	1.0
-nav.fallback	0.0
 nav.front	1.0
 nav.hands	1.0
 nav.inGoalArrives	1.0

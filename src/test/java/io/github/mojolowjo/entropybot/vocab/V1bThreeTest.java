@@ -78,7 +78,7 @@ class V1bThreeTest {
         assertEquals("that is now tools mode cheapest", OldWords.removedAnswer("tools", "ores cheapest", "tools ores cheapest"));
 
         assertEquals("removed in 0.22; use debug autominer on", OldWords.removedAnswer("autominer", "on", "autominer on"));
-        assertEquals("removed in 0.22; use debug b set allowSprint true", OldWords.removedAnswer("baritone", "set allowSprint true", "baritone set allowSprint true"));
+        assertEquals(OldWords.NO_RAW, OldWords.removedAnswer("baritone", "set allowSprint true", "baritone set allowSprint true"));
         assertEquals("that is now have iron", OldWords.removedAnswer("where", "iron", "where iron"));
         assertTrue(OldWords.removedAnswer("deposit", "", "deposit then base").contains("was deleted"), "a chain with an old step");
         assertTrue(OldWords.removedAnswer("routine", "save n chop 16 then deposit", "routine save n chop 16 then deposit").contains("was deleted"), "inside routine save");

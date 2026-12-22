@@ -31,36 +31,6 @@ class SafetyNetTest {
     }
 
     @Test
-    void theSetRegex() {
-        for (String s : new String[]{"set allowSprint true", "SET allowBreak true", "setting allowSprint", "settings", "  set x 1", "Settings reset"}) {
-            assertTrue(SafetyRules.saves(s), s);
-        }
-        for (String s : new String[]{"sel clear", "settle", "setx 1", "goto 1 2 3", "", "cancel", "mine iron_ore", "reset set"}) {
-            assertFalse(SafetyRules.saves(s), s);
-        }
-        assertFalse(SafetyRules.saves(null));
-    }
-
-    @Test
-    void aSetRunsWithTheListResetAndPutBackAfter() {
-        List<String> log = new ArrayList<>();
-        Boolean r = SafetyRules.executeGuarded("set allowSprint true", () -> log.add("reset"), () -> { log.add("execute"); return true; }, () -> log.add("put back"));
-        assertTrue(r);
-        assertEquals(List.of("reset", "execute", "put back"), log);
-        log.clear();
-        SafetyRules.executeGuarded("goto 1 2 3", () -> log.add("reset"), () -> { log.add("execute"); return true; }, () -> log.add("put back"));
-        assertEquals(List.of("execute"), log, "other commands never touch the list");
-    }
-
-    @Test
-    void theListComesBackEvenWhenBaritoneThrows() {
-        List<String> log = new ArrayList<>();
-        assertThrows(IllegalStateException.class, () -> SafetyRules.executeGuarded("set x y", () -> log.add("reset"),
-                () -> { log.add("execute"); throw new IllegalStateException("bad setting"); }, () -> log.add("put back")));
-        assertEquals(List.of("reset", "execute", "put back"), log, "finally: the list is never left reset");
-    }
-
-    @Test
     void timing() {
         assertTrue(SafetyRules.protectedDue(7, false), "not put yet: at once");
         assertFalse(SafetyRules.protectedDue(7, true));

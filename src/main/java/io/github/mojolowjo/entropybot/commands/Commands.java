@@ -1138,7 +1138,7 @@ public final class Commands implements Chains.Env {
             return Reply.now("busy: " + stepRun.status() + " (aa off first)");
         }
         if (verb.equals("allow") || verb.equals("deny") || verb.equals("allowed")) return Reply.now(allowCommand(verb, rest, isOwner));
-        if (verb.equals("b") || verb.equals("baritone")) return Reply.now(BaritoneVerb.run(rest, isOwner, owner()));
+        if (verb.equals("b") || verb.equals("baritone")) return Reply.now(OldWords.NO_RAW);
         boolean known = Texts.MOD_JOB_VERBS.contains(verb) || Texts.MOD_VERBS.contains(verb);
         if (!known) return Reply.now(Hints.unknown(verb));
         // everything below may replace a running walk, but not a running task (find and recipe never interrupt)
@@ -1983,7 +1983,7 @@ public final class Commands implements Chains.Env {
             // B7e E1: answered by the mod itself
             case "noop" -> { return Reply.now("ok"); }
             case "recorder" -> { return Reply.now(io.github.mojolowjo.entropybot.recorder.RecorderCommand.handle(core.recorder, text, true, owner())); }
-            case "baritone" -> { return Reply.now(BaritoneVerb.run(text, true, owner())); }
+            case "baritone" -> { return Reply.now(OldWords.NO_RAW); }
             case "mouse" -> { return Reply.now(io.github.mojolowjo.entropybot.engine.WindowCare.INSTANCE.mouseCommand(text)); }
             case "debug" -> { return Reply.now(aaDebug(text) != null ? AaCommands.handle(this, aaDebug(text)) : DebugVerbs.handle(core, text, DebugRules.Source.LOCAL, true, owner())); }
             case "memory" -> { return Reply.now(MemoryCommand.command(core, this, text)); }
