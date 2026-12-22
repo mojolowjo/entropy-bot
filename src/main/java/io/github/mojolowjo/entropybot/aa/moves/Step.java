@@ -318,11 +318,6 @@ public sealed interface Step {
         public String text() { return "smelt collect all"; }
     }
 
-    /** A shell round me from the blocks I carry (the shelter job). */
-    record Shelter() implements Step {
-        public String text() { return "shelter"; }
-    }
-
     /** Wait {@code seconds}. */
     record Wait(int seconds) implements Step {
         public String text() { return "wait " + seconds; }
@@ -467,24 +462,9 @@ public sealed interface Step {
         public String text() { return "sleep"; }
     }
 
-    /** Dig down and seal over me (Moves.burrow, the fork's ground check). */
-    record Burrow() implements Step {
-        public String text() { return "burrow"; }
-    }
-
-    /** Run from the foes (Moves.flee: Baritone's goal away from them). */
-    record Flee() implements Step {
-        public String text() { return "flee"; }
-    }
-
     /** Fight the nearest foe (the strike input over Baritone's walk). */
     record Attack() implements Step {
         public String text() { return "attack nearest"; }
-    }
-
-    /** Pillar up out of reach (Moves.pillar). */
-    record Pillar() implements Step {
-        public String text() { return "pillar"; }
     }
 
     /** Walk to the base (one Baritone goal). */

@@ -1813,7 +1813,6 @@ public final class StepHands implements Steps.Hands {
             case Step.PutBack k -> c.stepJob(s.text(), () -> RestoreLive.INSTANCE.startNow(p, "now " + k.radius()));
             case Step.DropJunk k -> now(Storage.drop(p, k.item() + " " + k.n()));
             case Step.FarmPlant k -> c.stepJob(s.text(), () -> c.crafting.farm(p, "plant " + k.crop() + " here " + k.n(), me));
-            case Step.Shelter k -> c.stepJob(s.text(), () -> ShelterJob.start(c, p, "", true, me));
             case Step.Sleep k -> c.stepJob(s.text(), () -> SleepJob.start(c, p, ""));
             case Step.Wait k -> c.stepJob(s.text(), () -> c.jobs.startWait(String.valueOf(k.seconds())));
             // job-deposit-park-wake review 1: the deposit goal's wake leg - Baritone's run-away goal as a travel job
@@ -1825,9 +1824,6 @@ public final class StepHands implements Steps.Hands {
                 return c.crafting.give(p, "me " + k.item() + " " + k.n(), new int[]{h.x(), h.y(), h.z()});
             });
             case Step.Light k -> c.camp.light(p, "here " + k.radius(), me, true, s.text(), null);
-            case Step.Burrow k -> now(Core.INSTANCE.reflexes.moves.burrow());
-            case Step.Flee k -> now(Core.INSTANCE.reflexes.moves.flee());
-            case Step.Pillar k -> now(Core.INSTANCE.reflexes.moves.pillar());
             case Step.Attack k -> now(c.vocab.attack(me, "nearest", p));
             case Step.Eat k -> now(Core.INSTANCE.reflexes.eat());
             default -> throw new IllegalStateException(s.text() + " has hands of its own (StepHands.start0), no method here");

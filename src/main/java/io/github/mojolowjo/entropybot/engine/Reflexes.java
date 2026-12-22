@@ -37,8 +37,7 @@ import org.slf4j.Logger;
  * <ul>
  * <li>the facts: the damage log (HitWatch), who hit the bot (Hostility, {@link #recentlyHurt()}) and the 1 Hz reach
  * search (ThreatRuntime), read by AA's danger desire and {@code aa status};</li>
- * <li>AA's own danger moves ({@link DangerMoves}: flee, pillar, burrow, dig in), started by AA's danger desire or the
- * owner;</li>
+ * <li>the owner's {@code pillar} ({@link DangerMoves});</li>
  * <li>the hands for what someone asked for: a forced attack ({@link #attack}, {@link #forceAttack}: the owner's verb,
  * AA's attack step) and a meal ({@link #eat}: the eat verb, AA's Eat step).</li>
  * </ul>
@@ -50,7 +49,7 @@ import org.slf4j.Logger;
 public final class Reflexes {
     private static final Logger LOG = LogUtils.getLogger();
 
-    /** EATING / FIGHTING: an asked-for meal or attack runs; RETREATING: a danger move runs (DangerMoves). FLEEING is
+    /** EATING / FIGHTING: an asked-for meal or attack runs; RETREATING: the owner's pillar runs (DangerMoves). FLEEING is
      *  kept for the callers that test for it; nothing sets it any more. */
     public enum Reflex { NONE, EATING, FIGHTING, FLEEING, RETREATING }
 
@@ -85,15 +84,12 @@ public final class Reflexes {
     private volatile Place base, home;
     private boolean deathSaid;
     private final List<String> whispers = new java.util.ArrayList<>();
-    /** AA_CLEANUP 4: the danger moves AA's danger desire (or the owner) starts: flee, cover, pillar, burrow. */
+    /** The owner's pillar (engine.DangerMoves). */
     public final DangerMoves moves;
-    /** Backbone step 4: the look of an asked-for fight, through Baritone's LookBehavior (the car at the reflex priority). */
-    private final io.github.mojolowjo.entropybot.aa.moves.Moves lookMoves;
 
     public Reflexes(EventRing events, EngineProcess engine, Knowledge knowledge) {
         this.events = events;
         this.engine = engine;
-        this.lookMoves = new io.github.mojolowjo.entropybot.aa.moves.Moves(new io.github.mojolowjo.entropybot.aa.moves.BaritoneCar(engine, true));
         this.moves = new DangerMoves(events, engine);
     }
 
@@ -311,10 +307,8 @@ public final class Reflexes {
         if (p == null || mc.level == null) {
             if (reflex != Reflex.NONE) settle("left the world");
             moves.stop("left the world");
-            endLook();
             return;
         }
-        lookMoves.tick(now);
         io.github.mojolowjo.entropybot.threat.HitWatch.INSTANCE.observe(p);     // 0.24.4 damage log
         if (p.isDeadOrDying()) {
             if (!deathSaid) {
@@ -362,18 +356,13 @@ public final class Reflexes {
     /** Backbone step 4: the asked-for fight's look through Baritone's LookBehavior. */
     private void look(Entity e) {
         var v = e.getEyePosition();
-        lookMoves.lookAt(v.x, v.y, v.z);
-    }
-
-    private void endLook() {
-        if (lookMoves.phase() != io.github.mojolowjo.entropybot.aa.moves.Moves.Phase.IDLE) lookMoves.release();
+        io.github.mojolowjo.entropybot.aa.moves.Moves.lookAt(new double[]{v.x, v.y, v.z});
     }
 
     /** Lets go of the use key the eat reflex holds (settle, the owner's stop). */
     public void releaseUse() { Minecraft.getInstance().options.keyUse.setDown(false); }
 
     private void settle(String why) {
-        endLook();
         if (reflex == Reflex.EATING) releaseUse();
         if (reflex != Reflex.NONE) events.push("reflex", "done " + reflex.name().toLowerCase() + ": " + why, null);
         reflex = Reflex.NONE;

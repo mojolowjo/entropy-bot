@@ -42,7 +42,6 @@ public record StepId(String kind, String target) {
             case Step.Collect k -> new StepId("collect", k.item() + " " + k.n());
             case Step.Fetch k -> new StepId("fetch", k.item() + " " + k.n());
             case Step.SmeltCollect k -> new StepId("smeltCollect", "");
-            case Step.Shelter k -> new StepId("shelter", "");
             case Step.Wait w -> new StepId("wait", String.valueOf(w.seconds()));
             case Step.Climb k -> new StepId("climb", "");
             case Step.Scan k -> new StepId("scan", k.base() ? "base" : "");
@@ -57,10 +56,7 @@ public record StepId(String kind, String target) {
             case Step.PlaceNear p -> new StepId("placeNear", p.item());
             case Step.MarkBase m -> new StepId("markBase", cell(m.x(), m.y(), m.z()));
             case Step.Sleep k -> new StepId("sleep", "");
-            case Step.Burrow k -> new StepId("burrow", "");
-            case Step.Flee k -> new StepId("flee", "");
             case Step.Attack k -> new StepId("attack", "");
-            case Step.Pillar k -> new StepId("pillar", "");
             case Step.GoBase k -> new StepId("goBase", "");
             case Step.Come k -> new StepId("come", "");
             case Step.Give g -> new StepId("give", g.item() + " " + g.n());
