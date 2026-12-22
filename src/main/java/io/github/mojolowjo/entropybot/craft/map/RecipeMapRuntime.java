@@ -166,7 +166,7 @@ public final class RecipeMapRuntime {
             if (!name.equals(MapStore.OLD_FILE) && !name.equals(MapStore.fileName(m.fingerprint))) bad = "holds another fingerprint than its name says";
             else if (!MapStore.fingerprint(m.recipes, m.raw).equals(m.fingerprint)) bad = "fails its self-check (its fingerprint does not match its recipes)";
             else {
-                String check = MapBuilder.check(m);
+                String check = MapBuilder.checkSaved(m);
                 if (check == null) return m;
                 bad = "fails its self-check (" + check + ")";
             }

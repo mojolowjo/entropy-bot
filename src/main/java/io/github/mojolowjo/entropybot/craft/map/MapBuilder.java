@@ -250,9 +250,19 @@ public final class MapBuilder {
     /** Self-check over the whole map; null when every price is its cheapest way and every dead end has no way. */
     public static String check(RecipeMap m) {
         if (!m.multiplying.isEmpty()) return "a loop that makes more than it takes: " + first(m.multiplying);
+        return checkSaved(m);
+    }
+
+    /**
+     * todo 4: the check of a map read from disk, where a loop that makes more than it takes is no fault: the build froze its
+     * items ({@code multiplying}) and the same recipes would only freeze them again. Those items' own prices are not compared
+     * (they are no cheapest way), every other item's is.
+     */
+    static String checkSaved(RecipeMap m) {
         Graph g = new Graph(m.recipes);
         Set<String> all = new HashSet<>(g.items);
         all.addAll(m.raw.keySet());
+        all.removeAll(m.multiplying);
         return check(g, new HashMap<>(m.prices), m.raw, all);
     }
 

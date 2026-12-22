@@ -256,4 +256,21 @@ class RecipeMapStoreTest {
         jobs.get(1).run();
         assertEquals("block_triple", rt.map().price("block").recipe());
     }
+
+    /** A pack with a loop that makes more than it takes (review): its map loads on the next join, it is not built each time. */
+    @Test
+    void aMapWithAMultiplyingLoopLoads(@TempDir Path dir) {
+        var f = RecipeMapTest.iron();
+        List<RecipeData> rs = new ArrayList<>(f.recipes);
+        rs.add(MapFixtures.shapeless("dup", "double", 3, "ingot"));
+        List<String> log = new ArrayList<>();
+        var first = new RecipeMapRuntime(Runnable::run, dir, log::add);
+        first.offer(rs, f.raw);
+        assertFalse(first.map().multiplying.isEmpty());
+        log.clear();
+        var again = new RecipeMapRuntime(Runnable::run, dir, log::add);
+        again.offer(rs, f.raw);
+        assertTrue(log.get(0).startsWith("recipe map: loaded from disk"), log.toString());
+        RecipeMapPatchTest.assertSameMap(first.map(), again.map(), "loaded");
+    }
 }
