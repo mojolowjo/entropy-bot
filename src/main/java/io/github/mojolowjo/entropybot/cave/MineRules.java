@@ -415,6 +415,9 @@ public final class MineRules {
             return now - last >= stallTicks;
         }
 
+        /** The next look sets the clock anew. */
+        public void reset() { last = -1; }
+
         /** Seconds since the last progress at {@code now}. */
         public long quietS(long now) { return last < 0 ? 0 : (now - last) / 20; }   // game fact: 20 game ticks per second
     }

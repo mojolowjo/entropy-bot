@@ -129,7 +129,7 @@ public final class AirLive {
         if (!under) noneSaid = false;
         if (step instanceof Step.ToAir) return;
         int[] feet = Jobs.here(p);
-        switch (WATCH.look(new AirWatch.See(under, by == DriveCount.By.NAV, budget(p), feet, now))) {
+        switch (WATCH.look(new AirWatch.See(under, DriveLive.INSTANCE.driving(), budget(p), feet, now))) {
             case FINE -> { }
             case ASK -> {
                 if (search != null) return;

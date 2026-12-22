@@ -108,7 +108,7 @@ public final class StepRun {
 
     /** Who moves the bot now: a trip of our nav, else Baritone while it paths or a process of its own is in control. */
     private static io.github.mojolowjo.entropybot.aa.moves.DriveCount.By driving() {
-        if (io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.driving()) return io.github.mojolowjo.entropybot.aa.moves.DriveCount.By.NAV;
+        if (io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.driving() || io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.breaking()) return io.github.mojolowjo.entropybot.aa.moves.DriveCount.By.NAV;
         try {
             var b = baritone.api.BaritoneAPI.getProvider().getPrimaryBaritone();
             if (b != null && (b.getPathingBehavior().isPathing() || b.getPathingControlManager().mostRecentInControl().map(x -> x.isActive() && !holds(x)).orElse(false)))

@@ -154,6 +154,9 @@ public final class NavPricing {
     /** Our walks may end with the feet in x y z: something they walk on under it, room for the body (the game thread; off-baritone 2c). */
     public boolean stands(int x, int y, int z) { return world.stands(x, y, z); }
 
+    /** Why our walks would not break the block at x y z (a fluid beside it, an unsupported falling block ...), or null (the game thread; off-baritone step 4). */
+    public String noBreak(int x, int y, int z) { return world.noBreak(x, y, z); }
+
     /** The live game as the pricing reads it. */
     private final class Live implements PriceWorld {
         private final ThreadMXBean threads = ManagementFactory.getThreadMXBean();
@@ -185,6 +188,11 @@ public final class NavPricing {
             BlockRules r = rules();
             BlockView v = view();
             return v != null && r.canWalkOn(v, x, y - 1, z) && r.canWalkThrough(v, x, y, z) && r.canWalkThrough(v, x, y + 1, z);
+        }
+
+        String noBreak(int x, int y, int z) {
+            BlockView v = view();
+            return v == null ? "no world" : rules().avoidBreakingWhy(v, x, y, z, v.get0(x, y, z));
         }
 
         @Override public BetterBlockPos feet() {

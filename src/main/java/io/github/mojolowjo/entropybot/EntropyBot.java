@@ -64,9 +64,11 @@ public final class EntropyBot {
             io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE.blockChanged(level, pos, from, to);
             if (level == net.minecraft.client.Minecraft.getInstance().level) io.github.mojolowjo.entropybot.nav.drive.NavPricing.INSTANCE.blockChanged(pos, to);   // todo 2
             // 0.33.0 review: a station of mine that loses its block is not mine when a same-kind block comes back
-            if (from != null && to != null && from.getBlock() != to.getBlock())
+            if (from != null && to != null && from.getBlock() != to.getBlock()) {
+                io.github.mojolowjo.entropybot.take.TakeFails.LIVE.changed(io.github.mojolowjo.entropybot.guard.Guard.dimOf(level), pos.getX(), pos.getY(), pos.getZ());
                 io.github.mojolowjo.entropybot.commands.RestoreLive.INSTANCE.blockChanged(io.github.mojolowjo.entropybot.guard.Guard.dimOf(level), pos.getX(), pos.getY(), pos.getZ(),
                         net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(from.getBlock()).getPath(), net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(to.getBlock()).getPath());
+            }
         };
         // 0.16.1: the tunnel view's cutaway shaders (mod bus; the listener catches every failure, the view then draws without the cut)
         modBus.addListener(net.neoforged.neoforge.client.event.RegisterShadersEvent.class,

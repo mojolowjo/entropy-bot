@@ -792,6 +792,11 @@ strip.maxBlocksPerOre	2000.0
 strip.slabLayers	16.0
 summaryBuilder.mineshaftBelow	45.0
 swimWatch.stallMs	20000.0
+take.dropMaxS	15.0
+take.dropR	8.0
+take.noSightTicks	20.0
+take.stallS	25.0
+take.treeMax	256.0
 tech.keyWeight	3.0
 techTree.depth	3.0
 techTree.discount	0.5

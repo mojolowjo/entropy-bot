@@ -150,7 +150,8 @@ public final class TakePlan {
         return x * x + y * y + z * z;
     }
 
-    static long key(int[] c) {
+    /** The cell as one number. */
+    public static long key(int[] c) {
         return ((long) (c[0] & 0x3FFFFFF) << 38) | ((long) (c[2] & 0x3FFFFFF) << 12) | (c[1] & 0xFFF);   // structural: BlockPos.asLong's packing
     }
 }

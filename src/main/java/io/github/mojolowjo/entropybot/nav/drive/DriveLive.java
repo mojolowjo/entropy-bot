@@ -191,6 +191,29 @@ public final class DriveLive {
         return pilot.driving() || searching();
     }
 
+    /** Off-baritone step 4: how the last break asked for by {@link #breakAt} ended. */
+    public record Broke(boolean ok, String why) {}
+
+    private Broke broke;
+
+    /**
+     * Breaks one block from where the bot stands: the head turns to a face in sight, the best tool goes in the hand, only this
+     * block is hit, held until it is gone. Null: it runs ({@link #broke()} has the end); else why it did not start.
+     */
+    public String breakAt(BlockPos pos) {
+        broke = null;
+        String said = start(new Driver.Break(BetterBlockPos.from(pos)));
+        return breaking() ? null : said;
+    }
+
+    public boolean breaking() { return driver.task() instanceof Driver.Break; }
+
+    /** The end of the last {@link #breakAt}, or null while it runs. */
+    public Broke broke() { return broke != null ? broke : breaking() ? null : new Broke(false, "stopped from outside"); }
+
+    /** Stops a running break; the button goes up. */
+    public void stopBreak(String why) { if (breaking()) stopTrip(why); }
+
     private boolean afloat;
 
     /** Off-baritone step 3: with no trip of its own the body is kept at the top of the water (jump held) while the bot takes a breath. */
@@ -749,6 +772,7 @@ public final class DriveLive {
         }
         Driver.Task task = driver.task();
         Driver.Act act = driver.tick(see(mc, p, task));
+        if (act.ended() != null && task instanceof Driver.Break) broke = new Broke(act.ok(), act.ended());
         keys.set(act.keys());
         if (keys.moving() && !(p.input instanceof NavInput)) {
             p.input = new NavInput(keys);
@@ -885,7 +909,7 @@ public final class DriveLive {
     }
 
     /** The first of the block's centre and its six face centres the eyes see within reach, or null. */
-    static Vec3 visible(Minecraft mc, LocalPlayer p, BlockPos pos) {
+    public static Vec3 visible(Minecraft mc, LocalPlayer p, BlockPos pos) {
         List<Vec3> points = new ArrayList<>();
         points.add(Vec3.atCenterOf(pos));
         for (Direction d : Direction.values()) {

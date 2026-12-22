@@ -157,6 +157,11 @@ final class TuningDefs {
         Tuning.def("judge.burnS", 8, "judgment step 4 (vanilla: fire from a fire block burns 8 s)", "seconds of burning the death line counts on after the bot leaves the fire");
         Tuning.def("judge.fallScan", 64, "judgment step 4 (m0j 2026-12-05)", "blocks the death line looks down for the ground while falling");
         Tuning.def("judge.outRadius", 4, "judgment step 4 (m0j 2026-12-05)", "blocks around the feet the death line looks for a cell out of lava or fire");
+        Tuning.def("take.stallS", 25, "off-baritone step 4 (the same coal vein tried six times: its clock and the step monitor's ran out together)", "seconds a block job may go with no new cell under the feet, no block taken and no break under way; under monitor.stallS, so the job says which cell it gives up");
+        Tuning.def("take.dropR", 8, "off-baritone step 4 (the fork's chop rule 7)", "blocks round a taken block whose drops belong to the job");
+        Tuning.def("take.dropMaxS", 15, "off-baritone step 4 (the fork's chop rule 7)", "seconds a job spends on its drops at most");
+        Tuning.def("take.treeMax", 256, "off-baritone step 4 (the fork's chop rule 1)", "the most logs of one tree, and ores of one vein");
+        Tuning.def("take.noSightTicks", 20, "off-baritone step 4 (the fork's rule: no face in sight for 20 ticks)", "ticks a block in reach may have no side in sight before the job tries another place, then gives it up");
         Tuning.def("air.checkTicks", 10, "off-baritone step 3 (10-air.md Addendum 2)", "ticks between looks at the air while the head is under water and no walk of ours drives");
         Tuning.def("air.askBlocks", 2, "off-baritone step 3 (10-air.md Addendum 2)", "blocks the feet move before the way to the nearest air is searched again");
         Tuning.def("air.blindShare", 0.5, "off-baritone step 3 (10-air.md Addendum 2)", "with the way to air not known the bot goes for it when less than this share of a full breath is left");
