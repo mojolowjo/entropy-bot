@@ -4,7 +4,6 @@ import baritone.api.IBaritone;
 import io.github.mojolowjo.entropybot.Core;
 import io.github.mojolowjo.entropybot.aa.StationFact;
 import io.github.mojolowjo.entropybot.aa.brain.DepositRule;
-import io.github.mojolowjo.entropybot.aa.brain.StripOrder;
 import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 import io.github.mojolowjo.entropybot.aa.moves.Car;
 import io.github.mojolowjo.entropybot.aa.moves.JobHands;
@@ -29,7 +28,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 /**
- * The deposit job (Step.Deposit: the strip order's leg, or a plain deposit: aa want deposit, AA's bag option), {@link DepositRule} in the game. The chest: the nearest known
+ * The deposit job (Step.Deposit: aa want deposit, AA's bag option), {@link DepositRule} in the game. The chest: the nearest known
  * container ({@link NearbyLive#containers}, nearest by Baritone's path cost, {@link LivePathPrice}); none -> a chest from the
  * bag, else crafted (the craft job); a new one is placed near the tunnel start (walk there by the travel job, then the
  * fork's placeNear) and noted in the ledger as a station. Walk to it and open it by the fork's InteractProcess
@@ -41,14 +40,13 @@ import java.util.function.Supplier;
 final class DepositLeg {
     private static final Logger LOG = LoggerFactory.getLogger("entropybot");
 
-    enum Phase { CHOOSE, TRAIL, CRAFT, GO_START, PLACE, WALK, USE, PUT, COUNT }
+    enum Phase { CHOOSE, TRAIL, CRAFT, PLACE, WALK, USE, PUT, COUNT }
 
     private final Commands c;
     private final Step.Deposit step;
-    /** The two jobs the leg starts (StepHands: the typed methods, never a verb line). */
+    /** The job the leg starts (StepHands: the typed methods, never a verb line). */
     interface Hands {
         String craft(String item, int n);
-        String walk(int x, int y, int z);
     }
 
     private final Hands hands;
@@ -126,9 +124,14 @@ final class DepositLeg {
         return n;
     }
 
+    /** A chest in the bag: placed here. */
+    private Car.Status toPlace() {
+        phase = Phase.PLACE;
+        return Car.Status.running("deposit: placing a chest here");
+    }
+
     /** null = started (or an instant end in {@code instant[0]}), else "error: ...". */
     String start(LocalPlayer p, String[] instant) {
-        if (step.order() != null && StripStep.met(step.order())) { instant[0] = "ok: the strip order is met, nothing to deposit"; return null; }
         // deposit-words: the named items only; none of them in the bag = nothing to do, said
         if (step.only() != null) {
             if (DepositRule.onlyToPut(bag(p), step.only()).isEmpty()) instant[0] = "ok: deposit: none of " + Step.Deposit.onlyText(step.only()) + " in the bag";
@@ -149,14 +152,7 @@ final class DepositLeg {
                 Car.Status st = request.get();
                 if (st.state() == Car.State.RUNNING) yield Car.Status.running("deposit: crafting a chest - " + st.why());
                 if (st.state() != Car.State.DONE) yield Car.Status.failed("deposit: no chest: the craft failed: " + st.why());
-                yield goStart(p);
-            }
-            case GO_START -> {
-                Car.Status st = request.get();
-                if (st.state() == Car.State.RUNNING) yield Car.Status.running("deposit: to the tunnel start - " + st.why());
-                if (st.state() != Car.State.DONE) yield Car.Status.failed("deposit: no path to the tunnel start: " + st.why());
-                phase = Phase.PLACE;
-                yield Car.Status.running("deposit: placing a chest");
+                yield toPlace();
             }
             case PLACE -> place(p);
             case WALK -> walk(p);
@@ -221,7 +217,7 @@ final class DepositLeg {
             case WAIT -> Car.Status.running("deposit: " + ch.why());
             case FAIL -> Car.Status.failed("deposit: " + ch.why() + refused);
             case KNOWN -> { chest = ch.at(); estimated = ch.estimated(); phase = Phase.WALK; yield Car.Status.running("deposit: " + ch.why()); }
-            case BAG -> goStart(p);
+            case BAG -> toPlace();
             case CRAFT -> {
                 String r = hands.craft("minecraft:chest", 1);
                 if (r != null) yield Car.Status.failed("deposit: no chest: " + r);
@@ -280,16 +276,6 @@ final class DepositLeg {
             }
             default -> { return Car.Status.running(r.line()); }
         }
-    }
-
-    /** The tunnel start (the strip's saved progress) for the new chest; no saved start: here. */
-    private Car.Status goStart(LocalPlayer p) {
-        StripOrder.Saved s = step.order() == null ? null : StripStep.load(step.order());
-        if (s == null || !s.started()) { phase = Phase.PLACE; return Car.Status.running("deposit: no tunnel start saved, placing the chest here"); }
-        String r = hands.walk(s.x(), s.y(), s.z());
-        if (r != null) return Car.Status.failed("deposit: to the tunnel start: " + r);
-        phase = Phase.GO_START;
-        return Car.Status.running("deposit: to the tunnel start " + s.x() + " " + s.y() + " " + s.z());
     }
 
     private Car.Status place(LocalPlayer p) {
@@ -542,11 +528,6 @@ final class DepositLeg {
         putN = Math.max(0, total(before) - leftN);
         c.storage.rememberOpen(p);
         Gui.close(p);
-        if (step.order() != null) try {
-            StripStep.saveDeposits(step.order(), StripStep.deposits(step.order()).add(putN, chest));
-        } catch (RuntimeException e) {
-            return Car.Status.failed("deposit: " + putN + " items in, but the deposits were not saved: " + e.getMessage());
-        }
         if (leftN > 0) return Car.Status.failed("deposit: " + DepositRule.full(chest, leftN));
         return Car.Status.done("ok: deposited " + putN + " items at " + DepositRule.at(chest) + (placed ? " (a new chest)" : "") + held);
     }

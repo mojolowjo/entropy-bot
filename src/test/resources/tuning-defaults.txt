@@ -215,7 +215,6 @@ debug.scenarioRadius	24.0
 debug.slowTickMs	50.0
 debug.stepProbe	0.0
 debug.stepProbePhaseGapTicks	5.0
-debug.stripRefuseMaxLines	500.0
 debug.surfaceProbe	0.0
 debug.toolProbe	0.0
 debug.trailProbe	0.0

@@ -2,14 +2,31 @@ package io.github.mojolowjo.entropybot.commands;
 
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.*;
 
 /** Off Baritone, step 0b: every removed word answers in one line that it is out, and digs stop at dig.maxCells. */
 class GoneWordsTest {
     @Test void rawBaritoneIsGone() {
         assertEquals(OldWords.NO_RAW, OldWords.removedAnswer("b", "set allowSprint true", "b set allowSprint true"));
         assertEquals(OldWords.NO_RAW, OldWords.removedAnswer("baritone", "goto 1 2 3", "baritone goto 1 2 3"));
+    }
+
+    @Test void stripMiningIsOutForNow() {
+        assertEquals(OldWords.NO_STRIP, OldWords.removedAnswer("stripmine", "3 16", "stripmine 3 16"));
+        for (String a : new String[]{"strip", "strip iron_ore 64,coal_ore 16 east", " Strip any 40"}) assertTrue(OldWords.stripWord(a), a);
+        for (String a : new String[]{"stripped_oak_log 4", "iron_ingot 16", null}) assertFalse(OldWords.stripWord(a), a);
+        assertEquals(OldWords.NO_STRIP, AaCommands.handle(null, "ways strip on"));
+    }
+
+    /** A world saved with the strip way on loses the key, tells it once, and keeps the rest of its switch. */
+    @Test void anOldSaveWithTheStripWayOnDropsIt() {
+        var sw = com.google.gson.JsonParser.parseString("{\"on\":true,\"heldUntil\":5,\"waysStrip\":true}").getAsJsonObject();
+        assertTrue(io.github.mojolowjo.entropybot.aa.AaSwitch.dropStrip(sw), "it was on: said");
+        assertEquals("{\"on\":true,\"heldUntil\":5}", sw.toString());
+        assertFalse(io.github.mojolowjo.entropybot.aa.AaSwitch.dropStrip(sw), "said once");
+        var off = com.google.gson.JsonParser.parseString("{\"on\":true,\"waysStrip\":false}").getAsJsonObject();
+        assertFalse(io.github.mojolowjo.entropybot.aa.AaSwitch.dropStrip(off), "it was off: nothing to say");
+        assertEquals("{\"on\":true}", off.toString());
     }
 
     @Test void digsOverTheLimitAreRefused() {

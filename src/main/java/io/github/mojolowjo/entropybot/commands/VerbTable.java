@@ -101,8 +101,8 @@ public final class VerbTable {
                 "supplies set torch 32, bread 16, iron_pickaxe 1|supplies", "supplies");
         // ---- digging (VOCABULARY 3)
         v("mine", "", "digging", O, "mine cave <ores> [n | <min>m] [at <cave>] | mine <ore> [n] [dig]",
-                "go caving, or mine ores in view (dig: may dig to them); ores: iron,diamond or iron_ore or any or the kind ores; a strip mine is aa want strip <ore> [<feet y>] [<heading>]",
-                "mine cave ores 20 10m|mine iron_ore 10", "aa want strip");
+                "go caving, or mine ores in view (dig: may dig to them); ores: iron,diamond or iron_ore or any or the kind ores",
+                "mine cave ores 20 10m|mine iron_ore 10", "aa want");
         v("junk", "", "digging", O, "junk list | junk add <item> ... | junk remove <item> ... | junk default | junk mode drop|chest",
                 "the items my deposit puts in the chest placed as junk (junk mode chest); nothing throws them away mid-job", "junk list|junk add tuff|junk mode chest", "junk list");
         // ---- fighting (VOCABULARY 4)

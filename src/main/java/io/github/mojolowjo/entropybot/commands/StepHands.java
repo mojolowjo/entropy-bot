@@ -188,13 +188,11 @@ public final class StepHands implements Steps.Hands {
             case Step.ToStation t -> travel;
             case Step.ToCave t -> travel;
             case Step.ToSurface t -> travel;
-            case Step.StripBack k -> travel;
             case Step.Explore k -> Mining.exploreWalking();
             case Step.Collect k -> mining;
             case Step.ChopTree t -> mining;
             case Step.KelpCut k -> mining;
             case Step.ToBand t -> bandWalking;
-            case Step.ToStrip t -> stripWalking;             // review: once its walk started (as ToBand)
             default -> false;
         };
     }
@@ -414,7 +412,7 @@ public final class StepHands implements Steps.Hands {
     private String start0(Step s) {
         step = s;
         // 0.39.z54 B: the walk probe's step (one field; the probe itself reads Tuning debug.walkProbe)
-        WalkProbe.step(s instanceof Step.ToStrip || s instanceof Step.ToBand || s instanceof Step.Walk || s instanceof Step.ToStation || s instanceof Step.ToSurface
+        WalkProbe.step(s instanceof Step.ToBand || s instanceof Step.Walk || s instanceof Step.ToStation || s instanceof Step.ToSurface
                 || s instanceof Step.ToCave || s instanceof Step.Cave || s instanceof Step.PlaceNear ? s.text() : null,     // run EN: the lip and the caving walks too
                 s instanceof Step.PlaceNear);            // run EQ: the place step's leg, with the fork's face check
         StepProbe.begin(s);                      // 0.39.z56 item 1: every step kind (one field; the probe reads Tuning debug.stepProbe)
@@ -444,17 +442,16 @@ public final class StepHands implements Steps.Hands {
                 case Step.Build b -> build(b);
                 case Step.PlaceNear n -> placeNear(p, n);
                 case Step.ToBand t -> { dryTried = false; yield toBand(p, t); }
-                case Step.ToStrip t -> toStrip(p, t);
                 case Step.Climb k -> climb(p);
                 case Step.Fish fs -> fish(p, fs);
                 case Step.KelpCut k -> kelpCut(p, k);
                 case Step.MineAt m -> mineAt(p, m);
                 case Step.Cave k -> caveStart(p, k);                   // 0.39.z78 J6b: the caving step (D12)
                 case Step.Tunnel t -> TunnelStep.start(p, t);          // job-tunnel: the band way's tunnel (Baritone digs)
-                case Step.Strip st -> StripStep.start(st);              // the owner's strip order: the fork's StripProcess
-                case Step.Mine m when m.how() == Step.Mine.How.STRIP -> mineStrip(p, m);   // an AA strip leg: the same fork process (the old verb is gone)
-                case Step.Deposit d when d.order() != null -> depositLeg(p, d);           // the strip order's deposit leg (DepositLeg)
-                case Step.StripBack k -> stripBack(p, k);
+                case Step.Strip k -> "error: " + OldWords.NO_STRIP;             // off Baritone 0b: no planner makes these; one from an old chain fails by name
+                case Step.ToStrip k -> "error: " + OldWords.NO_STRIP;
+                case Step.StripBack k -> "error: " + OldWords.NO_STRIP;
+                case Step.Mine m when m.how() == Step.Mine.How.STRIP -> "error: " + OldWords.NO_STRIP;
                 case Step.Deposit d -> depositLeg(p, d);                                  // DepositLeg (the order's leg, or a plain deposit)
                 case Step.AwaitPaths a -> standForPaths(a);   // 0.39.z76 send-back 3 (rule 22): stand while the walks compute
                 default -> direct(s);   // the item actions and the mine steps: the method, its own job
@@ -495,15 +492,12 @@ public final class StepHands implements Steps.Hands {
                 case Step.MineAt m -> veinStatus(p, m);
                 case Step.Cave k -> caveStatus(p);
                 case Step.Tunnel t -> TunnelStep.status(p);
-                case Step.Strip st -> StripStep.status(st, Core.INSTANCE.reflexes.hold());
-                case Step.Mine m when m.how() == Step.Mine.How.STRIP && legStrip != null -> StripStep.status(legStrip, Core.INSTANCE.reflexes.hold());
                 case Step.Fish fs -> fishStatus(p);
                 case Step.Deposit d when deposit != null -> depositStatus(p);
                 case Step.HuntAt h -> huntStatus(p, h);
                 case Step.Build b -> buildStatus(b);
                 case Step.PlaceNear n -> placeNearStatus(n);
                 case Step.ToBand t -> toBandStatus(p, t);
-                case Step.ToStrip t -> toStripStatus(p, t);
                 case Step.Climb k -> climbStatus(p);
                 case Step.AwaitPaths a -> standStatus(a);     // 0.39.z76 send-back 3 (rule 22)
                 case Step.ToStation t -> toStationStatus(t);
@@ -550,15 +544,13 @@ public final class StepHands implements Steps.Hands {
                 if (dp != null && Gui.open(dp)) Gui.close(dp);
                 io.github.mojolowjo.entropybot.aa.moves.JobHands.get().stop(why);
             }
-            if (step instanceof Step.Strip || legStrip != null) StripStep.cancel();
-            legStrip = null;
             if (step instanceof Step.HuntAt) {
                 Core.INSTANCE.reflexes.stopAttack();
                 IBaritone b = Jobs.baritone();
                 if (b != null) Jobs.cancel(b);
             }
             if (step instanceof Step.Build || step instanceof Step.PlaceNear) io.github.mojolowjo.entropybot.aa.moves.JobHands.get().stop(why);
-            if (step instanceof Step.ToBand || step instanceof Step.ToStrip) {
+            if (step instanceof Step.ToBand) {
                 IBaritone b = Jobs.baritone();
                 if (b != null) Jobs.cancel(b);
             }
@@ -634,7 +626,6 @@ public final class StepHands implements Steps.Hands {
         climbing = false;
         bandCell = null;                        // 0.39.z65 item 3
         bandWalking = false;
-        stripWalking = false;                    // 0.39.z76 review
         collectSpot = null;                      // 0.39.z76 send-back 2
         collectStartDist = Double.NaN;
         carGoal = null;                         // 0.39.z76 J3-mod item 0: the next step's car starts unseen
@@ -750,7 +741,7 @@ public final class StepHands implements Steps.Hands {
         return st;
     }
 
-    // ---- the strip order's deposit leg and walk back ----
+    // ---- the deposit leg ----
 
     private DepositLeg deposit;
 
@@ -759,11 +750,6 @@ public final class StepHands implements Steps.Hands {
             @Override public String craft(String item, int n) {
                 req = null; instant = null;
                 return follow("craft " + item, () -> c.stepJob("craft " + item + " " + n, () -> c.crafting.craft(p, item + " " + n, null)));
-            }
-            @Override public String walk(int x, int y, int z) {
-                req = null; instant = null;
-                // job-side (RULES: no choosers): a mod step's cell goes to Baritone's goal, never walkTo's free-spot test
-                return follow("walk", () -> c.stepJob("walk " + x + " " + y + " " + z, () -> c.walkNearTo(p, x, y, z)));
             }
         }, this::requestStatus);
         // deposit-goal stage 4: the planned put (a chest given: the deposit goal's step) starts here - what is owed goes on
@@ -801,29 +787,9 @@ public final class StepHands implements Steps.Hands {
         return st;
     }
 
-    /** The walk back to where the bag filled (the saved deposits' back cell): the travel job's one Baritone goal. */
-    private String stripBack(LocalPlayer p, Step.StripBack k) {
-        if (StripStep.met(k.order())) { instant = "ok: the strip order is met, no walk back"; return null; }
-        int[] back = StripStep.deposits(k.order()).back();
-        if (back == null) { instant = "ok: no tunnel end saved (the strip resumes from its saved step)"; return null; }
-        return walk(new Step.Walk(back[0], back[1], back[2], 0));
-    }
-
     // ---- mine at: one ore cell and its vein over Baritone's MineProcess ----
 
     private VeinMine vein;
-
-    /** An AA strip leg (Step.Mine STRIP) as the fork's strip: the family's ore blocks at the feet's Y, the facing heading. */
-    private Step.Strip legStrip;
-
-    private String mineStrip(LocalPlayer p, Step.Mine m) {
-        // 0.39.z78 strip-off review: the old strip leg (an option row's strip mine) is a strip way too
-        if (!io.github.mojolowjo.entropybot.aa.brain.StripWays.on()) return "error: " + io.github.mojolowjo.entropybot.aa.brain.StripWays.OFF;
-        String[] err = new String[1];
-        legStrip = StripStep.resolve("strip " + m.family(), p, null, err);
-        if (legStrip == null) return "error: " + err[0];
-        return StripStep.start(legStrip);
-    }
 
     private String mineAt(LocalPlayer p, Step.MineAt m) {
         var level = p.level();
@@ -1794,7 +1760,7 @@ public final class StepHands implements Steps.Hands {
                 case KNOWN -> m.family() + " " + m.n();
                 case DIG -> m.family() + " " + m.n() + " dig";
                 case CAVE -> "cave " + m.family() + " " + m.n() + (m.minutes() > 0 ? " " + m.minutes() + "m" : "");
-                case STRIP -> throw new IllegalStateException("a strip leg runs on the fork's strip (mineStrip)");
+                case STRIP -> throw new IllegalStateException("a strip mine is refused at its start");
             }, x -> null));
             case Step.FindCave k -> c.stepJob(s.text(), () -> Mining.get().find(p, io.github.mojolowjo.entropybot.vocab.ExploreWords.find("cave " + k.minutes(), Commands.POI_KINDS, Commands::isBiome)));
             // 0.39.z76 send-back 3 (rule 22): a chain's explore is a priced way for one source - no gathering on the way (run AU:
@@ -3233,40 +3199,6 @@ public final class StepHands implements Steps.Hands {
         String w = io.github.mojolowjo.entropybot.aa.moves.BandEnd.stopped(me[0], me[2], from[1], me[1], targetY, cause, fork);
         LOG.info("[entropybot] steps: {} - {}", t.text(), w);
         return w;
-    }
-
-    // ---- 0.39.z46: to the strip's band: the priced path (one search), done when the feet stand by the cell ----
-
-    private String toStrip(LocalPlayer p, Step.ToStrip t) {
-        BlockPos at = new BlockPos(t.x(), t.y(), t.z());
-        if (LivePathPrice.goal(at).isInGoal(p.blockPosition())) { instant = "ok: already by " + t.x() + " " + t.y() + " " + t.z(); return null; }
-        IBaritone b = Jobs.baritone();
-        if (b == null) return "error: baritone not loaded";
-        io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.guard.BreakPolicy.Intent.TRAVEL, "to strip");
-        LivePathPrice.walk(b, at);
-        stripWalking = true;                     // 0.39.z76 review: the car drives this step from here (drivesCar)
-        return null;
-    }
-
-    /** 0.39.z76 review: the strip leg's walk started (the car-idle check judges it only then). */
-    private boolean stripWalking;
-
-    private Car.Status toStripStatus(LocalPlayer p, Step.ToStrip t) {
-        if (instant != null) return Car.Status.done(instant);
-        IBaritone b = Jobs.baritone();
-        if (b == null) return Car.Status.failed("baritone not loaded");
-        if (LivePathPrice.goal(new BlockPos(t.x(), t.y(), t.z())).isInGoal(p.blockPosition())) {
-            Jobs.cancel(b);
-            return Car.Status.done("ok: at y " + p.blockPosition().getY() + " for the strip");
-        }
-        if (!b.getCustomGoalProcess().isActive() && !Core.INSTANCE.reflexes.hold()) {
-            String why = "Baritone's walk ended at y " + p.blockPosition().getY() + " short of y " + t.y() + " (no path down to the band)";
-            // strip re-review 1: the walk down names no cause along the heading - a walk that ended short (its own rule: the same
-            // target short again at the same feet parks the try; no heading held)
-            io.github.mojolowjo.entropybot.aa.moves.FactChange.walkShort(new int[]{t.x(), t.y(), t.z()}, Jobs.here(p), why);
-            return Car.Status.failed(t.text() + ": " + why);
-        }
-        return Car.Status.running(t.text() + ": at y " + p.blockPosition().getY());
     }
 
     // ---- hunt: GoalNear on the animal, the strike stays the reflexes' input ----

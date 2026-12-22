@@ -126,6 +126,12 @@ public final class OldWords {
     /** Off Baritone, step 0b (m0j 2026-12-22: big builds stay out until wanted): the answer to every build word. */
     public static final String NO_BIG_BUILDS = "big builds are out for now: build, house and saved designs come back when m0j wants them";
 
+    /** Off Baritone, step 0b (m0j 2026-12-22: strip mining stays out until wanted): the answer to every strip word. */
+    public static final String NO_STRIP = "strip mining is out for now: say aa want <ore> <n> and I find it by caves, seen veins and digging down";
+
+    /** An order that names a strip mine ("strip iron_ore 64", "strip"). */
+    static boolean stripWord(String arg) { return arg != null && arg.trim().toLowerCase(java.util.Locale.ROOT).matches("strip(\\s.*)?"); }
+
     /** V1b: the plumbing verbs that left the surface; each still runs after the word debug ("debug autominer on"). */
     public static final java.util.Set<String> DEBUG_VERBS = java.util.Set.of("memory", "watch", "recorder", "mouse", "autominer",
             "reconnect", "sethome", "caves", "ores", "poi");
@@ -153,7 +159,7 @@ public final class OldWords {
             case "mark", "setbase" -> { return HelpCommand.gone("place"); }
             case "forget" -> { return "that is now places forget" + (r.isEmpty() ? " <name>" : sp); }
             case "base" -> { return HelpCommand.gone("go"); }
-            case "stripmine" -> { return "the old strip mine is gone: say aa want strip <ore|ore,ore|any> [<y>] [<heading>]"; }
+            case "stripmine" -> { return NO_STRIP; }
             case "chop" -> { return HelpCommand.gone("cut"); }
             case "defense" -> { return "that is now defence" + sp; }
             case "defend" -> { return r.isEmpty() ? null : "that is now defence" + sp + " (defend alone holds this spot)"; }

@@ -444,7 +444,10 @@ public final class Commands implements Chains.Env {
         sb.append(areaStore.load(files)).append("; ").append(RestoreLive.INSTANCE.load(this, files));
         sb.append("; ").append(MainStationsLive.load(files));                  // main-stations 0.39.z35: beside the station memory
         sb.append("; ").append(brainStore.loadWorldPart(files));               // 0.31.0: home, deaths, mines... of this world
-        if (aaRuntime != null) sb.append("; ").append(aaRuntime.worldLoaded());   // live-facts: AA's switch is this world's
+        if (aaRuntime != null) {
+            sb.append("; ").append(aaRuntime.worldLoaded());   // live-facts: AA's switch is this world's
+            aaRuntime.dropStrip();                              // off Baritone 0b
+        }
         sb.append(migrateAreas(files));
         policy = new PolicyCommands(areaStore.data(), new GuardView(), () -> areaStore.changed(core.tick()));
         sb.append("; policy: ").append(policy.apply());
@@ -1070,9 +1073,9 @@ public final class Commands implements Chains.Env {
         if (verb.equals("places")) return Reply.now(vocab.places(rest));
         if (verb.equals("kinds")) return Reply.now(vocab.kinds(rest));
         // B7d: the listed ores (D3) and the preferred ores (D2); the strip mine's status and ore mode never wait
-        if (verb.equals("ores")) return Reply.now(rest.trim().toLowerCase().matches("^prefer\\b.*") ? "the old strip mine is gone: say aa want strip <ore|ore,ore|any> [<y>] [<heading>]" : Mining.get().ores(player, rest));
+        if (verb.equals("ores")) return Reply.now(rest.trim().toLowerCase().matches("^prefer\\b.*") ? OldWords.NO_STRIP : Mining.get().ores(player, rest));
         if (verb.equals("mine") && rest.trim().toLowerCase().matches("^strip\\s+(status|ores( collect| list)?)$"))      // V1b: stripmine's forms under mine strip
-            return Reply.now("the old strip mine is gone: say aa want strip <ore|ore,ore|any> [<y>] [<heading>]");
+            return Reply.now(OldWords.NO_STRIP);
         if (verb.equals("restart")) return Reply.now(restartCommand(from, rest));
         if (Texts.isPolicyVerbAlone(verb, raw)) {     // 0.28.1: "area ... then ..." is a chain (falls through to the chain test below)
             return Reply.now(policy.command(verb, rest, isOwner, owner(), hereOf(mc, from), posOf(mc, player)));
@@ -1181,9 +1184,9 @@ public final class Commands implements Chains.Env {
             case "stock" -> { return storage.stockList(player, rest); }
             case "trust", "untrust" -> { return storage.trust(verb, rest); }
             case "kit" -> { return crafting.kit(player, rest); }
-            case "stripmine" -> { return ("the old strip mine is gone: say aa want strip <ore|ore,ore|any> [<y>] [<heading>]"); }
+            case "stripmine" -> { return OldWords.NO_STRIP; }
             case "mine" -> {
-                if (rest.trim().toLowerCase().matches("^strip\\b.*")) return ("the old strip mine is gone: say aa want strip <ore|ore,ore|any> [<y>] [<heading>]");
+                if (rest.trim().toLowerCase().matches("^strip\\b.*")) return OldWords.NO_STRIP;
                 return Mining.get().mine(player, rest, s -> null);
             }
             case "recipe" -> { return crafting.recipe(player, rest); }
@@ -2009,7 +2012,7 @@ public final class Commands implements Chains.Env {
             case "poi", "pois" -> { return Reply.now(poiCommand(text, player, true)); }
             case "caves" -> { return Reply.now(cavesCommand(text)); }
             // B7d: the listed/preferred ores and the zone never wait for a job
-            case "ores" -> { return Reply.now(text.trim().toLowerCase().matches("^prefer\\b.*") ? "the old strip mine is gone: say aa want strip <ore|ore,ore|any> [<y>] [<heading>]" : Mining.get().ores(player, text)); }
+            case "ores" -> { return Reply.now(text.trim().toLowerCase().matches("^prefer\\b.*") ? OldWords.NO_STRIP : Mining.get().ores(player, text)); }
             case "zone" -> { return Reply.now(OldWords.hint("zone", text)); }
             // package B: the hotbar layout and the tool policy (settings, never busy)
             case "hotbar" -> { return Reply.now(hotbarCommand(player, text)); }
@@ -2019,7 +2022,7 @@ public final class Commands implements Chains.Env {
             // B7b part 2: the instant GUI and storage verbs never wait for a job (as the bridge's runCommand)
             case "wear", "equip", "where", "have", "stock", "trust", "untrust", "recipe", "supplies" -> { return Reply.now(modJob(type, text, owner(), player)); }
             case "spawn", "home", "find", "corpse", "death", "kit", "stripmine", "mine" -> {
-                if (type.equals("stripmine")) return Reply.now("the old strip mine is gone: say aa want strip <ore|ore,ore|any> [<y>] [<heading>]");
+                if (type.equals("stripmine")) return Reply.now(OldWords.NO_STRIP);
                 // as the bridge's runCommand: a task makes these busy (a walk is replaced; find never waits)
                 if (!type.equals("find")) {
                     if (jobs.running() && !jobs.walking()) return Reply.now("error: busy with \"" + jobs.job.status + "\" - send stop first");

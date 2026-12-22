@@ -72,7 +72,7 @@ class V1bThreeTest {
     void theHardCut() {
         // removed words answer with the new form, never run
         for (String w : List.of("mark", "setbase", "chop", "base")) assertTrue(OldWords.removedAnswer(w, "", w).contains("was deleted"), w);
-        assertTrue(OldWords.removedAnswer("stripmine", "3 16", "stripmine 3 16").contains("aa want strip"));
+        assertTrue(OldWords.removedAnswer("stripmine", "3 16", "stripmine 3 16").contains("strip mining is out for now"));
         assertTrue(OldWords.removedAnswer("defend", "on", "defend on").startsWith("that is now defence on"));
         assertNull(OldWords.removedAnswer("defend", "", "defend"), "defend alone is the new job");
         assertEquals("that is now tools mode cheapest", OldWords.removedAnswer("tools", "ores cheapest", "tools ores cheapest"));
