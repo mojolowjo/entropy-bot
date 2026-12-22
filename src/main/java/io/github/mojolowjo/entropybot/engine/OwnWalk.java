@@ -22,7 +22,7 @@ final class OwnWalk {
 
     void start(LocalPlayer p, GoalWalk.Ask ask, String label) {
         start(label, () -> {
-            GoalWalk w = GoalWalk.start(p, ask, label);
+            GoalWalk w = GoalWalk.startOwn(p, ask, label);
             return new Walk() {
                 @Override public GoalWalk.State state() { return w.state(); }
                 @Override public String end() { return w.end() == null ? null : w.end().text(); }

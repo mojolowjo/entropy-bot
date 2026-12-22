@@ -126,4 +126,12 @@ class TakePlanTest {
         assertTrue(new GoalBesideBlock(b, false).isInGoal(1, 30, 0));
         assertTrue(new GoalBesideBlock(b, false).isInGoal(0, 28, 0), "under it, the head below");
     }
+
+    /** Step 7: a job that only picks up (the hunt's drops) names no cell. */
+    @Test void noCellsIsAnEmptyPlan() {
+        TakePlan p = new TakePlan(TakePlan.Mode.CELLS, List.of(), (x, y, z) -> false, 1);
+        assertEquals(0, p.leftCount());
+        assertEquals(0, p.refresh());
+        assertEquals(TakePlan.End.SHORT_NONE_LEFT, p.none());
+    }
 }

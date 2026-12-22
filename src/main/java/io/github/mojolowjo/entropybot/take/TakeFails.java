@@ -36,5 +36,8 @@ public final class TakeFails {
 
     public int size() { return cells.size(); }
 
+    /** The owner asks for this cell itself: it is tried again. */
+    public void forget(String dim, int[] c) { cells.remove(new Cell(dim, c[0], c[1], c[2])); }
+
     public void clear() { cells.clear(); }
 }

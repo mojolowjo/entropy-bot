@@ -2540,7 +2540,7 @@ public final class StepHands implements Steps.Hands {
         if (got >= want) {
             if (huntPick != null) huntPick.stop("got what the hunt was for");
             if (goalWalk != null) goalWalk.cancel("got what the hunt was for");
-            Core.INSTANCE.reflexes.stopAttack();
+            if (huntTarget >= 0) Core.INSTANCE.reflexes.endAttack(huntTarget);
             return Car.Status.done("ok: hunted " + got + " " + countIds.get(0).replaceFirst("^minecraft:", ""));
         }
         if (huntPick == null && ++huntTicks % 10 != 0) return Car.Status.running(huntWhy == null ? step.text() : huntWhy);  // structural: periodic cadence in ticks (20 ticks = 1 s)

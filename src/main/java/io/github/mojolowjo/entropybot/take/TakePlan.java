@@ -60,7 +60,7 @@ public final class TakePlan {
         this.mode = mode;
         this.world = world;
         this.max = Math.max(max, cells.size());
-        this.first = cells.iterator().next().clone();
+        this.first = cells.isEmpty() ? null : cells.iterator().next().clone();   // none: a job that only picks up
         for (int[] c : cells) if (!Boolean.FALSE.equals(world.wanted(c[0], c[1], c[2]))) add(c);
         grow();
     }
@@ -72,7 +72,7 @@ public final class TakePlan {
 
     /** Adds what touches the known cells, nearest to the named one first, up to the bound. */
     private void grow() {
-        if (mode.side == 0 || left.size() >= max) return;
+        if (first == null || mode.side == 0 || left.size() >= max) return;
         PriorityQueue<int[]> near = new PriorityQueue<>(Comparator.comparingDouble(c -> dist2(c, first)));
         Set<Long> asked = new HashSet<>();
         for (int[] c : new ArrayList<>(known.values())) touching(c, near, asked);

@@ -154,6 +154,13 @@ public final class Reflexes {
         forcedAnyway = false;
     }
 
+    /** The hunt has what it was for: only its own attack ends, never the owner's or a pillar. */
+    public void endAttack(int entityId) {
+        if (forcedId != entityId) return;
+        forcedId = -1;
+        forcedAnyway = false;
+    }
+
     /** V1b: the forced target the attack rules let through (a player with defence players on). */
     private boolean forcedAllows(Entity e) { return forcedAnyway && e != null && e.getId() == forcedId; }
 
@@ -336,6 +343,7 @@ public final class Reflexes {
         boolean hurt = now - hurtTick < ReflexRules.hurtTicks();
         ThreatRuntime.INSTANCE.tick(mc, p, now, hurt);     // B2: 1 Hz reach search
         if (moves.active()) {                               // AA's danger moves are AA's
+            if (reflex == Reflex.FIGHTING) chase = new HuntChase();      // the pillar took the fight's walk: it starts afresh after
             moves.tick(mc, p, now);
             return;
         }

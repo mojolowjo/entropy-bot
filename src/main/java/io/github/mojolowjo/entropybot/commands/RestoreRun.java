@@ -221,6 +221,7 @@ final class RestoreRun {
             skip(e, "couldn't break: " + le.replaceFirst("^error: ", ""));
             return false;
         }
+        io.github.mojolowjo.entropybot.take.TakeFails.LIVE.forget(Storage.dim(), new int[]{e.x, e.y, e.z});      // asked for by its cell: an earlier try does not count
         var block = st.getBlock();
         take = TakeBlocks.start(p, new TakeBlocks.Job(io.github.mojolowjo.entropybot.take.TakePlan.Mode.ONE, List.of(new int[]{e.x, e.y, e.z}), b -> b.getBlock() == block,
                 null, 1, null, false, false, "restore placed " + e.x + " " + e.y + " " + e.z), q -> true);     // the lease and the guard answer for this cell
