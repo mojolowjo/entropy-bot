@@ -25,7 +25,7 @@ class FactKindsVerdictTest {
 
     @AfterEach void reset() { Tuning.reset(); PlannerPort.IGNORED.clear(); }
 
-    static final PlanNodes.Fact PRICE = new PlanNodes.Fact("price", new NeedChain.PathKey(1, 64, 1, 3, false));
+    static final PlanNodes.Fact PRICE = new PlanNodes.Fact("price", new NeedChain.PathKey(1, 64, 1, 3, io.github.mojolowjo.entropybot.aa.PathPrice.End.BESIDE));
 
     static PathPrice.Walk walk(double s) { return new PathPrice.Walk(s, 0, 0, Map.of()); }
 

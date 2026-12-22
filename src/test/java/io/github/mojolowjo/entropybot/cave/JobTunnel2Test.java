@@ -1,6 +1,5 @@
 package io.github.mojolowjo.entropybot.cave;
 
-import io.github.mojolowjo.entropybot.aa.moves.BandLeg;
 import io.github.mojolowjo.entropybot.aa.moves.BandLegCount;
 import io.github.mojolowjo.entropybot.aa.moves.FactChange;
 import io.github.mojolowjo.entropybot.guard.BreakPolicy;
@@ -18,10 +17,9 @@ class JobTunnel2Test {
 
     @Test
     void theTunnelsLeaseAllowsBreaksAsTheDigLegs() {
-        assertEquals(BreakPolicy.Intent.TRAVEL, BandLeg.INTENT, "the tunnel walks under the dig leg's intent");
         var snap = BreakPolicy.Snapshot.of(Policy.parse("{\"areas\":[]}"), false);
         var under = new BreakPolicy.Where(false, 0);
-        var v = BreakPolicy.judge(snap, new BreakPolicy.Ask(BreakPolicy.Action.BREAK, BandLeg.INTENT, "minecraft:overworld", -108, 16, -20,
+        var v = BreakPolicy.judge(snap, new BreakPolicy.Ask(BreakPolicy.Action.BREAK, BreakPolicy.Intent.TRAVEL, "minecraft:overworld", -108, 16, -20,
                 BreakPolicy.BlockFacts.STONE.withDepth(30), under));
         assertTrue(v.allowed(), v.reason());
         assertTrue(Double.isFinite(v.multiplier()) && v.multiplier() > 0, "a finite break price: " + v.multiplier());
@@ -50,6 +48,17 @@ class JobTunnel2Test {
         Set<String> every = Tunnel.heldHeadings(all, START, 8);
         assertEquals(Tunnel.HEADINGS.size(), every.size());
         assertNull(Tunnel.pick(START, 51, 64, (cx, cz) -> true, every, null, null).heading(), "every heading held: no pick, said");
+    }
+
+    /** Off-baritone step 1, diamonds: held at y 9 and 10, asked at y 8 and 9 - the step knew every heading was used, the planner did not, and the order parked. */
+    @Test
+    void everyHeadingUsedDropsThePeakWhateverTheFeetsLevel() {
+        String key = FactChange.ownSourceKey(FactChange.tunnelHeldFact(new int[]{-49, 8, -69}, Tunnel.EVERY, "every heading was tunnelled this order"));
+        List<String> held = List.of(key + ": why");
+        assertEquals(4, Tunnel.heldHeadings(held, new int[]{-49, 9, -69}, 8).size());
+        assertEquals(4, Tunnel.heldHeadings(held, new int[]{-47, 11, -69}, 8).size());
+        assertTrue(Tunnel.heldHeadings(held, new int[]{-49, 16, -69}, 8).isEmpty(), "another level");
+        assertTrue(Tunnel.heldHeadings(held, new int[]{-80, 9, -69}, 8).isEmpty(), "far away");
     }
 
     @Test

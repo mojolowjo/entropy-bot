@@ -6,43 +6,54 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.mojolowjo.entropybot.nav.config.NavConfig;
 import io.github.mojolowjo.entropybot.nav.cost.ActionCosts;
+import io.github.mojolowjo.entropybot.nav.fork.ForkPhoto;
 import io.github.mojolowjo.entropybot.nav.world.BlockView;
 import io.github.mojolowjo.entropybot.nav.world.BrokenCellView;
 import io.github.mojolowjo.entropybot.nav.world.GridView;
-import io.github.mojolowjo.entropybot.sim.SimSearch;
-import java.util.Map;
+import io.github.mojolowjo.entropybot.sim.GameBoot;
+import java.util.List;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-/** nav step 4: SearchContext prices places and breaks as the fork's CalculationContext, and an advisor's throw is named. */
-class SearchContextTest {
+/** nav step 4: SearchContext prices places and breaks as the fork's CalculationContext did (its photo), and an advisor's throw is named. */
+public class SearchContextTest {
 
     @BeforeAll
-    static void boot() { SimSearch.boot(); }
+    static void boot() { GameBoot.boot(); }
+
+    /** The prices of one side's context at a cell. */
+    public interface Prices {
+        double place(int x, int y, int z, BlockState s);
+        double breaking(int x, int y, int z, BlockState s);
+        double bucket();
+        double waterWalk();
+    }
+
+    public static SearchContext pricesContext() { return new SearchContext(NavConfig.defaults(), GridView.flat(), BodySnapshot.bare()); }
+
+    public static void ask(Prices p, ForkPhoto.Rows out) throws Exception {
+        for (BlockState s : new BlockState[]{Blocks.AIR.defaultBlockState(), Blocks.WATER.defaultBlockState(),
+                Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 4), Blocks.STONE.defaultBlockState(), Blocks.KELP.defaultBlockState()}) {
+            out.row(s.toString(), List.of(p.place(0, 64, 0, s) + "|" + p.breaking(0, 64, 0, s) + "|" + p.place(40_000_000, 64, 0, s)));
+        }
+        out.row("bucket and water", List.of("" + p.bucket(), "" + p.waterWalk()));
+    }
+
+    public static ForkPhoto.Names names() { return new ForkPhoto.Names(i -> "answer " + i, "place", "break", "place outside the border"); }
 
     @Test
     void placeAndBreakPricesEqualTheFork() throws Exception {
-        NavConfig cfg = NavConfig.defaults();
-        Map<String, Object> old = ForkMirror.apply(cfg);
-        try {
-            GridView g = GridView.flat();
-            SearchContext ours = new SearchContext(cfg, g, BodySnapshot.bare());
-            ForkMirror.Context fork = ForkMirror.context(ours, null);
-            for (BlockState s : new BlockState[]{Blocks.AIR.defaultBlockState(), Blocks.WATER.defaultBlockState(),
-                    Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 4), Blocks.STONE.defaultBlockState(), Blocks.KELP.defaultBlockState()}) {
-                assertEquals(fork.costOfPlacingAt(0, 64, 0, s), ours.costOfPlacingAt(0, 64, 0, s), "place in " + s);
-                assertEquals(fork.breakCostMultiplierAt(0, 64, 0, s), ours.breakCostMultiplierAt(0, 64, 0, s), "break " + s);
-                assertEquals(fork.costOfPlacingAt(40_000_000, 64, 0, s), ours.costOfPlacingAt(40_000_000, 64, 0, s), "outside the border");
-            }
-            assertEquals(fork.placeBucketCost(), ours.placeBucketCost());
-            assertEquals(fork.waterWalkSpeed, ours.waterWalkSpeed);
-            assertEquals(ActionCosts.WALK_ONE_BLOCK_COST, ours.waterWalkSpeed, "no depth strider: Baritone's 1.0 multiplier");
-        } finally {
-            ForkMirror.restore(old);
-        }
+        SearchContext ours = pricesContext();
+        ForkPhoto.compare("prices", names(), out -> ask(new Prices() {
+            @Override public double place(int x, int y, int z, BlockState s) { return ours.costOfPlacingAt(x, y, z, s); }
+            @Override public double breaking(int x, int y, int z, BlockState s) { return ours.breakCostMultiplierAt(x, y, z, s); }
+            @Override public double bucket() { return ours.placeBucketCost(); }
+            @Override public double waterWalk() { return ours.waterWalkSpeed; }
+        }, out));
+        assertEquals(ActionCosts.WALK_ONE_BLOCK_COST, ours.waterWalkSpeed, "no depth strider: Baritone's 1.0 multiplier");
     }
 
     @Test

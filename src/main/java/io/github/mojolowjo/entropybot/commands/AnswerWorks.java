@@ -5,6 +5,7 @@ import io.github.mojolowjo.entropybot.aa.PathPrice;
 import io.github.mojolowjo.entropybot.aa.PlanNodes;
 import io.github.mojolowjo.entropybot.aa.moves.DryRun;
 import io.github.mojolowjo.entropybot.aa.moves.Step;
+import io.github.mojolowjo.entropybot.aa.moves.StepId;
 import io.github.mojolowjo.entropybot.aa.moves.StepNeeds;
 import io.github.mojolowjo.entropybot.aa.moves.Steps;
 
@@ -22,6 +23,7 @@ import java.util.Map;
  * seen list the answer read at that cell is in that list now;</li>
  * <li>W3: the bag covers the steps (the step runner's own dry run, {@link DryRun#look});</li>
  * <li>W4: no walk the answer read was a walk and is unreachable now ({@link FactKinds#lost}).</li>
+ * <li>13 addendum 2: no step of it failed after it was asked ({@link #failedSince}).</li>
  * </ul>
  * Nothing else is looked at: estimates, caves, the surface, mobs, the feet, holds and ranks may all have moved. A wrong
  * take costs one step: the step fails or its start check refuses it, and that is a look at the plan (the door). A fact the
@@ -100,6 +102,20 @@ public final class AnswerWorks {
         return Steps.wantedCell(s);
     }
 
+    /**
+     * 13 addendum 2 (step 0b coal 2026-12-22 04:10:28: answer 119 was asked before the caving step ended, landed after it and
+     * named the same cave again): the sentence for the first step from {@code from} on that failed after the answer
+     * {@code serial} was asked, null: none. {@code failed}: each failed step and the last request out when it failed.
+     */
+    public static String failedSince(List<Step> steps, int from, long serial, Map<StepId, Long> failed) {
+        if (steps == null || failed.isEmpty()) return null;
+        for (int i = Math.max(0, from); i < steps.size(); i++) {
+            Long upTo = failed.get(StepId.of(steps.get(i)));
+            if (upTo != null && serial <= upTo) return "asked before the failure of " + steps.get(i).text();
+        }
+        return null;
+    }
+
     /** The index of {@code running} in {@code steps} (by value, arrays by content), -1: not one of them. Pure. */
     public static int indexOf(List<Step> steps, Step running) { return indexOf(steps, running, -1); }
 
@@ -148,7 +164,7 @@ public final class AnswerWorks {
     }
 
     private static String cellWords(Object key) {
-        if (key instanceof NeedChain.PathKey k) return k.x() + " " + k.y() + " " + k.z();
+        if (key instanceof NeedChain.PathKey k) return k.end() == io.github.mojolowjo.entropybot.aa.PathPrice.End.LEVEL ? "level y " + k.y() : k.x() + " " + k.y() + " " + k.z();
         return String.valueOf(key);
     }
 }

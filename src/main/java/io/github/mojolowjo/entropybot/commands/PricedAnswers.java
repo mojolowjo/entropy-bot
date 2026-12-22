@@ -65,7 +65,7 @@ public final class PricedAnswers {
     public static PathPrice.Answer noPath(String reason, Boolean exhausted, Boolean budget, String chunks) {
         // 0.39.z78 J6b (job-vein a2d4e1c8, the manager's ER ruling, rule 15): "no path" ONLY from the fork's flag - the
         // graph exhausted (IPricedPath.SearchCalc#exhausted); a budget stop is not known; never the reason's words
-        if (Boolean.TRUE.equals(exhausted)) return PathPrice.Answer.unreachable("no path: the complete search found none");   // the graph exhausted
+        if (Boolean.TRUE.equals(exhausted)) return PathPrice.Answer.unreachable("no path: " + (reason != null && reason.startsWith(io.github.mojolowjo.entropybot.nav.search.AStarPathFinder.NO_AIR) ? reason : "the complete search found none"));   // the graph exhausted
         if (Boolean.TRUE.equals(budget)) return PathPrice.Answer.computing(NO_PROGRESS_WAIT);
         if (chunks.equals(reason)) return PathPrice.Answer.chunks(chunks);
         if (exhausted == null) return PathPrice.Answer.computing(NO_STOP_KEPT + " (" + reason + ")");

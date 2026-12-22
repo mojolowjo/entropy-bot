@@ -32,7 +32,7 @@ public final class Texts {
 
 
     private static final Pattern CHAIN_SPLIT = Pattern.compile("\\s*;\\s*|\\s+then\\s+", Pattern.CASE_INSENSITIVE);
-    private static final Pattern FAILED = Pattern.compile("^(error|busy|unknown|usage|only |sorry|i can't|i cannot|i have no|i don't|i haven't|no |nothing|none|say what)",
+    private static final Pattern FAILED = Pattern.compile("^(error|busy|unknown|usage|only |sorry|i can't|i cannot|i have no|i don't|i haven't|no |nothing|none|say what|raw baritone commands are gone|big builds are out|strip mining is out)",
             Pattern.CASE_INSENSITIVE);
 
     // These are the idempotent 'already done' endings of a step.

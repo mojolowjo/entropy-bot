@@ -56,7 +56,7 @@ class MoveDriverHandsTest {
         h.crouching = true;
         assertTrue(t.tick(at(0.5, 64, 0.9), w, h).hand().click(), "ready and crouching: place");
         h.block = false;
-        assertEquals("needs a block placed at 0 63 1 and the bag has no full block", t.tick(at(0.5, 64, 0.9), w, h).why());
+        assertEquals("needs a block placed at 0 63 1: the bag has no full block", t.tick(at(0.5, 64, 0.9), w, h).why());
     }
 
     @Test
@@ -105,7 +105,7 @@ class MoveDriverHandsTest {
         w.solid(0, 64, 0);
         assertEquals(MoveDriver.Status.SUCCESS, p.tick(at(0.5, 65.0, 0.5), w, h).status());
         h.block = false;
-        assertEquals("needs a block placed at 0 64 0 and the bag has no full block",
+        assertEquals("needs a block placed at 0 64 0: the bag has no full block",
                 d(MoveCatalog.PILLAR, c(0, 64, 0), c(0, 65, 0)).tick(at(0.5, 64, 0.5), new FakeMoveWorld(), h).why());
         FakeMoveWorld flower = new FakeMoveWorld();
         flower.fixed.add(c(0, 64, 0));

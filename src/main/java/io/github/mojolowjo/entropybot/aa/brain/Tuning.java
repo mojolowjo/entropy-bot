@@ -62,13 +62,10 @@ public final class Tuning {
         def("debug.logMaxMb", 5, "0.39.z29 owner 2026-10-23", "aa-debug.log at this many MB is renamed to aa-debug.1.log and a fresh file starts");
         def("pointS", 6, "aa-costs 4", "seconds of work one food point is worth when food is fully scarce");
         def("sourceFactor", 0.2, "aa-costs 4", "with a food source known, scarcity counts this much");
-        def("danger.hpS", 6, "AA_CLEANUP 4", "seconds one health point is worth at full health (regen + food), the cost_of_hp curve's low end");
-        def("danger.deathS", 300, "AA_CLEANUP 4", "seconds a death costs when the facts (kit, walk back, respawn, night) are not at hand (the foes-only pricing)");
         // AA_STEP2 1: the night ways (round 5: night.hide and night.shelter cancelled each other; one danger desire now)
         def("danger.fightHit", 4,"AA_STEP2 1", "the least weapon hit the fight way needs (a wooden sword 4)");
         def("slowPauseS", 20, "AA_STEP3 B", "seconds slow mode waits for go (PM or the dashboard) before it goes on by itself");
         // AA_STEP3 A (TIME_MODEL loss terms): only the curve's shape is a hand number; its ends are the facts (hpS, the death cost)
-        def("danger.hpCurve", 3, "AA_STEP3 A1", "the cost_of_hp curve's power: hpS at full health rising to the death cost at 1 hp");
         // round 4A N: the needs' ways (Need, Ways): the chain as a priced row, the facts wait after a prerequisite
         def("settleMaxS", 75, "review 2 (2b)", "the most seconds a need waits for the facts after a prerequisite ended (bag or station facts change ends it sooner)");
         // AA_ROUND4A O: the station, base and bag option sets (TIME_MODEL craft 0.5 s, place 0.25 s)
@@ -82,28 +79,21 @@ public final class Tuning {
         def("quarry.radius", 48, "AA_ROUND4 C", "blocks around the bot the quarry scan looks at");
         def("quarry.cacheMs", 10000, "AA_ROUND4 C", "milliseconds the quarry scan is reused while the bot stays near");
         def("mine.maxMin", 20, "0.25 bridge port (rm-mining moved it)", "minutes one mine job may run before it stops with \"time is up\"");
-        def("mine.stallS", 60, "0.25 bridge port (rm-mining moved it)", "seconds without a move or a pickup while Baritone mines before the job stops (stage stall)");
         def("quarry.digK", 1.5, "AA_ROUND4 C","walk-blocks one planned dig cell costs in a quarry site's price");
         def("run.weight", 2, "aa-danger 2", "heuristic units per block along the preferred run heading (Baritone walks ~4.6 per block)");
         // builder placements (0.39.q1): the movers' time limits and retries, out of aa/moves
         def("moves.calcFails", 20, "backbone step 2", "Baritone ticks of failed path calculation before a move leg fails");
-        def("moves.walkS", 30, "backbone step 2", "seconds a walk / cover leg may take");
         def("job.bagCheckTicks", 20, "0.39.z34 (S39, owner 2026-10-23: more bag checks during a job)", "game ticks between a running tool step's bag looks (its tool gone ends the step with the fact and the order re-plans)");
         def("steps.stepMaxS", 600, "rm-execution (was the hunt's 10 min cap)", "seconds one typed step of an option (walk, cut, hunt, mine, craft...) may run before the option fails 'timed out'");
         def("steps.fishMin", 5, "rm-execution2 (was the food way's 'fish 4')", "minutes the food set's fishing way fishes for");
         def("steps.kelpN", 8, "rm-execution2 (was the food way's 'gather kelp 8 cook')", "kelp the food set's kelp way cuts and smelts");
-        def("steps.walkNear", 2, "rm-execution", "blocks from a seen tree or herd at which the walk before the work ends (Baritone GoalNear)");
+        def("steps.walkNear", 2, "rm-execution", "blocks from a seen tree or herd at which the walk before the work ends");
         def("steps.huntReach", 20, "rm-execution (was the hunt job's 20-block walk rule; the strike's fight loop reaches 24)", "blocks from an animal within which the hunt step hands it to the strike input instead of walking (Baritone GoalNear) to it");
+        def("steps.huntAgain", 2, "off-baritone 2g (the hunt asked for a new way twice a second)", "blocks an animal must have moved before the hunt searches the way to it again");
         def("steps.huntAtR", 16, "rm-execution (was HuntRules.AT_R)", "blocks round a remembered herd's place within which the hunt step takes animals");
         def("moves.pillarS", 15, "backbone step 2", "seconds a pillar leg may take");
-        def("moves.digS", 40, "backbone step 2", "seconds a burrow / dig-in leg may take");
-        def("moves.reflexS", 15, "backbone step 4", "seconds a reflex leg (swim-up, flee, lava escape) may take");
-        def("danger.fleeRun", 16, "0.39.s3 (was DangerMoves.FLEE_RUN)", "blocks the danger desire's flee way runs from the hostiles");
-        def("danger.burrowDepth", 3, "rm-threat (was CornerEscape.burrowDepth's 2 or 3)", "cells the danger burrow asks the fork to dig down: at 3 the seal is the cell under the old feet, ground on its sides even on open flat land (at 2 the seal is the feet cell, nothing beside it in a field: the watch-s7 'no ground' night)");
         def("danger.pillarUp", 3, "rm-threat (was CornerEscape.UP / DangerOptions.PILLAR_UP)", "blocks the danger pillar climbs: 3 puts the feet out of a zombie's reach");
         def("danger.pillarMinUp", 2, "rm-threat (was CornerEscape.MIN_UP)", "the least head room / blocks for which the pillar verb still pillars (lower: no pillar)");
-        def("reflex.air.pullUp", 24, "reflex choosers", "blocks over the feet the swim-up goal's heuristic pulls toward (Baritone's search tries up first; the goal itself is any cell with the head in air)");
-        def("game.lavaHpPerS", 8, "0.39.s6 review (vanilla Entity.lavaHurt)", "health a player loses in lava per second: 4 a hit, a hit every 10 ticks (the invulnerability time); LavaPrice prices the reflex's lava wade from it");
         def("moves.ownerStaleS", 2, "0.39.s6 review", "seconds after its last status tick a reflex car stops owning Baritone's breaking/placing (a car dropped without stop: the SafetyNet puts them back)");
         def("hands.retries", 2, "backbone step 3", "times a job's hand request restarts after another process took control away");
         def("moves.climbS", 30, "builder placements", "seconds a climb back up onto the floor fill's walkway may take (Baritone's own way up)");
@@ -113,7 +103,6 @@ public final class Tuning {
         def("hands.buildS", 60, "builder placements", "seconds one builder placement leg (walk, face, click) may take");
         def("walk.stuckS", 30, "rm-routes (was Jobs.TRAVEL_STUCK_TICKS)", "seconds a walk may go without a block of progress toward its goal before it fails");
         def("walk.placePenalty", 60, "0.39.z39 placement price (owner 2026-10-23)", "Baritone blockPlacementPenalty a plain walk runs with (the fork's walk lease, put back at its end); about 3x Baritone's shipped 20, so a walk places less often but still may");
-        def("walk.farXZ", 128, "rm-routes", "blocks across beyond which a walk asks Baritone for GoalXZ first, then GoalBlock on arrival");
         TuningDefs.register();
         synchronized (LOCK) {
             defined = true;

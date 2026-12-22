@@ -3,8 +3,6 @@ package io.github.mojolowjo.entropybot.baritone;
 import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 
 import java.util.List;
-import java.util.function.Supplier;
-import java.util.regex.Pattern;
 
 /**
  * B7e (E1): the pure rules of {@link SafetyNet}, ported from the bridge's safety net, restoreSafeSettings and
@@ -48,33 +46,12 @@ public final class SafetyRules {
         return java.util.Objects.equals(value, def) ? null : name + " " + value + " (settings.txt) -> " + def + " (the default)";
     }
 
-    /** A Baritone command that saves settings.txt("set", "setting", "settings" and their forms). */
-    private static final Pattern SAVES = Pattern.compile("^(set|setting|settings)\\b", Pattern.CASE_INSENSITIVE);
-
-    public static boolean saves(String text) {
-        return text != null && SAVES.matcher(text.trim()).find();
-    }
-
     /** The protected list is due: not put yet, or its regular re-put. */
     public static boolean protectedDue(long tick, boolean putOnce) {
         return !putOnce || tick % protectEvery() == 0;
     }
 
     public static boolean netDue(long tick) { return tick % netEvery() == netAt(); }
-
-    /**
-     * Runs a raw Baritone command; a command that saves settings.txt runs with the protected list reset to its
-     * default (so the file never gets thousands of blocks) and the list put back afterwards, whatever happens.
-     */
-    public static <T> T executeGuarded(String text, Runnable resetProtected, Supplier<T> execute, Runnable putBack) {
-        boolean saves = saves(text);
-        if (saves) resetProtected.run();
-        try {
-            return execute.get();
-        } finally {
-            if (saves) putBack.run();
-        }
-    }
 
     /** The log line naming how Baritone holds the protected list: "hash" (Guava's set view) or "list" (a plain list). */
     public static String kindLine(String kind, int n) {

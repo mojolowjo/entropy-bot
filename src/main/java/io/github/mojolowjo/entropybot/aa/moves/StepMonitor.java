@@ -136,7 +136,7 @@ public final class StepMonitor {
      * The kinds a COMPLETE may end: the Baritone gathers whose hands count to n (cancel = Baritone's process stops). A
      * craft / smelt never: the item job ends itself on its own observed state and a cancel there would cut its clicks
      * (design 8, COMPLETE mid-job). 0.39.z74 item 3 (run AD 17:09:18-17:10:23: every "cut 1" ended "complete: 1 of 1 #logs"
-     * and left the tree floating): a chop never either - its job is the whole tree (the fork's ChopProcess ends itself when
+     * and left the tree floating): a chop never either - its job is the whole tree (the take ends itself when
      * the tree is felled), the extra logs go to the bag for later steps (Job D's skip-ahead covers them).
      */
     static boolean completes(Step s) { return s instanceof Step.Collect || s instanceof Step.HuntAt h && h.forItem() != null; }

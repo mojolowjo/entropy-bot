@@ -19,8 +19,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class ClimbFromShaftTest {
 
     /** A flat ground at {@code ground} (feet stand at ground + 1) with a 1x1 shaft at x 0, z 0 dug {@code depth} down, open to the sky. */
-    static ReflexGoals.SkyCells shaft(int ground, int depth) {
-        return new ReflexGoals.SkyCells() {
+    static io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky.Cells shaft(int ground, int depth) {
+        return new io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky.Cells() {
             boolean inShaft(int x, int z) { return x == 0 && z == 0; }
             @Override public boolean open(int x, int y, int z) { return y > ground || (inShaft(x, z) && y > ground - depth); }
             @Override public boolean sky(int x, int y, int z) { return open(x, y, z); }
@@ -37,7 +37,7 @@ class ClimbFromShaftTest {
     @Test
     void theBottomOfASkyOpenShaftIsNotTheClimbsGoal() {
         var cells = shaft(102, 16);
-        var goal = new ReflexGoals.UnderSky(cells, 103, ReflexGoals.digLevelTicks(0));
+        var goal = new io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky(cells, 103, ReflexGoals.digLevelTicks(0));
         assertFalse(goal.isInGoal(0, 87, 0), "16 down a sky-open shaft is not out (the run: the walk 'arrived' there in its first tick)");
         assertFalse(goal.isInGoal(0, 95, 0), "nor half way up it");
         assertTrue(goal.isInGoal(1, 103, 0), "the ground beside the shaft is");
@@ -50,14 +50,14 @@ class ClimbFromShaftTest {
         List<String> wrong = new ArrayList<>();
         for (int ground : new int[]{-40, 11, 62, 102, 250})
             for (int depth : new int[]{2, 3, 5, 16, 40, 120}) {
-                var goal = new ReflexGoals.UnderSky(shaft(ground, depth), ground + 1, ReflexGoals.digLevelTicks(0));
+                var goal = new io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky(shaft(ground, depth), ground + 1, ReflexGoals.digLevelTicks(0));
                 for (int y = ground + 1 - depth; y <= ground - 1; y++)
                     if (goal.isInGoal(0, y, 0)) wrong.add("ground " + ground + ", depth " + depth + ": y " + y + " counted as out");
                 if (!goal.isInGoal(0, ground + 1, 0)) wrong.add("ground " + ground + ", depth " + depth + ": the top is not out");
                 if (!goal.isInGoal(3, ground + 1, 3)) wrong.add("ground " + ground + ", depth " + depth + ": the open ground is not out");
             }
         assertTrue(wrong.isEmpty(), wrong.size() + " wrong, the first: " + wrong.stream().limit(3).toList());
-        var step = new ReflexGoals.UnderSky(shaft(62, 1), 63, ReflexGoals.digLevelTicks(0));
+        var step = new io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky(shaft(62, 1), 63, ReflexGoals.digLevelTicks(0));
         assertTrue(step.isInGoal(0, 62, 0), "one block down is a step, not a hole: out");
     }
 }

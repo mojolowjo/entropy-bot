@@ -53,13 +53,13 @@ public final class BandHold {
 
     /** The hold's fact words (name the column so BandEnd.heldColumn reads it). */
     public static String words(int x, int z, int tries, double windowS) {
-        return "the column at " + x + " " + z + ": Baritone's search ended at its start " + tries + " times in "
+        return "the column at " + x + " " + z + ": the search ended at its start " + tries + " times in "
                 + Math.round(windowS) + " s (not known); held, the side-step picks another column (column " + x + " " + z + ")";
     }
 
     /** The drop words for a band Y whose dig columns are all held. */
     public static String dropWords(int y, List<String> cols) {
-        return "y " + y + ": every dig column tried is held (" + String.join(", ", cols) + ": Baritone's search ended at its start, band.notKnownTries)";
+        return "y " + y + ": every dig column tried is held (" + String.join(", ", cols) + ": the search ended at its start, band.notKnownTries)";
     }
 
     public static synchronized void clear() { ENDS.clear(); HELD.clear(); }

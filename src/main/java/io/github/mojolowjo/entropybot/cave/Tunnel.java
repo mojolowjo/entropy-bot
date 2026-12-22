@@ -175,6 +175,13 @@ public final class Tunnel {
 
     public static ShortLeg shortLeg(boolean retried) { return retried ? ShortLeg.HOLD : ShortLeg.RETRY; }
 
+    /**
+     * The next leg's most blocks after a leg that reached its goal. Off baritone, run 04-take-cw3 (2026-12-22): a 6-block leg's
+     * search ran out of time (4 s) at every leg of a tunnel at y 16 and the 2-block retry planned in 80 ms, so every 2 blocks cost
+     * 4 s more; a tunnel whose leg {@code ranOut} of search time once stays on the short leg to its end.
+     */
+    public static int nextLeg(boolean ranOut, int leg, int shortLeg) { return ranOut ? Math.min(leg, shortLeg) : leg; }
+
     /** Job-tunnel3: the end line with the legs walked ("...; 9 leg(s)"). */
     public static String endLine(String why, int broken, int faces, int seen, int mined, String family, int legs) {
         return endLine(why, broken, faces, seen, mined, family) + ", " + legs + " leg(s)";
@@ -187,6 +194,9 @@ public final class Tunnel {
 
     /** Job-tunnel2: the key prefix of a held tunnel heading ("tunnel heading x y z north"), a source the order holds. */
     public static final String HOLD = "tunnel heading ";
+
+    /** The heading word of a hold on all four: the step found each one used from there, so the planner takes another peak. */
+    public static final String EVERY = "every";
 
     /** Job-tunnel2: the source key of the heading {@code heading} from {@code start}. */
     public static String holdKey(int[] start, String heading) {
@@ -212,6 +222,7 @@ public final class Tunnel {
             if (p.length != 4) continue;                                     // structural: x y z heading
             try {
                 int x = Integer.parseInt(p[0]), y = Integer.parseInt(p[1]), z = Integer.parseInt(p[2]);
+                if (p[3].equals(EVERY) && y >> 3 == at[1] >> 3 && Math.hypot(x - at[0], z - at[2]) <= nearM) for (Heading e : HEADINGS) out.add(e.name());   // structural: the 8-block cell the step counts headings by
                 if (y == at[1] && Math.hypot(x - at[0], z - at[2]) <= nearM && heading(p[3]) != null) out.add(p[3]);
             } catch (NumberFormatException e) {
                 continue;   // silent: not a cell, not a tunnel hold; the held line itself is said where it was written

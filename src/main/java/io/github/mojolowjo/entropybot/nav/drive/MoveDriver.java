@@ -132,8 +132,11 @@ public abstract class MoveDriver {
         /** The body is crouching (sneak has taken effect). */
         boolean crouching();
 
-        /** A full block to place is in the bag (selectThrowawayForLocation). */
+        /** A full block the order can spare is in the bag (SpareBlocks). */
         boolean hasBlock();
+
+        /** Why {@link #hasBlock} is false. */
+        default String noBlock() { return "the bag has no full block"; }
 
         /** No hands: nothing in reach, nothing in the bag (the 9a tests). */
         Hands NONE = new Hands() {
@@ -332,7 +335,7 @@ public abstract class MoveDriver {
             }
             wasTheBridgeBlockAlwaysThere = false;
             if (!h.hasBlock()) {
-                return fail("needs a block placed at " + cell(under) + " and the bag has no full block");
+                return fail("needs a block placed at " + cell(under) + ": " + h.noBlock());
             }
             double dist1 = flatMax(b, dest.x + 0.5, dest.z + 0.5);
             PlaceSense p = h.place(under, false, true);
@@ -390,7 +393,7 @@ public abstract class MoveDriver {
             }
             if (!w.canWalkOn(dest.below())) {
                 if (!h.hasBlock()) {
-                    return fail("needs a block placed at " + cell(dest.below()) + " and the bag has no full block");
+                    return fail("needs a block placed at " + cell(dest.below()) + ": " + h.noBlock());
                 }
                 ticksWithoutPlacement++;
                 PlaceSense p = h.place(dest.below(), false, true);
@@ -521,7 +524,10 @@ public abstract class MoveDriver {
             if (feet.equals(dest)) {
                 return done();
             }
-            if (!valid().contains(feet) && !(w.isLiquid(src.x, src.y, src.z) && valid().contains(feet.above()))) {
+            // off-baritone (armor game 2026-12-22, 36 times: "45 22 86 to 44 22 87 failed: feet at 45 23 86"): a body afloat bobs a
+            // cell over the water's top cell and comes back down; the fork allowed only the cell under
+            boolean afloat = w.isLiquid(src.x, src.y, src.z) || w.isLiquid(dest.x, dest.y, dest.z);
+            if (!valid().contains(feet) && !(afloat && (valid().contains(feet.above()) || valid().contains(feet.below())))) {
                 return fail("left the diagonal's cells (feet at " + cell(feet) + ")");
             }
             EnumSet<Keys.Key> k = keys(Keys.Key.FORWARD);
@@ -607,7 +613,7 @@ public abstract class MoveDriver {
                 return run(keys(Keys.Key.FORWARD, Keys.Key.JUMP), wall == null ? b.yaw() : yawTo(b, wall));
             }
             if (!h.hasBlock()) {
-                return fail("needs a block placed at " + cell(src) + " and the bag has no full block");
+                return fail("needs a block placed at " + cell(src) + ": " + h.noBlock());
             }
             Rotation rot = h.toward(src.x + 0.5, src.y + 0.5, src.z + 0.5, false);
             Rotation target = new Rotation(b.yaw(), rot.getPitch());

@@ -51,10 +51,10 @@ public final class DigDownGoal implements Goal {
     }
 
     public static Goal of(Goal goal, BlockPos start, SearchContext context) {
-        if (!(goal instanceof HasGoalPos rp)) {
-            return goal;
-        }
-        BlockPos g = rp.getGoalPos();
+        BlockPos g;
+        if (goal instanceof HasGoalPos rp) g = rp.getGoalPos();
+        else if (goal instanceof HasGoalLevel lv) g = new BlockPos(start.getX(), lv.goalY(start.getY()), start.getZ());   // step 1b: a level has no column, the start's own is read
+        else return goal;
         if (g.getY() >= start.getY() || !context.bsi.worldContainsLoadedChunk(g.getX(), g.getZ())) {
             return goal;
         }

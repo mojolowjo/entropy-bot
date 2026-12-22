@@ -101,8 +101,8 @@ public final class VerbTable {
                 "supplies set torch 32, bread 16, iron_pickaxe 1|supplies", "supplies");
         // ---- digging (VOCABULARY 3)
         v("mine", "", "digging", O, "mine cave <ores> [n | <min>m] [at <cave>] | mine <ore> [n] [dig]",
-                "go caving, or mine ores in view (dig: may dig to them); ores: iron,diamond or iron_ore or any or the kind ores; a strip mine is aa want strip <ore> [<feet y>] [<heading>]",
-                "mine cave ores 20 10m|mine iron_ore 10", "aa want strip");
+                "go caving, or mine ores in view (dig: may dig to them); ores: iron,diamond or iron_ore or any or the kind ores",
+                "mine cave ores 20 10m|mine iron_ore 10", "aa want");
         v("junk", "", "digging", O, "junk list | junk add <item> ... | junk remove <item> ... | junk default | junk mode drop|chest",
                 "the items my deposit puts in the chest placed as junk (junk mode chest); nothing throws them away mid-job", "junk list|junk add tuff|junk mode chest", "junk list");
         // ---- fighting (VOCABULARY 4)
@@ -181,8 +181,8 @@ public final class VerbTable {
                 "blind on|blind status", "blind status");
         v("sense", "", "other", O, "sense | sense status", "the one chunk pass (and ores known [family] [r]: the ores it knows within r, nearest first): chunks read (load, resend, rescans), patches applied and dropped, tick time, the summaries and the ore index, files, the self-audit", "sense status", "ores known");
         v("debug", "", "other", O, "debug gui|inv|baritone|mobs | debug block x y z | debug blocks x1 y1 z1 x2 y2 z2 [at <time>] | debug events [n] | debug guard x y z | debug threats [x y z] | debug changes x y z [r] [since <time>] | debug trail [minutes] | debug incident [n] | debug hits [n] "
-                        + "| debug <plumbing verb> ...: b, memory, watch, recorder, mouse, route, autominer, reconnect, sethome, use, caves, ores, poi",
-                "read-only looks inside the game, and the plumbing verbs that left the main list (they work as before after the word debug: debug autominer on, debug b set allowSprint true, debug watch tunnel)",
+                        + "| debug <plumbing verb> ...: memory, watch, recorder, mouse, route, autominer, reconnect, sethome, use, caves, ores, poi",
+                "read-only looks inside the game, and the plumbing verbs that left the main list (they work as before after the word debug: debug autominer on, debug watch tunnel)",
                 "debug inv|debug autominer on|debug watch|debug autominer status", "debug");
     }
 

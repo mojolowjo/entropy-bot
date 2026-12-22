@@ -23,8 +23,8 @@ public final class StairPlan {
 
     /**
      * 0.30.0 (P2): the dig steps of a staircase (down, up, climb) stay on my own engine: each is a 2-3 block cut next to
-     * where I stand, dug and walked one at a time; Baritone's builder (the dig default now) digs top layer first and
-     * would path-dig toward the top of an up-staircase from the bottom.
+     * where I stand, dug and walked one at a time; the small dig takes the top layer first and
+     * would dig toward the top of an up-staircase from the bottom.
      */
     /** 0.32.1 (P1): stairs and climbs break an ore in their way (the "ores left in place" rule is for jobs, not escapes). */
     public static final String ORES = " ores";
@@ -126,7 +126,13 @@ public final class StairPlan {
         out.add("goto " + sx + " " + sy + " " + sz);
         out.addAll(steps(sx, sy, sz, dx, dz, n));
         int bx = sx + dx * n, by = sy - n, bz = sz + dz * n;
-        out.add("dig " + Math.min(bx, hx) + " " + by + " " + Math.min(bz, hz) + " " + Math.max(bx, hx) + " " + (by + 1) + " " + Math.max(bz, hz) + ORES + VIA_ENGINE);
+        // off Baritone 0b: the tunnel in pieces of at most dig.maxCells (2 cells a column), from the staircase's foot on
+        int len = Math.abs(hx - bx) + Math.abs(hz - bz), piece = Math.max(1, Tuning.i("dig.maxCells") / 2);
+        for (int a = 0; a <= len; a += piece) {
+            int b = Math.min(len, a + piece - 1);
+            int ax = bx - dx * a, az = bz - dz * a, ex = bx - dx * b, ez = bz - dz * b;
+            out.add("dig " + Math.min(ax, ex) + " " + by + " " + Math.min(az, ez) + " " + Math.max(ax, ex) + " " + (by + 1) + " " + Math.max(az, ez) + ORES + VIA_ENGINE);
+        }
         out.add("goto " + hx + " " + by + " " + hz);
         return out;
     }

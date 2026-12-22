@@ -15,9 +15,11 @@ import io.github.mojolowjo.entropybot.nav.search.Favoring;
 import io.github.mojolowjo.entropybot.nav.search.Path;
 import io.github.mojolowjo.entropybot.nav.search.SearchMatchForkTest;
 import io.github.mojolowjo.entropybot.nav.search.goals.ClimbGoal;
+import io.github.mojolowjo.entropybot.nav.search.goals.DigDownGoal;
 import io.github.mojolowjo.entropybot.nav.search.goals.Goal;
 import io.github.mojolowjo.entropybot.nav.search.goals.GoalComposite;
 import io.github.mojolowjo.entropybot.nav.search.goals.GoalGetToBlock;
+import io.github.mojolowjo.entropybot.nav.search.goals.GoalLevel;
 import io.github.mojolowjo.entropybot.nav.search.goals.GoalNear;
 import io.github.mojolowjo.entropybot.nav.search.goals.HasGoalPos;
 import io.github.mojolowjo.entropybot.nav.util.BetterBlockPos;
@@ -61,7 +63,7 @@ class OneContextTest {
 
     /** The walk's search as LiveRoute.plan runs it. */
     static Found walked(BlockView v, BetterBlockPos feet, Goal goal, float health) {
-        SearchContext c = WalkRules.context(v, BODY, health, null, true, false);
+        SearchContext c = WalkRules.context(v, BODY, health, null, true, true, true, null);
         c.startX = feet.x;
         c.startY = feet.y;
         c.startZ = feet.z;
@@ -75,8 +77,8 @@ class OneContextTest {
     /** The price's search through the queue. */
     static Found priced(BlockView v, BetterBlockPos feet, Goal goal, float health) {
         FakePriceWorld w = new FakePriceWorld(v, feet);
-        w.made = WalkRules.rules(true, false);
-        w.maker = () -> WalkRules.context(v, BODY, health, null, true, false);
+        w.made = WalkRules.rules(true, true, true);
+        w.maker = () -> WalkRules.context(v, BODY, health, null, true, true, true, null);
         w.favour = WalkRules::hazards;
         PriceQueue q = new PriceQueue(w, NO_CLOCK);
         CompletableFuture<IPathCost.Answer> f = q.price(goal, LIM);
@@ -108,7 +110,7 @@ class OneContextTest {
             var view = new SearchMatchForkTest.ScenarioView(s);
             BetterBlockPos feet = new BetterBlockPos(s.feet[0], s.feet[1], s.feet[2]);
             int of = 0;
-            for (var g : SearchMatchForkTest.goals(s, view, WalkRules.rules(true, false))) {
+            for (var g : SearchMatchForkTest.goals(s, view, WalkRules.rules(true, true, true))) {
                 if (!g.name().startsWith("block") || ++of > 3) continue;
                 Goal by = new GoalGetToBlock(((HasGoalPos) g.ours()).getGoalPos());
                 if (same(files.get(i).getFileName() + " " + g.name(), view, feet, by, of == 2 ? 9 : 20) != null) found++;
@@ -126,8 +128,8 @@ class OneContextTest {
         Found well = same("full health", v, feet, down, 20), hurt = same("low health", v, feet, down, 4);
         assertNotNull(well);
         assertTrue(hurt == null || hurt.cost() > well.cost(), "at low health the fall is not taken");
-        var a = WalkRules.stamp(WalkRules.context(v, BODY, 20, null, true, false));
-        assertNotEquals(a, WalkRules.stamp(WalkRules.context(v, BODY, 4, null, true, false)), "a price kept from full health is dropped");
+        var a = WalkRules.stamp(WalkRules.context(v, BODY, 20, null, true, true, true, null));
+        assertNotEquals(a, WalkRules.stamp(WalkRules.context(v, BODY, 4, null, true, true, true, null)), "a price kept from full health is dropped");
     }
 
     @Test void aHazardCellIsInBoth() {
@@ -152,8 +154,8 @@ class OneContextTest {
         BetterBlockPos feet = new BetterBlockPos(0, 64, 0);
         Goal g = new GoalGetToBlock(new BlockPos(12, 64, 0));
         FakePriceWorld w = new FakePriceWorld(v, feet);
-        w.made = WalkRules.rules(true, false);
-        w.maker = () -> WalkRules.context(v, BODY, 20, null, true, false);
+        w.made = WalkRules.rules(true, true, true);
+        w.maker = () -> WalkRules.context(v, BODY, 20, null, true, true, true, null);
         w.favour = WalkRules::hazards;
         PriceQueue q = new PriceQueue(w, NO_CLOCK);
         assertNull(q.offer(g).path(), "nothing priced yet");
@@ -170,7 +172,7 @@ class OneContextTest {
         GridView v = GridView.flat();
         BlockPos at = new BlockPos(20, 64, 0);
         Goal stand = new GoalGetToBlock(at), end = new GoalComposite(new GoalNear(at, 10), stand);
-        SearchContext c = WalkRules.context(v, BODY, 20, null, true, false);
+        SearchContext c = WalkRules.context(v, BODY, 20, null, true, true, true, null);
         Path p = new AStarPathFinder(new BetterBlockPos(0, 64, 0), 0, 64, 0, stand, Favoring.none(), c).calculate(600_000, 600_000).getPath().orElseThrow();
         Path cut = WalkRules.endAt(p, end);
         assertEquals(new BetterBlockPos(10, 64, 0), cut.getDest());
@@ -182,11 +184,31 @@ class OneContextTest {
     @Test void aSearchStartsWhereBaritonesDoes() {
         GridView v = GridView.flat();
         v.set(1, 63, 0, Blocks.AIR.defaultBlockState()).set(1, 62, 0, Blocks.AIR.defaultBlockState());
-        BlockRules r = WalkRules.rules(true, false);
+        BlockRules r = WalkRules.rules(true, true, true);
         assertEquals(new BetterBlockPos(0, 64, 0), WalkRules.start(r, v, body(0.5, 64, 0.5, true)));
         assertEquals(new BetterBlockPos(0, 64, 0), WalkRules.start(r, v, body(1.2, 64, 0.5, true)), "on the edge over a hole: the cell held");
         assertEquals(new BetterBlockPos(0, 64, 0), WalkRules.start(r, v, body(0.5, 65.1, 0.5, false)), "in a jump: the cell below");
     }
 
     static MoveDriver.Body body(double x, double y, double z, boolean ground) { return new MoveDriver.Body(x, y, z, 0, 0, 0, ground, false, 0, 0); }
+
+    /** Off-baritone step 1b: a dig down 50 levels is found, priced and walked alike, and ends on the level in any column. */
+    @Test void aDigDownToALevelIsInBoth() {
+        Found f = same("50 levels down", GridView.flat(), new BetterBlockPos(0, 64, 0), new GoalLevel(14, 14), 20);
+        assertNotNull(f);
+        assertEquals(14, f.cells().get(f.cells().size() - 1).y);
+        assertTrue(f.cells().size() < 80, "straight down, no wandering on the flat: " + f.cells().size() + " cells");
+        assertTrue(DigDownGoal.of(new GoalLevel(14, 14), new BlockPos(0, 64, 0), WalkRules.context(GridView.flat(), BODY, 20, null, true, true, true, null)) instanceof DigDownGoal, "steered down");
+        assertTrue(ClimbGoal.of(new GoalLevel(63, 63), new BlockPos(0, 14, 0), WalkRules.context(GridView.flat(), BODY, 20, null, true, true, true, null)) instanceof ClimbGoal, "steered up");
+    }
+
+    /** Step 1c: a price made with breaking and placing is not a walk's without them. */
+    @Test void breakingAndPlacingAreInTheStamp() {
+        java.util.Set<Object> stamps = new java.util.HashSet<>();
+        for (boolean br : new boolean[]{true, false}) for (boolean pl : new boolean[]{true, false}) {
+            SearchContext c = WalkRules.context(GridView.flat(), BODY, 20, null, true, br, pl, null);
+            stamps.add(io.github.mojolowjo.entropybot.nav.price.PriceStamp.of(c, BODY, WalkRules.stamp(c)));
+        }
+        assertEquals(4, stamps.size());
+    }
 }

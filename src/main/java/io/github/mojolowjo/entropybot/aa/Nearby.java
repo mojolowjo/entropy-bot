@@ -15,8 +15,8 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
- * simple-tools (0.39.w1): the one answer to "what is nearby". Baritone is asked first, through the same cached world scan its
- * mine process uses ({@code IWorldScanner.scanChunkRadius}); AA's own sightings are only the fallback when that scan finds
+ * simple-tools (0.39.w1): the one answer to "what is nearby". The loaded chunks are asked first
+ * ({@code nav.world.BlockScan}, our own scan since the move off Baritone, step 9a); AA's own sightings are only the fallback when that scan finds
  * nothing. {@link NeedChain} reads this fact and no other.
  * <ul>
  * <li>{@link #log}: the nearest log block (any block the game tags as logs) that has leaves (any block tagged leaves) within
@@ -26,14 +26,14 @@ import java.util.function.Supplier;
  *     cell only under the fair-play rule ({@link Scan#fairOk}), the policy allowing; legit sources (0.39.z40): a block counts
  *     only with an exposed face ({@link #exposed}); a buried one is skipped and counted ({@link Source#buried}).</li>
  * </ul>
- * Note: Baritone's {@code scanChunkRadius} (FasterWorldScanner) reads the client's loaded chunk sections, not its cache;
+ * Note: the scan reads the client's loaded chunk sections;
  * exposure is read from the same loaded chunks ({@link Scan#open}).
- * Pure (JUnit: NearbyTest, NeedLiveFactsTest); the live {@link Scan} is {@code commands.NearbyLive}. Loader notes: Baritone API only.
+ * Pure (JUnit: NearbyTest, NeedLiveFactsTest); the live {@link Scan} is {@code commands.NearbyLive}. Loader notes: none.
  */
 public final class Nearby {
     private Nearby() {}
 
-    /** What Baritone's scan and the level answer. Lists need not be sorted. */
+    /** What the scan and the level answer. Lists need not be sorted. */
     public interface Scan {
         /** Log blocks (tagged logs) within {@code radius}, as {x, y, z}. */
         List<int[]> logs(int radius);
@@ -76,7 +76,7 @@ public final class Nearby {
          * a scan that knows no kind leaves nothing out.
          */
         default String cutLeftOut(String block) { return null; }
-        /** The most logs one chop takes as one tree (Baritone's chopComponentMax); unknown: no cap. */
+        /** The most logs one chop takes as one tree (take.treeMax); unknown: no cap. */
         default int treeCap() { return Integer.MAX_VALUE; }  // structural: no cap known
         /** station-memory: the stations I placed myself (the ledger), any distance, loaded or not, as {x, y, z} with their block. */
         default List<Mine> own() {
@@ -215,7 +215,7 @@ public final class Nearby {
     /**
      * station-memory (0.39.z14, owner 2026-10-22: "it should walk to the crafting table it placed and make it there"): every
      * known station of the block set, nearest first: my own placements (the ledger, at any distance; their recorded block)
-     * and every block of the set Baritone's world scan finds. One list, no distance limit on what I placed: a known station is
+     * and every block of the set the scan finds. One list, no distance limit on what I placed: a known station is
      * dropped only when the bot arrives and finds it gone (the ledger record goes then), never for being far.
      */
     public static List<Spot> stations(Scan s, int[] me, Set<String> blocks) {
@@ -461,7 +461,7 @@ public final class Nearby {
     }
 
     /**
-     * legit sources (0.39.z40): one source lookup's answer: the spot (null: none), where it came from ("baritone" for a seen
+     * legit sources (0.39.z40): one source lookup's answer: the spot (null: none), where it came from ("scan" for a seen
      * (exposed) block of the scan, "fallback" for AA's sightings, "none"), and the buried blocks of the scan it skipped, per
      * block id (in the order met, nearest first).
      */
@@ -481,7 +481,7 @@ public final class Nearby {
         public String line() {
             String at = spot == null ? "none known" : "nearest " + shortId(spot.block()) + " at " + spot.x() + " " + spot.y() + " " + spot.z()
                     + ("not loaded".equals(from) ? ": not known yet (its structure fact is not loaded; rule 15)"
-                    : "baritone".equals(from) ? ": seen" + (exposureRuled(spot.block()) ? " (exposed)" : " (in the loaded chunks)") : ": from my sightings");
+                    : "scan".equals(from) ? ": seen" + (exposureRuled(spot.block()) ? " (exposed)" : " (in the loaded chunks)") : ": from my sightings");
             List<String> b = new ArrayList<>();
             for (var e : buried.entrySet()) b.add(e.getValue() + " " + shortId(e.getKey()) + " buried, not counted");
             for (var e : unloaded.entrySet()) {
@@ -596,7 +596,7 @@ public final class Nearby {
                 } else base = new Spot(p[0], p[1], p[2], dist(p, me), id, 0);
                 Spot spot = withCover(s, base, buried);
                 if (spot == null) continue;                 // job-sight: covered deeper than the cap, or marked with no cover: counted
-                return new Source(spot, "baritone", buried, unloaded, refused);
+                return new Source(spot, "scan", buried, unloaded, refused);
             }
         }
         Spot f = fallback == null ? null : fallback.get();
@@ -665,10 +665,6 @@ public final class Nearby {
     /** One candidate under the exposed-face rule: true when it counts; a buried or not-loaded ore is counted in its map. */
     private static boolean counts(Scan s, String id, int x, int y, int z, java.util.Map<String, Integer> buried, java.util.Map<String, Integer> unloaded) {
         if (!exposureRuled(id)) return true;
-        // todo 11 (coal game 2026-12-17): a cell the store marked covered (a vein's next block behind stone, Baritone's mine
-        // saw none) is a known source whose cover withCover prices as a dig to it - or refuses, counted there with its reason
-        String vm = s.coveredMark(x, y, z);
-        if (vm != null && vm.startsWith(io.github.mojolowjo.entropybot.aa.moves.CollectHand.VEIN_MARK)) return true;
         Boolean e = exposed(s, x, y, z);
         if (Boolean.TRUE.equals(e)) return true;
         (e == null ? unloaded : buried).merge(id, 1, Integer::sum);
@@ -782,8 +778,6 @@ public final class Nearby {
             // that depth (NeedChain.coverS, the band's per-level price); past the world's height the cover is not known
             if (d > WORLD_HEIGHT) return sp;
         }
-        // todo 11 review: a vein's next block whose column was dug open (the dig ran, the collect not yet): exposed now
-        if (d == 0 && mark != null && mark.startsWith(io.github.mojolowjo.entropybot.aa.moves.CollectHand.VEIN_MARK)) return sp.covered(0, null);
         if (d == 0) {
             if (buried != null) buried.merge(sp.block() + MARKED_OPEN + " (" + mark + ")", 1, Integer::sum);
             return null;
@@ -796,7 +790,7 @@ public final class Nearby {
     public static int leafReach() { return Tuning.i("nearby.leafReach"); }
 
     /**
-     * The nearest tree's log by Baritone's scan, else the fallback (AA's sightings); null: none. Review of the village
+     * The nearest tree's log by the scan, else the fallback (AA's sightings); null: none. Review of the village
      * logs build (rules 15 and 7): a log that would be the tree but whose structure fact is not known yet (the world-gen
      * read still running) is never passed over without a word - with no tree counted and no sighting, the nearest such
      * log comes back marked not loaded ({@link Spot#unloaded}), as {@link #source} hands its wait spot: the reader says
@@ -885,7 +879,7 @@ public final class Nearby {
 
     /**
      * S20: the tree's log count, the fork chop's own rule (its ChopTree.component): the log cells of Baritone's scan connected to
-     * {@code start} through the 26 neighbours, at most {@code cap} (Baritone's chopComponentMax). At least 1 (the start).
+     * {@code start} through the 26 neighbours, at most {@code cap} (take.treeMax). At least 1 (the start).
      */
     public static int treeLogs(List<int[]> logs, int[] start, int cap) {
         Set<String> cells = new java.util.HashSet<>();
@@ -909,7 +903,7 @@ public final class Nearby {
 
     /**
      * S26 (owner 2026-10-22, "a cluster of coal ore is one job; we know its block count from the scan"): an ore spot's cluster,
-     * the fork's component rule (ChopTree.component, 26 neighbours, cap chopComponentMax) over the scan's cells of the same
+     * a tree take's rule (TakePlan TREE, 26 neighbours, cap take.treeMax) over the scan's cells of the same
      * block set that fair play lets me count. At least 1.
      */
     public static int clusterSize(Scan s, Set<String> blocks, int[] start) {

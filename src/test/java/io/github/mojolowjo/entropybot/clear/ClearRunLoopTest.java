@@ -311,12 +311,4 @@ class ClearRunLoopTest {
         assertTrue(PlaceRules.bodyIn(0, 53, 0, cell) && PlaceRules.bodyIn(0, 52, 0, cell) && !PlaceRules.bodyIn(0, 54, 0, cell));
     }
 
-    @Test
-    void picksBeforeABigDig() {
-        assertEquals(0, PlaceRules.picksToRestock(300, 0, null), "small dig");
-        assertEquals(3, PlaceRules.picksToRestock(4352, 0, null));
-        assertEquals(3, PlaceRules.picksToRestock(4352, 2, null));
-        assertEquals(0, PlaceRules.picksToRestock(4352, 3, null));
-        assertEquals(5, PlaceRules.picksToRestock(4352, 3, 5), "supplies say 5");
-    }
 }

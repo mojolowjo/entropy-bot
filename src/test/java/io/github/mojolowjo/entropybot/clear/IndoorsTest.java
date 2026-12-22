@@ -1,6 +1,6 @@
 package io.github.mojolowjo.entropybot.clear;
 
-import io.github.mojolowjo.entropybot.camp.HousePlan;
+import io.github.mojolowjo.entropybot.camp.StationBlocks;
 import io.github.mojolowjo.entropybot.commands.ClimbPlan;
 import org.junit.jupiter.api.Test;
 
@@ -26,11 +26,12 @@ class IndoorsTest {
 
     @Test
     void stationIdsFromOtherMods() {
-        assertTrue(HousePlan.isStation("visualworkbench:minecraft/crafting_table", "crafting_table"));
-        assertTrue(HousePlan.isStation("minecraft:crafting_table", "crafting_table"));
-        assertTrue(HousePlan.isStation("minecraft:furnace", "furnace"));
-        assertTrue(HousePlan.isStation("sophisticatedstorage:chest", "chest"));
-        assertFalse(HousePlan.isStation("minecraft:chest_minecart", "chest"));
-        assertFalse(HousePlan.isStation("minecraft:blast_furnace_x", "furnace"));
+        assertTrue(StationBlocks.isStation("visualworkbench:minecraft/crafting_table", "crafting_table"));
+        assertTrue(StationBlocks.isStation("minecraft:crafting_table", "crafting_table"));
+        assertTrue(StationBlocks.isStation("minecraft:furnace", "furnace"));
+        assertTrue(StationBlocks.isStation("sophisticatedstorage:chest", "chest"));
+        assertFalse(StationBlocks.isStation("minecraft:ender_chest", "chest"));
+        assertFalse(StationBlocks.isStation("minecraft:chest_minecart", "chest"));
+        assertFalse(StationBlocks.isStation("minecraft:blast_furnace_x", "furnace"));
     }
 }

@@ -246,12 +246,12 @@ public final class Path {
         return sum;
     }
 
-    /** IPath.sanityCheck: cells and steps line up, and the path never visits a cell twice. */
+    /** IPath.sanityCheck: cells and steps line up, and the path never makes the same step twice (a way up for air may come back through the cell under it). */
     private void sanityCheck() {
         if (path.size() != steps.size() + 1) {
             throw new IllegalStateException("Size of path array is unexpected");
         }
-        HashSet<BetterBlockPos> seenSoFar = new HashSet<>();
+        HashSet<Step> seenSoFar = new HashSet<>();
         for (int i = 0; i < path.size() - 1; i++) {
             BetterBlockPos src = path.get(i);
             Step step = steps.get(i);
@@ -261,7 +261,7 @@ public final class Path {
             if (!path.get(i + 1).equals(step.dest())) {
                 throw new IllegalStateException("Path destination is not equal to the movement destination");
             }
-            if (!seenSoFar.add(src)) {
+            if (!seenSoFar.add(step)) {
                 throw new IllegalStateException("Path doubles back on itself, making a loop");
             }
         }

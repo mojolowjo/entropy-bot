@@ -62,6 +62,7 @@ public final class ShelterJob {
         long skipAt = -1;
         String skipWhy = "";
         int[] hit;
+        GoalWalk walk;
         LeaseSet leases;
         String note = "";
     }
@@ -165,6 +166,7 @@ public final class ShelterJob {
     private static void end(State s) {
         try { s.leases.releaseAll(); } catch (RuntimeException caught) { Quiet.warn("ShelterJob.end failed, carrying on with the fallback", caught); }
         io.github.mojolowjo.entropybot.aa.moves.JobHands.get().stop("the shelter ended");
+        if (s.walk != null) s.walk.cancel("the shelter ended");
         if (current == s) current = null;
     }
 
@@ -403,27 +405,24 @@ public final class ShelterJob {
         int[] to = ps.exit[2];
         int[] me = Jobs.here(p);
         boolean outside = me[0] != ps.feet[0] || me[2] != ps.feet[2];
-        var b = Jobs.baritone();
         if (outside && Math.abs(p.getX() - (ps.exit[0][0] + 0.5)) + Math.abs(p.getZ() - (ps.exit[0][2] + 0.5)) > 0.9) {
-            if (b != null) b.getCustomGoalProcess().setGoal(null);
+            if (ps.walk != null) ps.walk.cancel("out of the shelter");
             ps.idx = 0;
             ps.stageAt = now;
             return true;
         }
-        if (now - ps.stageAt > outTicks()) {
-            if (b != null) b.getCustomGoalProcess().setGoal(null);
-            ps.note = "error: couldn't step out of my shelter (the way out at " + Jobs.fmt(ps.exit[0]) + " is open; Baritone didn't take me to " + Jobs.fmt(to)
-                    + " in " + outTicks() / 20 + " s, I am at " + Jobs.fmt(me) + ")";
+        if (ps.walk != null && ps.hit == to) ps.walk = ps.walk.goOn();
+        boolean over = ps.walk != null && ps.hit == to && !ps.walk.going() && ps.walk.end() != null;
+        if (over || now - ps.stageAt > outTicks()) {
+            if (ps.walk != null) ps.walk.cancel("took too long");
+            ps.note = "error: couldn't step out of my shelter (the way out at " + Jobs.fmt(ps.exit[0]) + " is open; the walk to " + Jobs.fmt(to)
+                    + (over ? ": " + ps.walk.end().text() : " took over " + outTicks() / 20 + " s") + ", I am at " + Jobs.fmt(me) + ")";
             return false;
         }
-        // backbone step 3 ("Baritone is the car"): the step out is a GoalBlock, not the forward key and a camera
+        // the step out is a walk into the cell, not the forward key and a camera
         if (ps.hit != to) {
             ps.hit = to;
-            if (b == null) {
-                ps.note = "error: couldn't step out of my shelter: no Baritone";
-                return false;
-            }
-            b.getCustomGoalProcess().setGoalAndPath(new baritone.api.pathing.goals.GoalBlock(to[0], to[1], to[2]));
+            ps.walk = GoalWalk.start(p, GoalWalk.Ask.into(new net.minecraft.core.BlockPos(to[0], to[1], to[2])).hands(false, false), "out of the shelter");
         }
         return false;
     }

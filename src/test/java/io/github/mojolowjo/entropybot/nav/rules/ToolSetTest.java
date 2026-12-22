@@ -4,9 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.mojolowjo.entropybot.nav.config.NavConfig;
-import io.github.mojolowjo.entropybot.sim.SimSearch;
+import io.github.mojolowjo.entropybot.nav.fork.ForkPhoto;
+import io.github.mojolowjo.entropybot.sim.GameBoot;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.ToDoubleBiFunction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -17,34 +19,41 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-/** nav step 4: our ToolSet reads a hotbar snapshot; its maths equal the fork jar's, its choices are Baritone's. */
-class ToolSetTest {
+/** nav step 4: our ToolSet reads a hotbar snapshot; its maths equal the fork's (its photo), its choices are Baritone's. */
+public class ToolSetTest {
 
     @BeforeAll
-    static void boot() { SimSearch.boot(); }
+    static void boot() { GameBoot.boot(); }
+
+    /** The items asked: every 7th of the registry (tools are spread through it) and every pickaxe, shovel and axe tier. */
+    static List<Item> items() {
+        List<Item> all = new ArrayList<>(), out = new ArrayList<>();
+        BuiltInRegistries.ITEM.forEach(all::add);
+        for (int i = 0; i < all.size(); i += 7) out.add(all.get(i));
+        out.addAll(List.of(Items.WOODEN_PICKAXE, Items.STONE_PICKAXE, Items.IRON_PICKAXE, Items.DIAMOND_PICKAXE, Items.NETHERITE_PICKAXE,
+                Items.IRON_SHOVEL, Items.IRON_AXE, Items.SHEARS, Items.IRON_HOE, Items.IRON_SWORD));
+        return out;
+    }
+
+    public static ForkPhoto.Names names() {
+        List<Item> items = items();
+        return new ForkPhoto.Names(i -> "with " + items.get(i));
+    }
+
+    /** Every item's speed on every block, a row per block. */
+    public static void ask(ToDoubleBiFunction<ItemStack, BlockState> speed, ForkPhoto.Rows out) throws Exception {
+        List<Item> items = items();
+        for (Block b : BuiltInRegistries.BLOCK) {
+            List<String> answers = new ArrayList<>(items.size());
+            for (Item it : items) answers.add("" + speed.applyAsDouble(new ItemStack(it), b.defaultBlockState()));
+            out.row(BuiltInRegistries.BLOCK.getKey(b).toString(), answers);
+        }
+    }
 
     @Test
-    void speedEqualsTheForkForEveryItemOnEveryBlock() {
-        List<Item> items = new ArrayList<>();
-        BuiltInRegistries.ITEM.forEach(items::add);
-        int compared = 0;
-        for (Block b : BuiltInRegistries.BLOCK) {
-            BlockState s = b.defaultBlockState();
-            for (int i = 0; i < items.size(); i += 7) { // every 7th item: tools are spread through the registry
-                ItemStack st = new ItemStack(items.get(i));
-                assertEquals(baritone.utils.ToolSet.calculateSpeedVsBlock(st, s), ToolSet.calculateSpeedVsBlock(st, s), st + " on " + s);
-                compared++;
-            }
-        }
-        for (Block b : BuiltInRegistries.BLOCK) { // and every pickaxe, shovel and axe tier on every block
-            for (Item it : List.of(Items.WOODEN_PICKAXE, Items.STONE_PICKAXE, Items.IRON_PICKAXE, Items.DIAMOND_PICKAXE, Items.NETHERITE_PICKAXE,
-                    Items.IRON_SHOVEL, Items.IRON_AXE, Items.SHEARS, Items.IRON_HOE, Items.IRON_SWORD)) {
-                ItemStack st = new ItemStack(it);
-                assertEquals(baritone.utils.ToolSet.calculateSpeedVsBlock(st, b.defaultBlockState()), ToolSet.calculateSpeedVsBlock(st, b.defaultBlockState()));
-                compared++;
-            }
-        }
-        assertTrue(compared > 10_000, "compared " + compared);
+    void speedEqualsTheForkForEveryItemOnEveryBlock() throws Exception {
+        ForkPhoto.Seen seen = ForkPhoto.compare("tool-speeds", names(), out -> ask(ToolSet::calculateSpeedVsBlock, out));
+        assertTrue(seen.answers() > 10_000, "compared " + seen);
     }
 
     // JUnit has the registries but no tag data, so a tool's speed on a block (a tag rule in 1.21) is not known here:

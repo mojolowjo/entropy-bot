@@ -40,7 +40,7 @@ class DiagJumpTest {
     }
 
     static SearchContext ctx(GridView g, boolean diag) {
-        NavConfig cfg = LiveRoute.config(true, true, false);
+        NavConfig cfg = LiveRoute.config(true, false, false, false);
         SearchContext c = new SearchContext(cfg, new BlockRules(cfg), g, BodySnapshot.bare(), null);
         c.diagJump = diag;
         return c;

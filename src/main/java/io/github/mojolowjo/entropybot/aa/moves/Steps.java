@@ -157,37 +157,11 @@ public final class Steps {
         default void probe(String line) {}
 
         /**
-         * 0.39.z76 J3-mod item 0 (run AL 21:06:51 "probe stall: process INACTIVE, goal null"; run AK 20:49:42-20:50:10: the goal
-         * null 1-5 ticks after each CALC_FAILED, set again by the explore): the car (Baritone) is idle now - no goal, no process
-         * in control active, no path executing, no search running - while the running step drives it; Baritone's own reason
-         * ({@link #carIdleReason}). Null: the car drives, or the step does not use it now (a wait of its own, a reflex, a craft).
-         * Read every tick; {@link Steps} ends the step after steps.carIdleTicks of it.
-         */
-        default String carIdle(Step s) { return null; }
-
-        /**
          * job-mon (run JAI 00:46-00:52: the chop said "no face in sight" once, then 6 min of silence): what Baritone last said
          * while the step runs - the process in control, its last chat line, its running line count; null: these hands do not
          * know (the monitor's silent rule is then off, the stall rule and the outer watch stay).
          */
         default StepMonitor.Said said(Step s) { return null; }
-    }
-
-    /** 0.39.z76 J3-mod item 0: ticks the car may stand idle with no goal under a step that drives it (Tuning steps.carIdleTicks). */
-    public static long carIdleTicks() { return Math.max(1, Tuning.l("steps.carIdleTicks")); }
-
-    /**
-     * 0.39.z76 J3-mod item 0: Baritone's own reason the car has no goal, from what the hands saw while the step ran:
-     * {@code lastGoal} (the goal last set, null: none seen since the step started), {@code owner} (the process that held it),
-     * {@code failsSince} (Baritone's CALC_FAILED events since that goal was seen), {@code lastCalc} (Baritone's last search
-     * result event, null: none seen). Pure.
-     */
-    public static String carIdleReason(String lastGoal, String owner, long failsSince, String lastCalc) {
-        String calc = lastCalc == null ? "no search result seen" : "Baritone's last search result " + lastCalc;
-        if (lastGoal == null) return "the goal was never set (no Baritone process took this step; " + calc + ")";
-        String who = owner == null ? "a process not seen" : owner;
-        if (failsSince > 0) return who + " dropped its goal " + lastGoal + " after a failed search (" + failsSince + " CALC_FAILED since it was set) and nothing set it again";
-        return who + " ended with its goal " + lastGoal + " and nothing set it again (no failed search; " + calc + ")";
     }
 
     /**
@@ -197,13 +171,13 @@ public final class Steps {
      * parks (honest loop). Rule 15: a null cell or bag is never "the same" ({@link #sameAs}).
      */
     public record Attempt(StepId id, String factKey, List<Integer> feet, java.util.SortedMap<String, Integer> needs, List<Integer> end, String detail,
-                          List<Integer> wanted, FailKind kind, String reason, long serial, boolean fresh, String answer) {
+                          List<Integer> wanted, FailKind kind, String reason, long serial, boolean fresh, String answer, long askedUpTo) {
         /** The try without its end cell and detail (both not known: the start rule alone, as before job-mon). */
         public Attempt(StepId id, String factKey, List<Integer> feet, java.util.SortedMap<String, Integer> needs) { this(id, factKey, feet, needs, null, null); }
 
         /** The try without the todo 7 failure record (where it wanted to go, the reason class, the planner answer: not known). */
         public Attempt(StepId id, String factKey, List<Integer> feet, java.util.SortedMap<String, Integer> needs, List<Integer> end, String detail) {
-            this(id, factKey, feet, needs, end, detail, null, FailKind.OTHER, null, 0, true, null);
+            this(id, factKey, feet, needs, end, detail, null, FailKind.OTHER, null, 0, true, null, Long.MIN_VALUE);
         }
 
         public Attempt {
@@ -263,16 +237,24 @@ public final class Steps {
         /**
          * todo 7 (d): this try is the SECOND honest strike after {@code first} - both ran on fresh planner answers and on two
          * different ones. The same answer twice (a kept or cached one) or a stale one (taken by rule 7) never counts: the
-         * planner is asked for a fresh answer instead. Setting steps.parkNeedsFresh 0: always counts (as before).
+         * planner is asked for a fresh answer instead. 13 addendum 2 (step 0b coal 04:10:28: answer 119, asked before the first
+         * failure and taken 10 ms after it, parked the order): an answer asked before {@code first} failed does not know of it
+         * and never counts either. Setting steps.parkNeedsFresh 0: always counts (as before).
          */
         public boolean countsAfter(Attempt first) {
             if (Tuning.i("steps.parkNeedsFresh") == 0) return true;
-            return first != null && fresh && first.fresh && serial != first.serial;
+            return first != null && fresh && first.fresh && serial != first.serial && !askedBefore(serial, first.askedUpTo);
         }
+
+        /** 13 addendum 2: the planner answer {@code serial} was asked no later than {@code upTo}; one resolved at once (negative) never was. */
+        static boolean askedBefore(long serial, long upTo) { return serial > 0 && serial <= upTo; }
+
+        /** 13 addendum 2: this try with the last planner request that was out when it failed. */
+        public Attempt asked(long upTo) { return new Attempt(id, factKey, feet, needs, end, detail, wanted, kind, reason, serial, fresh, answer, upTo); }
 
         /** todo 7 (d) review 1: this try counted as honest (its answer stale after a fresh ask), with why. */
         public Attempt honest(String why) {
-            return new Attempt(id, factKey, feet, needs, end, detail, wanted, kind, reason, serial, true, (answer == null ? "answer " + serial : answer) + " (" + why + ")");
+            return new Attempt(id, factKey, feet, needs, end, detail, wanted, kind, reason, serial, true, (answer == null ? "answer " + serial : answer) + " (" + why + ")", askedUpTo);
         }
 
         /** todo 7 (a): "stood 1 2 3, wanted 4 5 6, no route, planner answer 17" for the log (parts not known are left out). */
@@ -529,6 +511,12 @@ public final class Steps {
         default void wantFresh(String why) {}
 
         /**
+         * 13 addendum 2: {@code failed} just failed. The planner remembers it - an answer asked before now that names it again
+         * is not taken - and says the serial of its last request (the answers up to it do not know of this failure).
+         */
+        default long failedNow(Step failed) { return Long.MIN_VALUE; }
+
+        /**
          * 0.39.z73 (design D2 3.4): the re-plan of a failed step with what was left of the run ({@code left}: the failed step
          * first, its plan counts, the bag's stacks), so the order may price a repair (gap + kept tail) against the full
          * re-plan. Default: the plain re-plan.
@@ -556,6 +544,7 @@ public final class Steps {
                 @Override public java.util.Map<String, Long> triedOn() { return planner.triedOn(); }
                 @Override public void started(Step s) { planner.started(s); }
                 @Override public void wantFresh(String why) { planner.wantFresh(why); }
+                @Override public long failedNow(Step failed) { return planner.failedNow(failed); }
             };
         }
 
@@ -925,49 +914,9 @@ public final class Steps {
         lastLook = now;
         notLoadedSaid = false;
         lastVerdict = null;
-        carIdleSince = -1;                       // 0.39.z76 J3-mod item 0: the idle car's clock starts again with the step
     }
 
     // ---- 0.39.z76 J3-mod item 0: the car has no goal ----
-
-    /** The tick the car was first seen idle with no goal under the running step (-1: it drives, or not judged). */
-    private long carIdleSince = -1;
-
-    /**
-     * 0.39.z76 J3-mod item 0 (run AL 21:06:51, run AK 20:49:42-20:50:10): a step that drives the car (not a craft, a smelt or
-     * a kind the monitor never judges) whose hands report the car idle with no goal ({@link Hands#carIdle}) for
-     * steps.carIdleTicks in a row ends at once with Baritone's own reason - not after the monitor's monitor.stallS - and
-     * re-plans on the step's fact (its source key, else its StepId), as the monitor's REPLAN does. A car between two paths
-     * (1-2 ticks, the explore's goal set again) is no end. True: the step ended.
-     */
-    private boolean carIdleEnds(Step s) {
-        StepMonitor.Kind k = StepMonitor.kind(s);
-        if (k == StepMonitor.Kind.EXEMPT || k == StepMonitor.Kind.ITEM_JOB) { carIdleSince = -1; return false; }
-        String idle;
-        try {
-            idle = hands.carIdle(s);
-        } catch (RuntimeException e) {
-            why = stage() + ": the car's state could not be read: " + e;     // rule 15: not known is no idle car
-            carIdleSince = -1;
-            return false;
-        }
-        if (idle == null) { carIdleSince = -1; return false; }
-        if (carIdleSince < 0) carIdleSince = now;
-        long t = now - carIdleSince;
-        if (t < carIdleTicks()) return false;
-        String reason = "the car has no goal: Baritone idle with no goal for " + t + " ticks (steps.carIdleTicks " + carIdleTicks() + "): " + idle;
-        hands.log(stage() + ": " + reason);
-        carIdleSince = -1;
-        safeCancel(reason);
-        String src = io.github.mojolowjo.entropybot.aa.NeedChain.sourceKey(s);
-        int[] at = feetNow();
-        if (s instanceof Step.Explore && at != null && at.length >= 3)       // z76 send-back 2: the frozen explore held by position; structural: x y z
-            src = io.github.mojolowjo.entropybot.aa.NeedChain.exploreFrozenKey(at);
-        FactChange.Fact f = src != null ? FactChange.noProgress(src, reason + " at " + s.text())
-                : new FactChange.Fact("step " + StepId.of(s).text(), reason + " at " + s.text());
-        failOrReplan(reason, f);
-        return true;
-    }
 
     private StepSignals signalsNow(Step s) {
         try {
@@ -1334,13 +1283,11 @@ public final class Steps {
 
     public long runId() { return runId; }
 
-    /** 0.39.z76 review: the walk the run does or does next - its cell and whether the feet end IN it (a band walk). */
-    public record Ahead(int[] cell, boolean into) {}
+    /** The walk the run does or does next: its cell and how it ends there (a dig down: its level). */
+    public record Ahead(int[] cell, io.github.mojolowjo.entropybot.aa.PathPrice.End end) {}
 
     /**
-     * 0.39.z76 review (the band walk is keyed "in:x,y,z" and walked with GoalBlock, so it had neither the fork's queue
-     * priority nor the sweep's protection): the running ToBand step's cell - the feet's column at the band's nearest Y from
-     * where the step started (as StepHands computes it), feet IN it - else {@link #walkAhead}'s stand-by walk. Null: none.
+     * The running ToBand step's level - the band's nearest Y from where the step started (as StepHands computes it) - else {@link #walkAhead}'s stand-by walk. Null: none.
      */
     public Ahead ahead() {
         if (phase != Phase.RUNNING || idx < 0 || idx >= steps.size()) return null;
@@ -1348,20 +1295,31 @@ public final class Steps {
         int[] from = bandFrom != null ? bandFrom : startFeet;
         if (steps.get(idx) instanceof Step.ToBand t && from != null && from.length >= 3            // structural: x y z
                 && (from[1] < t.minY() || from[1] > t.maxY()))
-            return new Ahead(new int[]{from[0], t.target(from[1]), from[2]}, true);
+            return new Ahead(new int[]{from[0], t.target(from[1]), from[2]}, io.github.mojolowjo.entropybot.aa.PathPrice.End.LEVEL);
         int[] w = walkAhead(steps, idx);
-        return w == null ? null : new Ahead(w, false);
+        return w == null ? null : new Ahead(w, steps.get(aheadIdx(steps, idx)) instanceof Step.ToSurface ? io.github.mojolowjo.entropybot.aa.PathPrice.End.INTO : io.github.mojolowjo.entropybot.aa.PathPrice.End.BESIDE);
     }
 
     public static int[] walkAhead(List<? extends Step> steps, int idx) {
-        if (steps == null || idx < 0) return null;
+        int i = aheadIdx(steps, idx);
+        if (i < 0) return null;
+        return switch (steps.get(i)) {
+            case Step.Walk w -> new int[]{w.x(), w.y(), w.z()};
+            case Step.ToStation w -> new int[]{w.x(), w.y(), w.z()};     // 0.39.z65 item 1
+            case Step.ToSurface w -> new int[]{w.x(), w.y(), w.z()};     // 0.39.z68
+            case Step.ToStrip t -> new int[]{t.x(), t.y(), t.z()};
+            default -> null;
+        };
+    }
+
+    /** The index of the first walk step from {@code idx} on; -1: none. */
+    private static int aheadIdx(List<? extends Step> steps, int idx) {
+        if (steps == null || idx < 0) return -1;
         for (int i = idx; i < steps.size(); i++) {
-            if (steps.get(i) instanceof Step.Walk w) return new int[]{w.x(), w.y(), w.z()};
-            if (steps.get(i) instanceof Step.ToStation w) return new int[]{w.x(), w.y(), w.z()};     // 0.39.z65 item 1
-            if (steps.get(i) instanceof Step.ToSurface w) return new int[]{w.x(), w.y(), w.z()};     // 0.39.z68
-            if (steps.get(i) instanceof Step.ToStrip t) return new int[]{t.x(), t.y(), t.z()};
+            Step s = steps.get(i);
+            if (s instanceof Step.Walk || s instanceof Step.ToStation || s instanceof Step.ToSurface || s instanceof Step.ToStrip) return i;
         }
-        return null;
+        return -1;
     }
 
     /** The fact the last re-plan answered, until the next step's start line said it; null: none. */
@@ -1487,6 +1445,7 @@ public final class Steps {
             now = now.honest("stale again after a fresh answer was asked: counted");
         }
         if (!reprice) hands.log("step " + failed.text() + " failed: " + fact.text() + " [" + now.record() + "]");     // todo 7 (a)
+        if (!reprice) now = now.asked(failedNow(failed));
         // todo 7 (d) (iron game 10:11:22.283-.294): a second strike counts only when it ran on another FRESH planner answer
         // than the first; the same answer again or a stale one asks the planner for a fresh answer instead (said)
         boolean same = !reprice && now.sameAs(lastFailed);
@@ -1511,13 +1470,13 @@ public final class Steps {
             // todo 7 (d): this run keeps the planner answer each try ran on; seen again on that same answer is not a second strike
             java.util.Map<String, Long> triedOn = orderTriedOn();
             Long on = triedOn.get(tk);
-            if (Tuning.i("steps.parkNeedsFresh") != 0 && on != null && on == now.serial()) askFresh(failed, now, "the same planner answer as an earlier failure of this try (" + now.record() + ")");
+            if (Tuning.i("steps.parkNeedsFresh") != 0 && on != null && (on == now.serial() || Attempt.askedBefore(now.serial(), on))) askFresh(failed, now, "the same planner answer as an earlier failure of this try (" + now.record() + ")");
             else if (!tries.add(tk)) {
                 park(now, "the same try failed again in this order (another cell or another try between): " + failed.text() + " - " + fact.text()
                         + " with " + (now.needsBag().isEmpty() ? "no needs" : now.needsBag()) + " (" + orderState() + ")");
                 return;
             }
-            triedOn.putIfAbsent(tk, now.serial());
+            triedOn.putIfAbsent(tk, now.serial() > 0 ? Math.max(now.serial(), now.askedUpTo()) : now.serial());
         }
         // 0.39.z76 send-back 4 (run AW 03:18:31 "not re-planned: 11 re-plans in this run already"; rule 7): the run's own count
         // cap (z70) is deleted - a count is no reason. Each re-plan here carries a new fact; the loop guard is the honest park
@@ -1659,6 +1618,16 @@ public final class Steps {
                 + "; in the bag: " + (bag == null ? "not readable" : bag.isEmpty() ? "nothing this step needs" : bag) + "]";
     }
 
+    /** 13 addendum 2: the planner told of the failure; its last request's serial (not readable: none known, said). */
+    private long failedNow(Step failed) {
+        try {
+            return replanner.failedNow(failed);
+        } catch (RuntimeException e) {
+            hands.log("step " + failed.text() + ": the planner could not be told of its failure: " + e);
+            return Long.MIN_VALUE;
+        }
+    }
+
     /** todo 7 (d): a failure that does not count as a strike - said, and the planner is asked for a fresh answer. */
     private void askFresh(Step failed, Attempt now, String why) {
         hands.log("step " + failed.text() + " failed on " + why + ": not counted as a strike; a fresh planner answer is asked (steps.parkNeedsFresh)");
@@ -1749,7 +1718,7 @@ public final class Steps {
         int[] e = feetNow();                     // job-mon (run JAJ): where the step ended
         List<Integer> end = e == null || e.length != 3 ? null : List.of(e[0], e[1], e[2]);   // structural: x y z
         return new Attempt(StepId.of(failed), key, feet, bag, end, endDetail, wantedCell(failed), FailKind.of(key, failReason), failReason,
-                answerSerial, answerFresh, answerWords);
+                answerSerial, answerFresh, answerWords, Long.MIN_VALUE);
     }
 
     /** todo 7 (a): the reason the failing step ended with (set by failOrReplan before its tries are read), null: none. */
@@ -1978,6 +1947,27 @@ public final class Steps {
         }
     }
 
+    /**
+     * Off-baritone step 3: the running step stops for air ({@link AirWatch}) - a pause of it, no failure and no strike - and
+     * {@link Step.ToAir} runs in front of it; then the same step starts again where the bot is, and the planner is asked once
+     * as at any step's start. False: nothing runs that could stop, or the bot is on its way up already.
+     */
+    public boolean forAir(String why) {
+        if (phase != Phase.RUNNING || paused || idx < 0 || idx >= steps.size() || steps.get(idx) instanceof Step.ToAir) return false;
+        if (dryHold == null) safeCancel("paused: " + why);
+        dryHold = null;
+        splice(idx, List.of(new Step.ToAir()), null, idx);
+        stepStart = now;
+        FactChange.clear();
+        Step up = steps.get(idx);
+        lookNeeds(up);
+        startFeet = feetNow();
+        bandFrom = standNow();
+        repriceAtNextStep(FactChange.priced(why));
+        begin(up, reservationsFromHere(needsFromHere()), null);
+        return true;
+    }
+
     public boolean paused() { return paused; }
 
     /** The step the run is at, paused or not (null: none runs). */
@@ -2051,7 +2041,7 @@ public final class Steps {
                     if (own != null) failOrReplan(reason, own);
                     else if (src != null) failOrReplan(reason, new FactChange.Fact("source " + src, out));
                     else fail(reason);
-                } else if (!carIdleEnds(s)) {            // 0.39.z76 J3-mod item 0: the car with no goal ends the step at once
+                } else {
                     if (st.why() != null) why = stage() + ": " + st.why();
                     // 0.39.z71 (D2 3.2): the monitor's look once per monitor.everyTicks (it may end, complete or re-plan the step)
                     if (monitorOn && now - lastLook >= StepMonitor.everyTicks()) monitorLook(s);

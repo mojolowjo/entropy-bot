@@ -121,6 +121,12 @@ public abstract class AbstractNodeCostSearch {
             NavConfig.Search s = context.config.search();
             path = path.cutoffAtLoadedChunks(context.bsi, s.cutoffAtLoadBoundary());
             path = path.staticCutoff(goal, s.pathCutoffMinimumLength(), s.pathCutoffFactor());
+            if (context.air != null && !goal.isInGoal(path.getDest())) {
+                path = Breath.backToAir(context, path);
+                if (path == null) {
+                    return new PathCalculationResult(PathCalculationResult.Type.FAILURE, null, stop(), null);
+                }
+            }
             if (goal.isInGoal(path.getDest())) {
                 return new PathCalculationResult(PathCalculationResult.Type.SUCCESS_TO_GOAL, path, stop(), null);
             } else {
@@ -250,8 +256,18 @@ public abstract class AbstractNodeCostSearch {
         return new BetterBlockPos(startX, startY, startZ);
     }
 
+    /** The costs along the answered path, only with an air budget: a cell under water has several nodes. */
+    private java.util.Map<BetterBlockPos, Double> onPath;
+
+    protected void rememberCosts(PathNode end) {
+        onPath = new java.util.HashMap<>();
+        for (PathNode n = end; n != null; n = n.previous) onPath.put(new BetterBlockPos(n.x, n.y, n.z), n.cost);
+    }
+
     /** Fork: the cost the search reached a cell for, NaN if it never saw it. */
     public double nodeCost(BetterBlockPos pos) {
+        Double at = onPath == null ? null : onPath.get(pos);
+        if (at != null) return at;
         PathNode n = map.get(BetterBlockPos.longHash(pos.x, pos.y, pos.z));
         return n == null ? Double.NaN : n.cost;
     }

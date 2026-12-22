@@ -42,7 +42,6 @@ public record StepId(String kind, String target) {
             case Step.Collect k -> new StepId("collect", k.item() + " " + k.n());
             case Step.Fetch k -> new StepId("fetch", k.item() + " " + k.n());
             case Step.SmeltCollect k -> new StepId("smeltCollect", "");
-            case Step.Shelter k -> new StepId("shelter", "");
             case Step.Wait w -> new StepId("wait", String.valueOf(w.seconds()));
             case Step.Climb k -> new StepId("climb", "");
             case Step.Scan k -> new StepId("scan", k.base() ? "base" : "");
@@ -57,13 +56,8 @@ public record StepId(String kind, String target) {
             case Step.PlaceNear p -> new StepId("placeNear", p.item());
             case Step.MarkBase m -> new StepId("markBase", cell(m.x(), m.y(), m.z()));
             case Step.Sleep k -> new StepId("sleep", "");
-            case Step.Burrow k -> new StepId("burrow", "");
-            case Step.Flee k -> new StepId("flee", "");
             case Step.Attack k -> new StepId("attack", "");
-            case Step.Pillar k -> new StepId("pillar", "");
             case Step.GoBase k -> new StepId("goBase", "");
-            case Step.House h -> new StepId("house", String.valueOf(h.area()));
-            case Step.BuildSchematic b -> new StepId("buildSchematic", b.name() + " " + cell(b.x(), b.y(), b.z()));
             case Step.Come k -> new StepId("come", "");
             case Step.Give g -> new StepId("give", g.item() + " " + g.n());
             case Step.Light l -> new StepId("light", String.valueOf(l.radius()));
@@ -77,6 +71,7 @@ public record StepId(String kind, String target) {
             case Step.Obtain o -> new StepId("obtain", o.what() + " " + o.n() + (o.anyOf() == null ? "" : " any of " + o.anyOf()));
             case Step.ToBand b -> new StepId("toBand", b.minY() + ".." + b.maxY());
             case Step.ToStrip t -> new StepId("toStrip", cell(t.x(), t.y(), t.z()) + " " + t.strip());
+            case Step.ToAir t -> new StepId("toAir", "");
             case Step.ToSurface t -> new StepId("toSurface", cell(t.x(), t.y(), t.z()));
             case Step.StripLeg l -> new StepId("stripLeg", cell(l.x(), l.y(), l.z()) + " " + l.dir() + " " + l.dx() + "," + l.dz() + " " + l.levels() + (l.mark() ? " mark" : ""));
             case Step.ClearChunk c -> new StepId("clearChunk", cell(c.x0(), c.y(), c.z0()) + " slab " + c.slab());

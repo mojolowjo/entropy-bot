@@ -101,6 +101,9 @@ public final class BatchWay {
          * the next ask of every trip goes to the planner on the facts of now ({@code why} for the log).
          */
         default void forgetAnswers(String why) {}
+
+        /** 13 addendum 2: a step failed - an answer asked before now that names it is not taken; the serial of the last request. */
+        default long failedNow(io.github.mojolowjo.entropybot.aa.moves.Step failed) { return Long.MIN_VALUE; }
     }
 
     /**

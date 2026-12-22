@@ -140,6 +140,7 @@ public final class DryRun {
             case Step.Walk w -> Map.of();
             case Step.ToStation w -> Map.of();             // 0.39.z65: a walk
             case Step.ToCave w -> Map.of();                // J6b run EF: a walk
+            case Step.ToAir w -> Map.of();
             case Step.ToSurface w -> Map.of();             // 0.39.z68: a walk
             case Step.PlaceNear p -> Map.of();
             default -> null;

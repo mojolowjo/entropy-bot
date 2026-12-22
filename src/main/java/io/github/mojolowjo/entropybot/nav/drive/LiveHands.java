@@ -117,12 +117,9 @@ final class LiveHands implements MoveDriver.Hands {
 
     @Override
     public boolean hasBlock() {
-        var inv = p.getInventory();
-        for (int i = 0; i < 36; i++) {                                           // structural: the player inventory's 36 slots
-            if (DriveLive.fullBlock(inv.getItem(i))) {
-                return true;
-            }
-        }
-        return false;
+        return SpareBlocks.any(p);
     }
+
+    @Override
+    public String noBlock() { return SpareBlocks.none(p); }
 }

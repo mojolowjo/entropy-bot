@@ -65,6 +65,15 @@ public final class PathNode {
      */
     public int heapPosition;
 
+    /** Off-baritone step 3: only with an air budget. The head is under water here. */
+    boolean under, looked;
+    /** The breath left on arrival, and the ticks since the last air or the start. */
+    double breath, dive;
+    /** The search started under water and this way had no air yet: the way back is not known. */
+    boolean noAirYet;
+    /** Under water the cell is one node per level of breath: the same place with more air left can go on where this one cannot. */
+    PathNode[] byBreath;
+
     public PathNode(int x, int y, int z, Goal goal) {
         this.previous = null;
         this.cost = ActionCosts.COST_INF;

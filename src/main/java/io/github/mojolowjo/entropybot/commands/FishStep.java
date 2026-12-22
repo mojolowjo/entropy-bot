@@ -26,7 +26,7 @@ import java.util.Map;
  * {@link #tick} every tick like any step, and the Steps machine owns the time limit, the end and the failure with its stage
  * (charged to the option by Failures). The cast and the reel are the item input on Baritone's look (the camera is
  * LookBehavior's target through Moves.lookAt, the rod comes to the hand through the hotbar); the walk to the water is one
- * Baritone GoalNear on a water surface cell (Baritone picks where to stand within casting distance). The bite flag is read
+ * walk of our nav to within casting distance of a water surface cell, no digging or placing. The bite flag is read
  * from the bobber's public {@code SynchedEntityData.getNonDefaultValues()} (DATA_BITING itself is private). Never runs a
  * cast while a reflex holds the bot (the air reflex, fights). Loader notes: vanilla Player.fishing / FishingHook /
  * MultiPlayerGameMode.useItem; nothing loader-specific.
@@ -38,7 +38,8 @@ final class FishStep {
     private final FishRules.Parsed goal;
     private long started, nextAt, castAt = -1, reelAt = -1000, idleSince = -1, lastBiteCast = -2;
     private int baseFish, casts, bites, walks;
-    private boolean aimed, walking;
+    private boolean aimed;
+    private GoalWalk walk;
     private String why;
 
     FishStep(Commands c, Step.Fish f, LocalPlayer p) {
@@ -70,6 +71,7 @@ final class FishStep {
 
     /** The step ends (cancelled, finished, failed): a bobber still out is reeled in; a failed reel is said. */
     void end() {
+        if (walk != null) walk.cancel("the fishing is over");
         try {
             Minecraft mc = Minecraft.getInstance();
             LocalPlayer p = mc.player;
@@ -96,6 +98,12 @@ final class FishStep {
         FishingHook hook = p.fishing;
         int slot = rodSlot(p);
         if (now < nextAt) return Car.Status.running(status(p));
+        if (walk != null) {                                           // the walk to the water, to its end
+            walk = walk.goOn();
+            if (walk.going()) return Car.Status.running(status(p));
+            why = walk.end() == null ? null : "the walk to the water: " + walk.end().text();
+            walk = null;
+        }
         boolean busy = p.isDeadOrDying() || Core.INSTANCE.reflexes.hold();
         List<Object> sv = synced(hook);
         boolean biting = FishRules.bite(sv);
@@ -123,14 +131,11 @@ final class FishStep {
             case GO_WATER -> {
                 if (++walks > Tuning.i("fishing.maxWalks")) {
                     end();
-                    return Car.Status.failed("fish " + caught + "/" + goal.n() + " - could not get within casting distance of water in " + Tuning.i("fishing.maxWalks") + " walks");
+                    return Car.Status.failed("fish " + caught + "/" + goal.n() + " - could not get within casting distance of water in " + Tuning.i("fishing.maxWalks") + " walks" + (why == null ? "" : " (" + why + ")"));
                 }
                 why = "walking to the water at " + spot[0] + " " + spot[1] + " " + spot[2];
-                var b = Jobs.baritone();
-                if (b == null) return Car.Status.failed("baritone not loaded: no walk to the water");
-                // one Baritone goal: within casting distance of the water surface cell; Baritone picks where to stand
-                b.getCustomGoalProcess().setGoalAndPath(new baritone.api.pathing.goals.GoalNear(new BlockPos(spot[0], spot[1], spot[2]), FishRules.maxCast() - 1));
-                nextAt = now + Tuning.l("fishing.walkTicks");
+                // within casting distance of the water surface cell; the route search picks where to stand
+                walk = GoalWalk.start(p, GoalWalk.Ask.to(new io.github.mojolowjo.entropybot.nav.search.goals.GoalNear(new BlockPos(spot[0], spot[1], spot[2]), FishRules.maxCast() - 1)).hands(false, false), "to the water");
             }
             case NO_WATER -> {
                 why = "I see no water surface (3x3 patch) within " + FishRules.range() + " blocks";

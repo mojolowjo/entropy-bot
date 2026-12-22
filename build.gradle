@@ -135,6 +135,8 @@ tasks.named('test', Test) {
         // package H: the limit measurements (LimitsStressTest, seconds each) run only with -Pstress
         if (!project.hasProperty('stress')) excludeTags 'stress'
     }
+    // off Baritone 9h: -PforkPhoto takes the photo of the fork's answers anew (nav/forkjar/ForkPhotoTest)
+    if (project.hasProperty('forkPhoto')) systemProperty 'forkPhoto', 'true'
     testLogging {
         events 'passed', 'skipped', 'failed'
         exceptionFormat 'full'

@@ -57,8 +57,7 @@ final class AaCommands {
         // ---- orders
         v("want", (c, aa, vb, a) -> aa.want(a),
                 f(O, "want <item|group> [n] [-d] [high|low]", "get it (want parts <item> [-raw]: its recipe inputs); -d: main chest at line end; high|low: priority"),
-                f(O, "want <item> [n] [-d], <item> [n], ... [deposit]", "several orders at once, in list order; a trailing deposit = all of them into the main chest"),
-                f(O, "want strip <ore[ amount]>[,...] [<feet y>] [<heading>]", "dig a strip mine for those ores (at that feet height, that way)"));
+                f(O, "want <item> [n] [-d], <item> [n], ... [deposit]", "several orders at once, in list order; a trailing deposit = all of them into the main chest"));
         // owner 2026-11-13: "drop" throws items on the floor; "cancel" is what drop was (the order leaves the list)
         v("cancel", (c, aa, vb, a) -> aa.cancel(a), f(O, "cancel <item>|all", "cancel that order, or every order"));
         // m0j 2026-12-16: pause holds the whole line of orders; skip drops one order (the running or first by default)
@@ -73,7 +72,7 @@ final class AaCommands {
         v("goals", (c, aa, vb, a) -> aa.goalsText(), f(O, "goals", "the orders waiting, in turn"));
         v("go", (c, aa, vb, a) -> aa.slow.go(), f(O, "go (slow mode's next step)", "slow mode: run the next step"));
         v("pick", (c, aa, vb, a) -> aa.pick(a), f(O, "pick <n>", "answer an order that asked: which item (aa want), which way (a parts order)"));
-        v("build", (c, aa, vb, a) -> aa.build(a), f(O, "build <name> here|at <x y z> [high|low]", "build that saved design here or there (its material list said)"));
+        v("build", (c, aa, vb, a) -> OldWords.NO_BIG_BUILDS, f(O, "build <name> here|at <x y z> [high|low]", "build that saved design here or there (its material list said)"));
         // ---- stations (main-stations 0.39.z35; 0.39.z54 A6: wired, the forms had no caller since z35 - run M's help dump)
         v("look", (c, aa, vb, a) -> MainStationsLive.look(c, aa, a),
                 f("stations", "look", "what my crosshair is on (a station kind, my main?)"),
@@ -103,7 +102,7 @@ final class AaCommands {
                 f("caves", "cave no", "label the air volume at my crosshair (or the nearest opening) not a cave"),
                 f("caves", "cave check", "the cave floor against your labels (precision, recall, misses)"));
         // ---- status
-        v("status", (c, aa, vb, a) -> aa.statusLine() + StripStep.liveLine() + aa.tuningLine() + "\n" + aa.reserveLine() + "\n" + io.github.mojolowjo.entropybot.aa.MainStations.now().line() + "\n" + aa.counts() + "\n" + aa.cavesLine() + "\n" + aa.lootLine() + "\n" + aa.gameDataLine() + "\n" + io.github.mojolowjo.entropybot.engine.Reflexes.line() + (aa.on() ? "\n" + aa.brainCounters() + "\ndesires: " + String.join(" | ", aa.brainLines(5)) + "\n" + aa.goalsLine() : ""),
+        v("status", (c, aa, vb, a) -> aa.statusLine() + aa.tuningLine() + "\n" + aa.reserveLine() + "\n" + io.github.mojolowjo.entropybot.aa.MainStations.now().line() + "\n" + aa.counts() + "\n" + aa.cavesLine() + "\n" + aa.lootLine() + "\n" + aa.gameDataLine() + "\n" + io.github.mojolowjo.entropybot.engine.Reflexes.line() + (aa.on() ? "\n" + aa.brainCounters() + "\ndesires: " + String.join(" | ", aa.brainLines(5)) + "\n" + aa.goalsLine() : ""),
                 f(S, "status", "who drives, the counters, the task stack and its desires, the orders"));
         v("scenario", (c, aa, vb, a) -> ScenarioDump.command(aa, a),     // sim step 1 (to-do/simulator-plan.md)
                 f(S, "scenario", "write a simulator scenario file now (a note after it goes into the file's name)"));
@@ -124,9 +123,9 @@ final class AaCommands {
             List<String> heldDeposits = aa.depositHeldLines();     // parked-holds: the order a line's deposit waits for
             String refusals = (heldDeposits.isEmpty() ? "" : "\n" + String.join("\n", heldDeposits)) + "\n" + aa.reserveLine() + "\n" + c.nearby.stationsLine(io.github.mojolowjo.entropybot.aa.brain.ItemWorth.CRAFT) + "\n" + c.nearby.stationsLine(io.github.mojolowjo.entropybot.aa.brain.ItemWorth.SMELT);
             String opts = aa.on() ? "\ndesires (top 5):\n" + String.join("\n", aa.brainLines(5)) : "";
-            if (d.isEmpty()) return "aa why: no decisions yet" + (aa.on() ? opts : " (aa is off)") + StripStep.liveLine() + refusals;
+            if (d.isEmpty()) return "aa why: no decisions yet" + (aa.on() ? opts : " (aa is off)") + refusals;
             List<String> last = d.subList(Math.max(0, d.size() - 10), d.size());
-            return "aa why (last " + last.size() + " of " + d.size() + "):\n" + String.join("\n", last) + StripStep.liveLine() + refusals + opts;
+            return "aa why (last " + last.size() + " of " + d.size() + "):\n" + String.join("\n", last) + refusals + opts;
         }, f(S, "why", "the last 10 decisions, the task stack and its desires, the station lookups"));
         v("debug", (c, aa, vb, a) -> aa.debugToLog(a),     // 0.39.z28: /bot debug <aa line> is the same; z29: the tree goes to aa-debug.log
                 f(S, "debug want|do|use ...", "the thinking of that line as a tree (ways, seconds, dropped), nothing moves"));
@@ -154,7 +153,7 @@ final class AaCommands {
         v("on", (c, aa, vb, a) -> aa.turnOn(), f(T, "on", "AA drives (saved, survives a restart)"));
         v("off", (c, aa, vb, a) -> aa.turnOff("aa off"), f(T, "off", "AA stops driving"));
         v("fair", (c, aa, vb, a) -> aa.fair(a), f(T, "fair on|off", "on: only ore I have seen counts; off: the whole chunk index"));
-        v("ways", (c, aa, vb, a) -> aa.ways(a), f(T, "ways strip on|off", "whether the planner may strip mine (saved per world; default off)"));     // 0.39.z78 strip-off
+        v("ways", (c, aa, vb, a) -> OldWords.NO_STRIP, f(T, "ways strip", "strip mining: out for now"));
         v("replan", (c, aa, vb, a) -> aa.replan(a), f(T, "replan on|off", "whether a task is planned again when its facts change"));
         // ---- driving tests (nav step 8: our own keys, look and hands, Baritone idle; each result is a "nav" line in latest.log)
         String D = "driving tests";

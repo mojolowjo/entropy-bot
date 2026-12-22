@@ -104,6 +104,24 @@ public interface PathPrice {
      */
     default Answer priceInto(int x, int y, int z, double dist) { return price(x, y, z, dist); }
 
+    /** Where a priced walk ends: standing by the cell, with the feet in it, or at any cell of its level. */
+    enum End { BESIDE, INTO, LEVEL }
+
+    /**
+     * Off-baritone step 1g: the walk whose feet end at level {@code y}, in any column (the dig down): one price a level, wherever
+     * the feet are. A fake without it answers as {@link #priceInto} for the column 0 0.
+     */
+    default Answer priceLevel(int y, double dist) { return priceInto(0, y, 0, dist); }
+
+    /** The walk of kind {@code end} to the cell (x and z are not read for a level). */
+    default Answer price(End end, int x, int y, int z, double dist) {
+        return switch (end) {
+            case BESIDE -> price(x, y, z, dist);
+            case INTO -> priceInto(x, y, z, dist);
+            case LEVEL -> priceLevel(y, dist);
+        };
+    }
+
     /** A complete walk now, else null (callers that only compare known walks: the deposit). */
     default Walk toBlock(int x, int y, int z) { return price(x, y, z, Double.NaN).walk(); }
 

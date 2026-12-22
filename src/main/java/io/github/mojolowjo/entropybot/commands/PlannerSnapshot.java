@@ -122,7 +122,8 @@ public final class PlannerSnapshot {
                 new NeedChain.WhereFacts(word -> (GenWhere.Fact) get(a, new PlanNodes.Fact("where", word), null),
                         () -> (NeedChain.Surface) get(a, new PlanNodes.Fact("surface", null), null),
                         () -> { int[] f = (int[]) get(a, new PlanNodes.Fact("feet", null), null); return f == null ? null : f.clone(); },
-                        () -> (GenWhere.Base) get(a, new PlanNodes.Fact("base", null), null)),
+                        () -> (GenWhere.Base) get(a, new PlanNodes.Fact("base", null), null),
+                        () -> (Integer) get(a, new PlanNodes.Fact("lowest", null), null)),
                 // merge review 2026-11-23 (forecast): the reserve table is a plain fact of the World like the bag, the holds and
                 // the rooms (an immutable copy by its constructor): the worker reads the list the live check compares with
                 live.reserves(),
@@ -162,7 +163,7 @@ public final class PlannerSnapshot {
     private static Map<List<Object>, Object> byCell(Map<PlanNodes.Fact, Object> a) {
         Map<List<Object>, Object> out = new HashMap<>();
         for (var e : a.entrySet())
-            if (e.getKey().field().equals("price") && e.getKey().key() instanceof NeedChain.PathKey k) out.put(List.of(k.x(), k.y(), k.z(), k.into()), e.getValue());
+            if (e.getKey().field().equals("price") && e.getKey().key() instanceof NeedChain.PathKey k) out.put(List.of(k.x(), k.y(), k.z(), k.end()), e.getValue());
         return out;
     }
 
@@ -173,16 +174,18 @@ public final class PlannerSnapshot {
      * finds the answer differs and drops it, so nothing is applied on it.
      */
     private record FrozenPath(Map<PlanNodes.Fact, Object> a, Map<List<Object>, Object> cells) implements PathPrice {
-        private Answer walk(int x, int y, int z, double dist, boolean into) {
-            PlanNodes.Fact f = new PlanNodes.Fact("price", new NeedChain.PathKey(x, y, z, dist, into));
+        private Answer walk(int x, int y, int z, double dist, End end) {
+            PlanNodes.Fact f = new PlanNodes.Fact("price", new NeedChain.PathKey(x, y, z, dist, end));
             if (a.containsKey(f)) return (Answer) a.get(f);
-            List<Object> cell = List.of(x, y, z, into);
+            List<Object> cell = List.of(x, y, z, end);
             return cells.containsKey(cell) ? (Answer) cells.get(cell) : Answer.computing(null);
         }
 
-        @Override public Answer price(int x, int y, int z, double dist) { return walk(x, y, z, dist, false); }
+        @Override public Answer price(int x, int y, int z, double dist) { return walk(x, y, z, dist, End.BESIDE); }
 
-        @Override public Answer priceInto(int x, int y, int z, double dist) { return walk(x, y, z, dist, true); }
+        @Override public Answer priceInto(int x, int y, int z, double dist) { return walk(x, y, z, dist, End.INTO); }
+
+        @Override public Answer priceLevel(int y, double dist) { return walk(0, y, 0, dist, End.LEVEL); }
 
         @Override public double estimate(int x, int y, int z) {
             Object v = get(a, new PlanNodes.Fact("estimate", List.of(x, y, z)), Double.NaN);

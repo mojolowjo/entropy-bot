@@ -27,6 +27,7 @@ import io.github.mojolowjo.entropybot.nav.price.PathBuild.Seen;
 import io.github.mojolowjo.entropybot.nav.price.PathBuild.SegInfo;
 import io.github.mojolowjo.entropybot.nav.rules.SearchContext;
 import io.github.mojolowjo.entropybot.nav.search.AStarPathFinder;
+import io.github.mojolowjo.entropybot.nav.search.Breath;
 import io.github.mojolowjo.entropybot.nav.search.AbstractNodeCostSearch;
 import io.github.mojolowjo.entropybot.nav.search.Favoring;
 import io.github.mojolowjo.entropybot.nav.search.Path;
@@ -37,6 +38,7 @@ import io.github.mojolowjo.entropybot.nav.search.goals.Goal;
 import io.github.mojolowjo.entropybot.nav.search.goals.GoalXZ;
 import io.github.mojolowjo.entropybot.nav.search.goals.HasGoalPos;
 import io.github.mojolowjo.entropybot.nav.util.BetterBlockPos;
+import io.github.mojolowjo.entropybot.nav.world.BlockView;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -590,7 +592,8 @@ public final class PriceQueue implements IPricedPath {
                     + ", best node " + (best == null ? "none" : best + " (" + Math.round(Math.sqrt(best.distSqr(r.segStart))) + " blocks from the segment start)")
                     + ", moves refused at unloaded chunks " + r.finder.emptyChunkHits()
                     + (res.failure() == null ? "" : ", " + res.failure());
-            finish(r, IPathCost.Answer.none(step.reason()), detail);
+            String air = IPathCost.Answer.UNREACHABLE.equals(step.reason()) ? r.finder.airWhy() : null;
+            finish(r, IPathCost.Answer.none(air == null ? step.reason() : air), detail);
         }
     }
 
@@ -775,6 +778,15 @@ public final class PriceQueue implements IPricedPath {
             return new Offer(w.why() == null ? "none kept for this goal" : w.why());
         }
         List<Path> rest = w.extra() instanceof SegInfo s ? s.suffix(w.index()) : List.of();
+        if (!rest.isEmpty()) {
+            // off-baritone step 3: the path was found with another breath; it is walked again only when the air of now covers it
+            BlockView v = world.view();
+            boolean dives = rest.get(0).positions().stream().anyMatch(c -> Breath.under(v, c.x, c.y, c.z));
+            String no = dives ? Breath.unfit(world.context().context(), rest.get(0), 0) : null;
+            if (no != null) {
+                return new Offer("the air left does not cover the kept path: " + no);
+            }
+        }
         return rest.isEmpty() ? new Offer("the feet are at the kept path's end") : new Offer(rest.get(0), null, w.path().rest(w.index()));
     }
 

@@ -58,7 +58,7 @@ public interface FarmWorld {
     /** What the bot carries: item id -> count (the 36 bag slots). */
     Map<String, Integer> inventory();
 
-    /** Is Baritone still pathing (not idle)? */
+    /** Is a walk still under way, or Baritone's hands busy? */
     boolean pathing();
 
     /** Baritone's job hands have a farm request running or waiting (the round asks for one at a time). */

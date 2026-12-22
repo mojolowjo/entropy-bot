@@ -233,19 +233,19 @@ class Z77RoundFixTest {
      */
     @Test
     void climb_isOneBaritoneGoal_neverTheDeletedVerbs() throws java.io.IOException {
-        var cells = new io.github.mojolowjo.entropybot.aa.moves.ReflexGoals.SkyCells() {
+        var cells = new io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky.Cells() {
             @Override public boolean open(int x, int y, int z) { return y < 17 || y >= 64 || y == 22 || y == 23; }      // a pocket at 22-23
             @Override public boolean sky(int x, int y, int z) { return y >= 64; }
             @Override public boolean hole(int x, int y, int z) { return false; }      // flat ground: no shaft
         };
-        var g = new io.github.mojolowjo.entropybot.aa.moves.ReflexGoals.UnderSky(cells, 64, io.github.mojolowjo.entropybot.aa.moves.ReflexGoals.digLevelTicks(0));
+        var g = new io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky(cells, 64, io.github.mojolowjo.entropybot.aa.moves.ReflexGoals.digLevelTicks(0));
         assertFalse(g.isInGoal(0, 22, 0), "a pocket under the rock is no way out");
         assertTrue(g.isInGoal(0, 64, 0));
         assertTrue(g.heuristic(0, 22, 0) > 0);
         assertEquals(0, g.heuristic(0, 64, 0));
         String hands = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/java/io/github/mojolowjo/entropybot/commands/StepHands.java"));
         assertFalse(hands.contains("DigCommands.climb("), "the step never runs the climb verb's chain");
-        assertTrue(hands.contains("new io.github.mojolowjo.entropybot.aa.moves.ReflexGoals.UnderSky("), "the climb is the Baritone goal");
+        assertTrue(hands.contains("new io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky("), "the climb is the Baritone goal");
     }
 
     /**

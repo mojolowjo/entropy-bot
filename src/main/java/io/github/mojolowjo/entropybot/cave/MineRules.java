@@ -66,10 +66,8 @@ public final class MineRules {
     /** Plain "mine" takes ores (the c:ores tag) and these loose natural blocks only. */
     public static final Pattern EXTRA = Pattern.compile("^minecraft:(sand|red_sand|gravel|clay|short_grass|tall_grass|fern|large_fern)$");
     public static final Pattern BLOCK_ID = Pattern.compile("^[a-z0-9_.-]+:[a-z0-9_./-]+$");
-    /** The job's time limit and the no-progress stop, in ticks (aa/brain/Tuning: mine.maxMin, mine.stallS). */
+    /** The job's time limit, in ticks (aa/brain/Tuning: mine.maxMin). */
     public static long maxTicks() { return (long) (20 * 60 * io.github.mojolowjo.entropybot.aa.brain.Tuning.get("mine.maxMin")); }
-
-    public static long stallTicks() { return (long) (20 * io.github.mojolowjo.entropybot.aa.brain.Tuning.get("mine.stallS")); }
 
     /** Policy: the distance Baritone's free mine keeps from protect boxes (the guard's no-break). */
     public static int protectMargin() { return Tuning.i("mineRules.protectMargin"); }
@@ -183,7 +181,7 @@ public final class MineRules {
         return "mining " + count + " " + id + (dig ? " (digging allowed)" : " (exposed only)");
     }
 
-    // ---- the protect boxes (wave 1 item 8): Baritone's mine digs where it likes ----
+    // ---- the protect boxes (wave 1 item 8) ----
 
     public record Near(Box box, int gap) {}
 
@@ -208,7 +206,7 @@ public final class MineRules {
     public static String protectNearText(Near n) {
         String name = n.box().name != null ? n.box().name : "box";
         return "I won't mine here: " + (n.gap() == 0 ? "I am inside the protected " + name : "the protected " + name + " is " + n.gap() + " blocks away")
-                + " (Baritone's mine digs where it likes, so I keep " + protectMargin() + " blocks away from protect boxes)";
+                + " (I keep " + protectMargin() + " blocks away from protect boxes)";
     }
 
     // ---- the leases: 32 x 33 x 32 around the bot, clipped to the areas, minus the protect boxes, sliced ----
@@ -387,10 +385,6 @@ public final class MineRules {
         return "done: mining " + shortId(target) + ": got " + got + " of " + count + " - " + why + ", breaking turned back off" + gains + (toolNote != null ? "; " + toolNote : "");
     }
 
-    public static String stalledText(String target, String at, String gains) {
-        return "stopped: stall: no progress for " + stallTicks() / 20 + " s mining " + shortId(target) + " at " + at + gains;  // game fact: 20 game ticks per second
-    }
-
     /**
      * Run HD (round 16, 2026-11-02 00:09:51-00:16:46: the caving step's "mining the seen ore" ran Baritone's mine on iron its
      * walk had failed to reach; the feet at -86 16 -101 for 7 min, the mine process active, the hands idle, no hold on that
@@ -414,6 +408,9 @@ public final class MineRules {
             }
             return now - last >= stallTicks;
         }
+
+        /** The next look sets the clock anew. */
+        public void reset() { last = -1; }
 
         /** Seconds since the last progress at {@code now}. */
         public long quietS(long now) { return last < 0 ? 0 : (now - last) / 20; }   // game fact: 20 game ticks per second

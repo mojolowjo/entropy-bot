@@ -1,6 +1,5 @@
 package io.github.mojolowjo.entropybot.commands;
 
-import io.github.mojolowjo.entropybot.camp.BuildCount;
 import io.github.mojolowjo.entropybot.clear.Tools;
 import io.github.mojolowjo.entropybot.guard.AreaType;
 import io.github.mojolowjo.entropybot.world.SurfaceRule;
@@ -136,34 +135,6 @@ class TrialFixTest {
         m.put(9, Cell.LEAVES);
         assertFalse(SurfaceRule.inAir(col(m), 10), "on leaves Baritone can stand");
         assertEquals("the mark was in the air, walking to the ground at 1 2 3", SurfaceRule.airNote(1, 2, 3));
-    }
-
-    // ---- G: build counts ----
-
-    @Test
-    void buildCounts() {
-        // a 5x5 house 3 high (the trial's 7x7 area 5 high below)
-        assertEquals(25, BuildCount.need("floor", 0, 0, 0, 4, 2, 4));
-        assertEquals(75, BuildCount.need("fill", 0, 0, 0, 4, 2, 4));
-        assertEquals(48, BuildCount.need("walls", 0, 0, 0, 4, 2, 4));
-        assertEquals(66, BuildCount.need("shell", 4, 2, 4, 0, 0, 0));
-        assertEquals(7 * 7 * 5 - 5 * 3 * 5, BuildCount.need("shell", 0, 129, 0, 6, 133, 6));
-        assertEquals(4, BuildCount.need("roof", 0, 0, 0, 1, 1, 1));         // 0.28.2: roof = the top layer
-        assertEquals("(needs 170 cobblestone, you have 40 - gather cobblestone 130 first)", BuildCount.note(170, 40, "cobblestone"));
-        assertEquals("(needs 50 cobblestone, you have 64)", BuildCount.note(50, 64, "cobblestone"));
-        assertNull(BuildCount.refusal(170, 17, "cobblestone"));
-        assertEquals("error: that needs 170 cobblestone and I have 16 - next: gather cobblestone 154, then build again",
-                BuildCount.refusal(170, 16, "cobblestone"));
-    }
-
-    /** 0.30.2 (trial 8 rerun): the need is the missing cells; a finished 49-cell floor with 4 planks is no refusal. */
-    @org.junit.jupiter.api.Test
-    void buildNeedCountsTheMissingCells() {
-        assertEquals(0, BuildCount.needMissing(0));
-        assertNull(BuildCount.refusal(BuildCount.needMissing(0), 4, "spruce_planks"));
-        assertNull(BuildCount.refusal(BuildCount.needMissing(4), 4, "spruce_planks"));
-        org.junit.jupiter.api.Assertions.assertNotNull(BuildCount.refusal(BuildCount.needMissing(49), 4, "spruce_planks"));
-        assertEquals("(needs 3 spruce_planks, you have 4)", BuildCount.note(BuildCount.needMissing(3), 4, "spruce_planks"));
     }
 
     // ---- C: climb ----

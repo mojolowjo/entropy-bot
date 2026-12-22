@@ -209,7 +209,7 @@ public final class DiagonalCost implements ActionCosts {
         }
         res.cost = multiplier * SQRT_2;
         if (descend) {
-            res.cost += Math.max(FALL_N_BLOCKS_COST[1], CENTER_AFTER_FALL_COST);
+            res.cost += Math.max(FALL_N_BLOCKS_COST[1], CENTER_AFTER_FALL_COST) + BlockRules.landing(context.get(destX, y - 2, destZ));
             res.y = y - 1;
         } else {
             res.y = y;

@@ -25,38 +25,8 @@ public interface Car {
         public static Status lost(String why) { return new Status(State.FAILED, why, true, null); }
     }
 
-    /** GoalRunAway: {@code dist} blocks from every one of these points. */
-    void runAway(int dist, List<int[]> from);
-
-    /**
-     * Backbone step 4 (the reflexes): GoalRunAway {@code dist} from these points, the goal's heuristic leaning toward
-     * {@code prefer} ({dx, dz}, a unit heading; null = none, plain GoalRunAway).
-     */
-    void runAway(int dist, List<int[]> from, double[] prefer);
-
-    /**
-     * Reflex choosers: the air reflex's goal, the head in open air (ReflexGoals.Breathe); Baritone picks the cell and,
-     * while it has no path yet, holds jump itself (the fork's swimUpWithoutPath, on for this command only).
-     */
-    void breathe();
-
-    /** Reflex choosers: the fire reflex's goal, the feet in water (ReflexGoals.Water); Baritone picks the water. */
-    void toWater();
-
-    /** Reflex choosers: the fork's BurrowProcess "burrow here" ({@code up}: dig over the head); the fork picks the cells. */
-    void burrowHere(int depth, boolean up, int timeoutTicks);
-
-    /** Backbone step 4: Baritone holds a calculated path for the last goal command (the latency line). */
-    boolean pathReady();
-
     /** GoalBlock {@code top} with allowPlace on and the bag's throwaway list (planks, cobble, dirt...): Baritone pillars. */
     void pillar(int[] top);
-
-    /** rm-threat: the fork's BurrowProcess "dig in here": it picks the wall beside the feet, digs two cells, steps in, seals. */
-    void digInHere(int timeoutTicks);
-
-    /** The LookBehavior target this tick (the one camera owner). */
-    void look(double x, double y, double z);
 
     /** The last command's state now. */
     Status status();

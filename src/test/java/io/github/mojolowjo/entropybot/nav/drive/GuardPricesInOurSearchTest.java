@@ -62,7 +62,7 @@ class GuardPricesInOurSearchTest {
     }
 
     @Test void aWalkGoesRoundAKeepOutBox() {
-        NavConfig walk = LiveRoute.config(false, true, false);
+        NavConfig walk = LiveRoute.config(false, false, false, false);
         GridView g = GridView.flat();
         Path bare = route(g, walk, null, 20);
         assertNotNull(bare);
@@ -76,7 +76,7 @@ class GuardPricesInOurSearchTest {
     @Test void aBotThatStartsInsideTheBoxMayWalkOut() {
         // MoveRules: the box the bot stands in is dear, not impassable, so it walks out by the shortest way
         GridView g = GridView.flat();
-        NavConfig walk = LiveRoute.config(false, true, false);
+        NavConfig walk = LiveRoute.config(false, false, false, false);
         SearchContext c = new SearchContext(walk, new BlockRules(walk), g, BodySnapshot.bare(), guard(new int[]{10, 64, 0}));
         Path p = new AStarPathFinder(new BetterBlockPos(10, 64, 0), 10, 64, 0, new GoalBlock(20, 64, 0), Favoring.none(), c)
                 .calculate(600_000, 600_000).getPath().orElse(null);
@@ -86,7 +86,7 @@ class GuardPricesInOurSearchTest {
 
     @Test void aProtectedWallIsNotDugThroughWhenBreakingIsOn() {
         // breaking on (Baritone's walk default); a dirt wall x 30, z -40..40, y 64..120, in the no-break strip x 30 z -30..30
-        NavConfig dig = LiveRoute.config(false, false, false);
+        NavConfig dig = LiveRoute.config(false, true, true, false);
         BlockState DIRT = Blocks.DIRT.defaultBlockState();   // cheap by hand, so the route digs rather than goes round
         GridView g = GridView.flat();
         g.fill(30, 64, -40, 30, 120, 40, DIRT);                   // too tall to climb, longer than the strip
