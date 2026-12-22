@@ -73,6 +73,9 @@ public final class TestData implements ItemWorth.Source, MiningTiers.Source {
         return this;
     }
 
+    /** Every recipe dropped (a test that brings the game's own: VanillaFuelRoutesTest). */
+    public TestData noRecipes() { raw.clear(); recipes.clear(); return this; }
+
     private record Raw(String kind, int n, List<String> in) {}
     private final Map<String, List<Raw>> raw = new HashMap<>();
 
