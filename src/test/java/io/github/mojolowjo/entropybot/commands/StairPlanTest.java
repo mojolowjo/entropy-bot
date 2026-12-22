@@ -55,6 +55,12 @@ class StairPlanTest {
         assertTrue(d.get(d.size() - 2).startsWith("dig "), "the tunnel back along the bottom");
         assertTrue(d.size() <= 100, "fits a chain");
         // a drop of 3 is no shaft; a roofed hole is none either
+        // off Baritone 0b: a deep shaft's tunnel is dug in pieces no bigger than the dig limit, end to end
+        List<String> deep = StairPlan.down(new int[]{0, 90, -1, 0, -1, 40}, 0, 50, 0);
+        List<String> digs = deep.stream().filter(x -> x.contains(" 50 ") && x.contains(" 51 ")).filter(x -> ConfirmGate.digVolume(Texts.words(x.substring(4))) > 6).toList();
+        assertEquals(2, digs.size(), deep.toString());
+        assertEquals(84, digs.stream().mapToLong(x -> ConfirmGate.digVolume(Texts.words(x.substring(4)))).sum(), digs.toString());
+        for (String x : deep) if (x.startsWith("dig ")) assertNull(DigCommands.tooBig(ConfirmGate.digVolume(Texts.words(x.substring(4)))), x);
         StairPlan.Cells shallow = (x, y, z) -> y >= 53 || (x == 0 && z == 0 && y >= 50);
         assertNull(StairPlan.shaft(shallow, 0, 50, 0));
         StairPlan.Cells roofed = (x, y, z) -> x == 0 && z == 0 && y >= 50 && y < 60;

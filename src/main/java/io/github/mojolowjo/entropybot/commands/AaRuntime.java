@@ -4397,7 +4397,7 @@ public final class AaRuntime implements JobPort {
         for (var f : io.github.mojolowjo.entropybot.aa.brain.Goals.finished(bb)) fin.add(f.key + " " + f.n);
         if (!fin.isEmpty()) out.add("finished, kept from pillaring (aa cancel <thing> lets them go): " + String.join(", ", fin));
         out.addAll(depositHeldLines());                 // parked-holds: which order holds a line's deposit
-        return "owner goals" + (out.isEmpty() ? ": none (aa want <thing> [n] [high|low] | aa build <name> here)" : " (" + out.size() + "):\n" + String.join("\n", out));
+        return "owner goals" + (out.isEmpty() ? ": none (aa want <thing> [n] [high|low])" : " (" + out.size() + "):\n" + String.join("\n", out));
     }
 
     /**

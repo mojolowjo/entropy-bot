@@ -208,7 +208,7 @@ public final class DangerMoves {
     private void hitInReach(Minecraft mc, LocalPlayer p, Entity t) {
         if (t == null || p.distanceTo(t) > ReflexRules.reach() || !Hostility.mayAttack(t)) return;
         Vec3 eye = t.getEyePosition();
-        Moves.lookAt(new double[]{eye.x, eye.y, eye.z});
+        BaritoneCar.lookAt(eye);
         if (p.getAttackStrengthScale(0f) < 0.9f) return;  // game fact: a swing at 90% attack strength or more is a full hit
         mc.gameMode.attack(p, t);
         p.swing(InteractionHand.MAIN_HAND);

@@ -172,7 +172,6 @@ commands.mobsRadius	32.0
 compact.compactR	6.0
 compact.compactSpare	2.0
 confirmGate.bigDig	1000.0
-confirmGate.maxDig	20000.0
 confirmGate.windowMs	30000.0
 cooldown.baseMs	120000.0
 cooldown.maxMs	960000.0

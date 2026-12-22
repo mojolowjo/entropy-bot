@@ -69,8 +69,8 @@ public final class ConfirmGate {
         return gate(from, line, internal, now, null, null);
     }
 
-    /** A dig box bigger than this is an error (DigCommands' own cap), said before any question. */
-    public static long maxDig() { return Tuning.l("confirmGate.maxDig"); }
+    /** A dig box bigger than this is an error (the dig limit, DigCommands.tooBig), said before any question. */
+    public static long maxDig() { return Tuning.i("dig.maxCells"); }
 
     /** Verbs whose lines only save, schedule or repeat: they never ask (their steps ask when they run, as chain steps: never). */
     static boolean neverAsks(String verb) {
@@ -149,7 +149,8 @@ public final class ConfirmGate {
     }
 
     private static String tooBig(String step) {
-        return "error: that box is too big (" + maxDig() + " blocks max)";
+        List<String> w = Texts.words(Texts.verbAndRest(step)[1].toLowerCase(Locale.ROOT));
+        return DigCommands.tooBig(digVolume(!w.isEmpty() && w.get(w.size() - 1).equals("confirm") ? w.subList(0, w.size() - 1) : w));
     }
 
     /** True while a question waits for this sender (and isn't stale). */

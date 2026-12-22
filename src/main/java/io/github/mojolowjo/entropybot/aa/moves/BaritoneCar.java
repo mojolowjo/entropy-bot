@@ -4,11 +4,13 @@ import baritone.api.BaritoneAPI;
 import baritone.api.IBaritone;
 import baritone.api.pathing.goals.Goal;
 import baritone.api.pathing.goals.GoalBlock;
+import baritone.api.utils.RotationUtils;
 import com.mojang.logging.LogUtils;
 import io.github.mojolowjo.entropybot.engine.EngineProcess;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 
 import java.util.List;
@@ -60,6 +62,17 @@ public final class BaritoneCar implements Car {
         what = "pillar to " + top[0] + " " + top[1] + " " + top[2];
         calcAtStart = engine.calcFails();
         engine.override(goal);
+    }
+
+    /** The look of an asked-for fight and of the pillar's hold: Baritone's LookBehavior, without turning the player's own camera. */
+    public static void lookAt(Vec3 at) {
+        try {
+            var ctx = b().getPlayerContext();
+            if (ctx.player() == null) return;
+            b().getLookBehavior().updateTarget(RotationUtils.calcRotationFromVec3d(ctx.playerHead(), at, ctx.playerRotations()), false);
+        } catch (RuntimeException e) {
+            LOG.warn("[entropybot] moves: look failed: {}", e.toString());
+        }
     }
 
     @Override public Status status() {

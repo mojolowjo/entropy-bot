@@ -356,7 +356,7 @@ public final class Reflexes {
     /** Backbone step 4: the asked-for fight's look through Baritone's LookBehavior. */
     private void look(Entity e) {
         var v = e.getEyePosition();
-        io.github.mojolowjo.entropybot.aa.moves.Moves.lookAt(new double[]{v.x, v.y, v.z});
+        io.github.mojolowjo.entropybot.aa.moves.BaritoneCar.lookAt(v);
     }
 
     /** Lets go of the use key the eat reflex holds (settle, the owner's stop). */

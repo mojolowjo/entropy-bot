@@ -242,7 +242,6 @@ final class TuningDefs {
         // confirmGate
         Tuning.def("confirmGate.windowMs", 30_000, "rm-constants 0.39.u2 (was ConfirmGate.WINDOW_MS)", "the window ms of ConfirmGate");
         Tuning.def("confirmGate.bigDig", 1000, "rm-constants 0.39.u2 (was ConfirmGate.BIG_DIG)", "A dig box bigger than this asks first");
-        Tuning.def("confirmGate.maxDig", 20000, "rm-constants 0.39.u2 (was ConfirmGate.MAX_DIG)", "A dig box bigger than this is an error (DigCommands' own cap), said before any question");
         // cooldown
         Tuning.def("cooldown.baseMs", 120_000, "rm-constants 0.39.u2 (was Cooldown.BASE_MS)", "the base ms of Cooldown");
         Tuning.def("cooldown.maxMs", 16 * 60_000, "rm-constants 0.39.u2 (was Cooldown.MAX_MS)", "the max ms of Cooldown");
