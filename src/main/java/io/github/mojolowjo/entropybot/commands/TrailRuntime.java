@@ -237,8 +237,10 @@ public final class TrailRuntime {
             }
             if (walk.state() != GoalWalk.State.RUNNING) {
                 var end = walk.end();
+                var again = walk.again();
+                if (again == GoalWalk.Again.WAIT) return new Tick(State.RUNNING, who + ": by the trail to " + g.at().text() + " - " + walk.waitText());
                 walk = null;
-                if (end != null && end.kind() == GoalWalk.Kind.STOPPED)      // stopped from outside: no fact about the trail, the leg starts again
+                if (again == GoalWalk.Again.START)      // stopped from outside: no fact about the trail, the leg starts again
                     return new Tick(State.RUNNING, who + ": by the trail to " + g.at().text() + " - its walk was stopped (" + end.why() + ")");
                 String why = end == null ? "it arrived beside it" : end.text();
                 return new Tick(State.BROKEN, t.breakAt(g, Trail.breakText(g.at().text(), leg, Jobs.fmt(Jobs.here(p)), why)));

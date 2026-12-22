@@ -227,7 +227,7 @@ final class DepositLeg {
         };
     }
 
-    /** D4: the walk back by the trail (Baritone goals, newest first), the next one, and whether its walk runs. */
+    /** D4: the walk back by the trail (goal walks on our nav, newest first), the next one, and whether its walk runs. */
     private TrailRuntime.Walker trail;
     private String saidTrail;
 
@@ -262,7 +262,7 @@ final class DepositLeg {
         return Car.Status.running("deposit: " + pick.why());
     }
 
-    /** D4: each trail goal walked by Baritone (GoalGetToBlock, its own path); one that ends short breaks the trail there, said (rule 7). */
+    /** D4: each trail goal walked by our nav (GoalWalk); one that ends short breaks the trail there, said (rule 7). */
     private Car.Status trailWalk(LocalPlayer p) {
         if (trail == null) { phase = Phase.CHOOSE; return Car.Status.running("deposit: no trail walk - choosing the chest"); }
         var r = trail.tick(p);
@@ -325,8 +325,10 @@ final class DepositLeg {
         }
         if (walk.state() != GoalWalk.State.RUNNING) {
             String how = walk.end() == null ? "arrived" : walk.end().text();
-            if (walk.end() != null && walk.end().kind() == GoalWalk.Kind.STOPPED) {
-                if (io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.driving()) return Car.Status.running("deposit: waiting, another walk drives (" + walk.end().why() + ")");
+            GoalWalk.Again again = walk.again();
+            if (again == GoalWalk.Again.OVER) return Car.Status.failed("deposit: the walk to the chest at " + DepositRule.at(chest) + " " + how);
+            if (again == GoalWalk.Again.WAIT) return Car.Status.running("deposit: " + walk.waitText());
+            if (again == GoalWalk.Again.START) {
                 walk = null;                                                   // stopped from outside: no failure, it starts again
                 walkStarts--;
                 return Car.Status.running("deposit: the walk to the chest at " + DepositRule.at(chest) + " starts again");

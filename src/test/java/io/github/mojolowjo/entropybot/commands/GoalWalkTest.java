@@ -31,6 +31,8 @@ class GoalWalkTest {
         @Override public Trip trip() { return trip; }
         @Override public int parts() { return 2; }
         @Override public void stop(String why) { stopped++; set(Trip.State.FAILED, Trip.Stage.STOPPED, why); }
+        String held;
+        @Override public String held() { return held; }
         @Override public long ms() { return ms; }
         @Override public int[] feet() { return feet; }
 
@@ -107,6 +109,23 @@ class GoalWalkTest {
         car.tripNo++;
         x.cancel("step over");
         assertEquals(1, car.stopped, "another walk's trip is left alone");
+    }
+
+    @Test void aStoppedWalkNeverTakesTheBodyBack() {
+        GoalWalk w = down();
+        assertEquals(GoalWalk.Again.NOT_STOPPED, w.again());
+        car.set(Trip.State.FAILED, Trip.Stage.STOPPED, "Baritone took the keys");
+        car.held = "a danger move holds the bot";
+        assertEquals(GoalWalk.Again.WAIT, w.again());
+        assertTrue(w.waitText().contains("a danger move"), w.waitText());
+        car.held = null;
+        assertEquals(GoalWalk.Again.START, w.again());
+        GoalWalk x = down();
+        car.set(Trip.State.FAILED, Trip.Stage.STOPPED, "aa nav stop");
+        assertEquals(GoalWalk.Again.OVER, x.again(), "the owner's word is final");
+        GoalWalk y = down();
+        car.set(Trip.State.FAILED, Trip.Stage.MOVE_FAILED, "fell");
+        assertEquals(GoalWalk.Again.NOT_STOPPED, y.again(), "a failure is a failure");
     }
 
     @Test void aNewWalkEndsTheOneBefore() {

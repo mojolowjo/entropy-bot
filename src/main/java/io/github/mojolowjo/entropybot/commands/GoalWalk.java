@@ -90,10 +90,15 @@ public final class GoalWalk {
         Trip trip();
         int parts();
         void stop(String why);
+        /** What holds the body now (another walk, a reflex or danger move, a Baritone job), or null: free to start. */
+        String held();
         long ms();
         /** The feet, or null with no player or level. */
         int[] feet();
     }
+
+    /** What the step does with a walk that was stopped from outside: nothing was, wait, start it again, or it is over for good. */
+    public enum Again { NOT_STOPPED, WAIT, START, OVER }
 
     private static GoalWalk current;
 
@@ -154,6 +159,19 @@ public final class GoalWalk {
 
     /** Waiting for Baritone to let go: no trip yet. */
     public boolean waiting() { return state == State.RUNNING && tripNo < 0; }
+
+    /**
+     * Whether to start this walk again: a walk stopped by another walk, a pause or a danger move is no failure, but it never
+     * takes the body from what stopped it; the owner's "aa nav stop" is final (as {@code Jobs.oursStep} has it).
+     */
+    public Again again() {
+        if (state() != State.ENDED || end.kind() != Kind.STOPPED) return Again.NOT_STOPPED;
+        if (end.why().startsWith("aa nav stop")) return Again.OVER;
+        return car.held() == null ? Again.START : Again.WAIT;
+    }
+
+    /** "waiting, another walk drives (stopped: replaced by trip x)", for the step's line while {@link Again#WAIT}. */
+    public String waitText() { return "waiting, " + car.held() + " (stopped: " + (end == null ? "-" : end.why()) + ")"; }
 
     /** Ends it STOPPED; nothing when it is over. */
     public void cancel(String why) {
@@ -250,6 +268,12 @@ public final class GoalWalk {
         @Override public Trip trip() { return DriveLive.INSTANCE.trip(); }
         @Override public int parts() { return DriveLive.INSTANCE.parts(); }
         @Override public void stop(String why) { DriveLive.INSTANCE.stopTrip(why); }
+        @Override public String held() {
+            if (DriveLive.INSTANCE.driving()) return "another walk drives";
+            if (io.github.mojolowjo.entropybot.Core.INSTANCE.reflexes.hold()) return "a danger move holds the bot";
+            String b = busy();
+            return b == null ? null : "Baritone's " + b + " drives";
+        }
         @Override public long ms() { return System.currentTimeMillis(); }
         @Override public int[] feet() {
             Minecraft mc = Minecraft.getInstance();

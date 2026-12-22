@@ -1555,6 +1555,7 @@ public final class Commands implements Chains.Env {
         if (routine == null && stepped != null) routine = stepped;
         vocab.endHold("stop");                                   // V1b
         core.reflexes.stopAttack();
+        GoalWalk.cancelRunning("stop");
         if (jobs.running()) jobs.finish("stopped");
         IBaritone mb = Jobs.baritone();
         if (mb != null) io.github.mojolowjo.entropybot.baritone.SafetyNet.cancel(mb);     // also ends a raw "b pause"

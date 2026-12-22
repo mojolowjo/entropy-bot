@@ -177,8 +177,7 @@ public final class StepHands implements Steps.Hands {
 
     /**
      * 0.39.z76 J3-mod item 0: the running step drives Baritone now - a walk whose travel job runs, an explore walking to its
-     * held target (Mining.exploreWalking), a collect / cut while its mine process is on, the band and strip walks once
-     * walking. Not: a hunt (its strike and pick-up have their own cadence), placements, strips, mines at a cell, item jobs.
+     * held target (Mining.exploreWalking), a collect / cut while its mine process is on. Not: a hunt (its strike and pick-up have their own cadence), placements, strips, mines at a cell, item jobs.
      */
     private boolean drivesCar(Step s) {
         // F3 review 2: a walk on our nav does not drive Baritone (its idle is no reason to fail); after a fallback it does
@@ -189,7 +188,7 @@ public final class StepHands implements Steps.Hands {
             case Step.ToCave t -> travel;
             case Step.ToSurface t -> travel;
             case Step.Explore k -> Mining.exploreWalking();
-            case Step.Collect k -> mining;
+            case Step.Collect k -> mining && !veinWalking;      // its first walk is a goal walk
             case Step.ChopTree t -> mining;
             case Step.KelpCut k -> mining;
             default -> false;                                    // a walk to a goal is our nav's (GoalWalk)
@@ -254,13 +253,19 @@ public final class StepHands implements Steps.Hands {
 
     /**
      * The step's walk was stopped from outside (another trip, a pause, Baritone took over): no failure of it. It starts again
-     * once nothing else walks; null: it was not stopped.
+     * once nothing else holds the bot ({@link GoalWalk#again}); null: it was not stopped.
      */
     private Car.Status goalWalkStopped(LocalPlayer p, String text) {
-        if (goalWalk == null || goalWalk.state() != GoalWalk.State.ENDED || goalWalk.end().kind() != GoalWalk.Kind.STOPPED) return null;
-        if (io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.driving()) return Car.Status.running(text + ": waiting, another walk drives (" + goalWalk.end().why() + ")");
-        goalWalk(p, goalWalk.ask(), goalWalk.label());
-        return Car.Status.running(text + ": its walk starts again (it was stopped from outside)");
+        if (goalWalk == null) return null;
+        return switch (goalWalk.again()) {
+            case NOT_STOPPED -> null;
+            case WAIT -> Car.Status.running(text + ": " + goalWalk.waitText());
+            case OVER -> Car.Status.failed(text + ": " + goalWalk.end().text());
+            case START -> {
+                goalWalk(p, goalWalk.ask(), goalWalk.label());
+                yield Car.Status.running(text + ": its walk starts again (it was stopped from outside)");
+            }
+        };
     }
 
     @Override public int[] standStart() {
@@ -537,7 +542,7 @@ public final class StepHands implements Steps.Hands {
 
     @Override public void cancel(String why) {
         try {
-            if (goalWalk != null) goalWalk.cancel(why);
+            GoalWalk.cancelRunning(why);                                         // the step's own, the deposit's or a trail leg's
             if (mining) {
                 IBaritone b = Jobs.baritone();
                 if (b != null && chopping) b.getChopProcess().cancel();
