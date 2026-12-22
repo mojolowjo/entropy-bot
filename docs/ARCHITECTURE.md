@@ -1,31 +1,65 @@
 # Architecture: the tick, the facts, the files
 
-The detail behind `CLAUDE.md`. Written 2026-10-24 for mod 0.39.z53; check the class javadocs when they disagree.
+> **How fresh is this file (2026-12-21, commit ea003bb, branch `claude/off-baritone`).**
+> **Re-checked against the code:** "The client tick", "Who may start a job", "The AA tick" (its numbered list),
+> "Movement: our own nav", "The planner and the doorway", "Baritone: what the mod still uses".
+> **NOT re-checked (October 2026 text, mod 0.39.z53 to z78, may be stale):** "Reservations ledger", "Path memory",
+> "Caves", "Where the facts come from", "Files", "Reading a run". Known to be stale in them: walks, mining, chopping and
+> the block scan are described as Baritone's; most are ours now. Strip mining's hands are gone.
+> The move off Baritone is in progress. Where this file and the code differ, the code wins.
+
+The detail behind `CLAUDE.md`. First written 2026-10-24.
 
 ## The client tick (`Core.onClientTick`, NeoForge `ClientTickEvent.Post`)
-In order, every tick unless noted:
-1. `events.setTick`, `guard.core.tick` (leases expire), `reconnect.tick` (also outside a world).
-2. `commands.tick`: PMs and `cmd.json`/fast-channel commands, the job slot (`Jobs`), `Seq` jobs (every 2 ticks),
-   chains and rules, `state.json`; **`AaRuntime.tick` every 5 ticks** (the brain; senses every 10 ticks).
-3. `reflexes.tick` unless the owner drives (`Door` scope REFLEX): air, lava, fire, creeper, hit back, eat.
-4. `ChunkPass.INSTANCE.tick`: due chunk reads, patches, the once-a-minute self-audit, file writes (background thread).
-5. `recorder.tick`, `terrain.tick`, `SafetyNet.tick`, `PolicyRuntime.tick` (the rule snapshot the pathfinder reads).
-6. Owner tools: `WindowCare`, `WatchCamera`, `TunnelView`, `SeenSampler`, `SkyScanner`, `SurfaceExport`, `PaperPlan`.
-Everything that can throw is wrapped: `Quiet.warn(site, t)` logs the first hit and every 100th.
+Before it, on `ClientTickEvent.Pre` (wired in `EntropyBot`): `NavPricing.tick` (walk prices), then `DriveLive.preTick`
+(our nav's keys, head, break and place). Blind mode and the load probe also listen there.
+
+`Core.onClientTick`, in order:
+1. `GameClock.tick`, `ClockSettings.tick`, `events.setTick`, `guard.core.tick` (leases expire), `reconnect.tick` (also
+   outside a world).
+2. `commands.tick`:
+   - the fast channel; PMs and `cmd.json` every 5 ticks; chains;
+   - `stepRun.tick` every tick: the driver-seconds count, `AirLive.tick`, then the typed steps (`Steps.tick`);
+   - **`AaRuntime.tick` every 5 ticks**, once 400 ticks have passed in the world;
+   - `jobs.tick` in the scope of the job's starter; restore, hotbar, furnace notes, `state.json`, store flushes.
+3. Out of a world: flush and forget per-world state, then return. In a new world: load the files, hook Baritone, install
+   `CostAdvisorHook`.
+4. `reflexes.tick` in Door scope REFLEX, unless the owner drives or our nav is driving. It starts nothing on its own: it
+   keeps the hurt facts, ticks `ThreatRuntime`, and runs an asked-for attack, meal or `pillar`.
+5. `TrailRuntime`, the probes, knowledge flush, `stock.json`; `ChunkPass.INSTANCE.tick`; recorder, map, POIs, mine notes.
+6. Baritone settings re-enforced every 20 ticks, `SafetyNet.tick`, `PolicyRuntime.tick` (the rule snapshot the searches
+   read).
+7. Owner tools: `WindowCare`, `WatchCamera`, `TunnelView`, `SeenSampler`, `SkyScanner`, `SurfaceExport`, `PaperPlan`.
+
+Failures are logged with a limit, never swallowed (`Quiet.warn`).
 
 ## Who may start a job (rule 6, the door)
-Only AA, the owner's own command or a true reflex. `aa/door/Door` scopes the driver; rules and routines are refused
-while AA is on. AA's own chain is named in `AaRuntime.CHAIN`; only AA starts and cancels it.
+`aa/door/Door` holds the current `Driver` scope. Drivers: `AA`, `OWNER`, `REFLEX`, `RULE`, `OTHER` (no scope). With AA
+off everything passes. With AA on only `AA`, `OWNER` and `REFLEX` pass; the rest are refused, logged and counted
+(`Door.text`). Job starts in `Jobs` (travel, restore, home, spawn, wait) ask the door. Each scope is opened by the
+caller: `AaRuntime.tick` runs as `AA`, the chain rules as `RULE`, `jobs.tick` and typed steps as whoever started them.
+AA's own chain is named by `AaRuntime.CHAIN` ("aa"); only AA starts and cancels it. `REFLEX` is now only the scope of
+the asked-for attack and meal; no reflex starts a job by itself.
 
 ## The AA tick (`AaRuntime.tick`)
-1. `sensed = SenseRuntime.sense()` every 10 ticks -> `Blackboard.in` (`Inputs`): health, food, saturation, bag, light,
-   time of day, weather, under a roof, gear tiers.
-2. Lazy facts on the blackboard (read once per pick, cached briefly): `NeedChain.WORLD_FACT` (`needWorld()`),
-   `FoodOptions.FACTS` (`foodFacts()`), `Goals.NOT_READY_FACT` (why the senses are not ready yet).
-3. `Brain.tick`: the task stack (orders in the order given, a helper at a step end, the death line), the stuck watchdog, `Failures`.
-4. A running task is its typed `Steps` run (`stepRun`), followed every tick; its end (DONE / FAILED with stage and
-   reason) is a `FactChange` the brain re-plans on.
-5. Files under `<game dir>/entropybot/aa/`: the snapshot and decision logs; `aa-debug.log` for `aa debug want`.
+Runs about 4 times a second, only while AA is on. Errors are caught; too many in a minute turn AA off and say so.
+1. No world: forget the planner's requests and per-world holds. Dead: halt the brain's task, respawn, return.
+2. `sensed = c.senses.sense()` every 10 client ticks -> `Blackboard.in` (`Inputs`). The bag's junk is held as throwaway.
+3. Facts: `brainFacts` (the tech tree is built off the tick; until it is in, the tick stands and says so), then
+   `goalsTick` (order ends, parks, deposits) and `caveTick`. The planner's world (`NeedChain.WORLD_FACT`), food facts
+   (`FoodOptions.FACTS`) and "why not ready" (`Goals.NOT_READY_FACT`) are lazy suppliers.
+4. `tree.tick(bb)`: `AaTree` is a thin root; its content is `Brain`. Each brain tick:
+   - the death line first (`DeathLine`: lava, fire, fall, unexplained heart loss). It may push the "get safe" helper over
+     a running step. Air is not on this line any more;
+   - if no helper is up and a step has ended: `FoodForecast`, then `HeartForecast` and `ToolForecast` may push one helper
+     (get food or eat, heal, a new pickaxe);
+   - then the orders in the order given (`TaskStack`). The first that runs or succeeds wins the tick. An order cut many
+     times with nothing gained is rested (`CutCounter`). A watchdog in `Brain` catches a step that makes no progress.
+5. After the tree: swim watch, re-plan checks, landed walk prices and planner answers (`pathLandedTick`), newly seen
+   sources (`seenTick`), slow mode, the snapshot files under `<game dir>/entropybot/aa/`.
+
+The typed steps themselves tick every client tick in `StepRun`, not here. `aa pause` / `aa resume` hold the whole chain,
+`aa skip` drops the head order. `aa why`, `aa status` and `aa debug want <item>` show the live decision.
 
 ### Reservations ledger (D1)
 The run's counted reserves (`aa/moves/Reservations`: per remaining step its crafts' inputs, places, fuel ticks, plus the
@@ -226,6 +260,51 @@ job-silent-end-fact (run 3 w005, w025): a place-near the monitor ends is the pla
 (`NeedChain.trunksHeld`, inside `spotHeld`: the tree is the known log spots reached from the held cut by a 26-neighbour flood over the planner's own log spots, no world read (the live lookup answers only the nearest spot, so `NeedChain.treeCells` asks it again with a skip of every reached or non-touching spot until no new touching log comes back; the worker's frozen copy ignores the skip and adds nothing), so a 2x2 trunk is one tree and a neighbour tree whose logs do not touch is not; the held cut cells read once per world by `NeedChain.heldCuts`), so the next plan takes another tree; job-hold-sight (worlds run 4 w037, w039): a cut that got nothing with the feet under ground (`Jobs.underGround`, the planner's `Surface.under`) is the place's fact, "cut from x y z" (`ChopEnd.zeroGot` -> `FactChange.cutFrom`, `FactChange.ownSourceKey`), never "cut at": no tree is held, the fact is held by distance (`NeedChain.cutFromHere`, heldNear; the world fact by WorldFacts' band) and the next plan prices the cut with the way up first (`NeedChain.upThenCut`: `surfaceWalk`, else `climbUp`, then Baritone's estimate from the surface cell, `PathPrice.estimateFrom`, at least the straight metres); with the feet on the surface the fact says nothing and the cut is the plain walk (a shallow dig or a ravine's rim inside failures.moved of the failed cell refuses no tree);
 the key and its lift (distance, WorldFacts) are the run's own.
 
+## Movement: our own nav (`nav/`, `ghost/`)
+The search, move costs and block rules were lifted from Baritone 1.11.3 and our fork (LGPL-3 headers kept).
+- **Search:** `nav/search/AStarPathFinder` with the goals in `nav/search/goals`. It reads a `SearchContext` (settings,
+  world view, a copy of the body) so it can run off the game thread.
+- **Moves:** cost classes in `nav/moves/` (traverse, diagonal, ascend, descend, downward, pillar, parkour, diagonal jump).
+- **Rules:** `nav/rules/BlockRules`; the guard's prices enter through `CostAdvisorHook.Ours` (a `CostAdvisor`).
+  `nav/drive/WalkRules` is the ONE place the pricing search and the walking search get their rules (`OneContextTest`).
+- **Air:** every route is checked against the breath (`nav/search/Breath`, `AirBudget`, `nav.airBudget`).
+- **Drive:** `DriveLive` holds the trip; `LiveRoute` plans it, `RouteSearch` runs the search off the game thread;
+  `Pilot` and `MoveDriver` drive it move by move (keys, look, break, place). A failed move plans again (`nav.retries`).
+  `Plugs` / `PlugPlan` plug a water source in the way (`nav.plug`).
+- **Ghost:** `ghost/GhostPlayer` is a throwaway copy of the player stepped by the game's own physics. `RouteCheck` flies
+  a part on it first; report only (`ghost.check`).
+- **Steer:** in water or off the route, `nav/steer/Steerer` tries key choices on ghosts and keeps the best (`steer.on`).
+- **Price:** `NavPricing` runs `nav/price/PriceQueue` on its own threads; `NavPricedPath` puts it under `LivePathPrice`
+  (`nav.price` 1; 0 = the fork's prices). `PricedWalks` counts priced walks that then found no route.
+
+**Who drives a walk.** A travel job (`Jobs.startTravel`) to a cell is a trip on `DriveLive.startTrip`; to a column it is
+a `GoalWalk`. Steps and older jobs use `GoalWalk` (one walk to one goal, with a typed end; it never falls back to
+Baritone). `WalkTries` says what an end means for the place; `HuntChase` is the hunt's walk. While Baritone still has
+control, `GoalWalk` waits a short time for it to let go.
+
+**Taking blocks** is ours too: `TakeBlocks` (`take/TakePlan`, `DropPlan`, `TakeFails`) breaks a tree, vein, patch or
+list of cells and picks up the drops. `VeinMine` and `SmallDig` use it. Block search: `nav/world/BlockScan`.
+
+Settings are the `nav.*`, `steer.*` and `ghost.*` entries in `TuningDefs`. Test verbs: `aa nav ...`. Failed trips are
+logged to `nav-failures.jsonl`.
+
+## The planner and the doorway
+- **Background planner.** `PlannerWorker` resolves one request at a time on a daemon thread, from a snapshot of the
+  facts (`PlannerSnapshot`). It never touches the level, the player or Baritone. `PlannerPort` is the client tick's
+  side: it posts the path asks, checks each result and applies it.
+- **Kept answers.** A trip's answer is kept and judged again when facts change. A request that failed forgets the kept
+  trip (`BatchWay.forget`), so the next ask really reaches the planner.
+- **Take if it works** (`planner.takeIfWorks` 1). `AnswerWorks` asks: do the cells the steps name still hold what was
+  seen there, does the bag cover the steps, is every walk still possible? If yes the answer is taken, whatever else moved.
+  `FactKinds` still sorts each changed fact by kind for the counts and for the older rule (setting 0).
+- **One doorway** (`planner.oneDoor` 1). The running plan is not looked at again on every change. A landed walk price
+  opens the door only while the step waits for it (`Steps.walkPriceLanded`, called from `AaRuntime.pathLandedTick`).
+- **Offers.** A better plan for a running order is an offer. Moved facts ask the planner again only at a step end, on
+  news, or every `planner.offerEveryS` seconds (`PlannerPort.paceCause`). A taken offer is logged ("took the offer").
+- **Recipe map.** `craft/map` builds every item's cheapest way bottom-up off the game thread; `RecipeMaps` trims the
+  recipes the planner tries (`recipeMap.on`).
+- **Log lines:** "door: <cause> -> ...", "planner asked again:", "planner counts:".
+
 ## Where the facts come from
 | Fact | Class | Game API or file |
 |---|---|---|
@@ -286,16 +365,25 @@ the key and its lift (distance, WorldFacts) are the run's own.
 | hostiles and their reach | `threat/ThreatRuntime`, `ReachCache` | entity list, collision shapes, line of sight |
 | the owner's position and actions | `OwnerFix` (via `entropybot/owner.json`) | written by the dashboard from the companion mod |
 
-## Baritone: the fork's surface the mod uses
-`IChopProcess` (a whole tree), `IInteractProcess` (use a block: stand, face, click), `IBuilderProcess.placeNear` / `placeStation` (D14) /
-`buildLeg` (one-block or few-block schematics), `IBurrowProcess` (dig down, dig in, `startJob` for a job's hands),
-`IPricedPath` / `IPathCost` (A* cost without moving), `CostAdvisor` (the policy's prices inside A*), `RunLease` /
-`IRunThrowaway` (per-run break/place/throwaway settings; the mod never sets `allowBreak`/`allowPlace` itself),
-`DigDownGoal`, `GoalReachBlock`. Full table: `..\minecraft-bot\docs\FORK_API.md`. Stock Baritone used as is:
-`MineProcess`, `ExploreProcess`, `CustomGoalProcess`, `LookBehavior`, the cached world.
+## Baritone: what the mod still uses (commit ea003bb, move in progress)
+The fork jar (`libs/*-entropy.jar`) is still required to compile and run. Raw Baritone commands, the walk fallback, big
+builds, house, schematics, strip mining's hands and the step kinds Shelter, Burrow, Flee and Pillar are gone.
 
-The mod's one Baritone process is `engine/EngineProcess` (priority -0.5): a reflex goal saves and restores the job's
-goal. Three mixins touch Baritone: `GuardMixinCalculationContext` (break/place cost fallback), `FarmlandMixinPrecomputedData`.
+**Still done by Baritone:**
+| Job | Where | Fork surface |
+|---|---|---|
+| Placing blocks and stations, using a station or chest, "dig these cells then click" | `aa/moves/BaritoneHand` behind `JobHands` (steps, crafting, storage, sleep, shelter, deposit, clearing, restore, farm planting) | `IBuilderProcess` legs, `IInteractProcess`, `IBurrowProcess` |
+| A few walks: restore's walk to a block, the hunt's walk over to drops | `commands/RestoreRun`, `commands/StepHands` | `CustomGoalProcess` |
+| Closing on an asked-for attack target; the owner's `pillar` | `engine/Reflexes`, `aa/moves/BaritoneCar` | `engine/EngineProcess` (the mod's one `IBaritoneProcess`) |
+| Looking | `BaritoneCar.face`, `BaritoneHand`, `commands/MainStationsLive` | `LookBehavior`, `RotationUtils` |
+| Throwaway blocks and item reserves | `engine/RunThrowaway`; `Steps`, `NeedChain`, `DepositRule` | `IRunThrowaway`, `Reserves` |
+| Walk prices only with `nav.price` 0 (or `pricedPath.on` 0) | `commands/LivePathPrice` (its goal keys are still Baritone `Goal` types) | `IPricedPath`, `IPathCost` |
+
+**Still hooked:** settings (`BaritoneHook`, `SafetyNet`, `ClockSettings`; only `BaritoneHook` may write a setting by
+name, `NoBaritoneSettingsTest`), path events, idle and cancel checks (`Jobs.idle`, status lines, probes), and the guard
+inside its search: `CostAdvisorHook.Direct`, `GuardMixinCalculationContext`, `FarmlandMixinPrecomputedData`.
+
+**No longer called:** Baritone's mine, vein, chop and pickup (follow) processes, and its block scanner.
 
 ## Files under `<game dir>/entropybot/`
 `state.json`, `cmd.json` (the bridge; the fast channel replaces polling), `fast.json` (path of the key file, never the
