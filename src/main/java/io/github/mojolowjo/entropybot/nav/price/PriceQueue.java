@@ -179,8 +179,8 @@ public final class PriceQueue implements IPricedPath {
 
     // ---- todo 8: the running walk's price counts down ----
 
-    /** Why the running walk was searched again: off its route, a block ahead changed, the air, a bad stretch, anything else. */
-    enum Cause { OFF_ROUTE, BLOCK, AIR, BAD_STRETCH, OTHER }
+    /** Why the running walk was searched again: off its route, a block ahead changed, the air, a bad stretch, a move that failed, anything else. */
+    enum Cause { OFF_ROUTE, BLOCK, AIR, BAD_STRETCH, MOVE_FAILED, OTHER }
 
     private final long[] again = new long[Cause.values().length];
     private long countedDown, routesTaken;
@@ -188,7 +188,8 @@ public final class PriceQueue implements IPricedPath {
 
     static Cause cause(String why) {
         return why.startsWith("left the path") ? Cause.OFF_ROUTE : why.startsWith("block changed") ? Cause.BLOCK
-                : why.startsWith("air: ") ? Cause.AIR : why.startsWith("bad stretch") ? Cause.BAD_STRETCH : Cause.OTHER;
+                : why.startsWith("air: ") ? Cause.AIR : why.startsWith("bad stretch") ? Cause.BAD_STRETCH
+                : why.startsWith("move failed") ? Cause.MOVE_FAILED : Cause.OTHER;
     }
 
     private void searchedAgain(Goal goal, String why) {
@@ -196,16 +197,24 @@ public final class PriceQueue implements IPricedPath {
         world.say("nav pricing: the running walk to " + goal + " is searched again: " + why);
     }
 
-    /** "the running walk's price counted down 310 times, searched again 4 (off route 2, block 1, air 0, bad stretch 0, other 1), took the walk's own route 3". */
+    /** "the running walk's price counted down 310 times, searched again 4 (off route 2, block 1, air 0, bad stretch 0, move failed 0, other 1), took the walk's own route 3". */
     public String countdownStatus() {
         long all = 0;
         for (long n : again) all += n;
         return "the running walk's price counted down " + countedDown + " times, searched again " + all + " (off route " + again[0] + ", block " + again[1]
-                + ", air " + again[2] + ", bad stretch " + again[3] + ", other " + again[4] + "), took the walk's own route " + routesTaken;
+                + ", air " + again[2] + ", bad stretch " + again[3] + ", move failed " + again[4] + ", other " + again[5] + "), took the walk's own route " + routesTaken;
     }
 
     /** Times the running walk was searched again for {@code c}. */
     long searchedAgain(Cause c) { return again[c.ordinal()]; }
+
+    /** todo 8: a move of the walk to {@code goal} failed: its kept way is no price any more. False: none was kept. Game thread. */
+    public boolean moveFailed(Goal goal, String why) {
+        gameThread("moveFailed");
+        if (goal == null || !memory.dropFor(goal, "move failed: " + why)) return false;
+        if (memory.isRunningGoal(goal)) searchedAgain(goal, "move failed: " + why);
+        return true;
+    }
 
     /** Off-baritone step 3: why the air of now does not cover the kept way from cell {@code index} on, or null. */
     private String airShort(Goal goal, int index) {
@@ -589,6 +598,7 @@ public final class PriceQueue implements IPricedPath {
         for (PriceRun r : landed) {
             land(r);
         }
+        if (tick % 5 == 0 && world.offRouteBlocks() > 0 && world.start() != null) memory.backBeside(PathBuild.cell(world.start()));
         pumpQueue();
     }
 

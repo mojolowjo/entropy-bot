@@ -161,6 +161,47 @@ class PriceCountdownTest {
         assertEquals(80, m.ask("G", beside, LIM).answer().ticks, 1e-9, "asked again: the same");
     }
 
+    /** Out along z 0 and back along z 1: a push onto the way back is no short cut. */
+    @Test void thePassOneRowOverIsNotJumpedTo() {
+        List<PathMemory.Cell> cells = new ArrayList<>();
+        for (int x = 0; x <= 10; x++) cells.add(new PathMemory.Cell(x, 60, 0));
+        for (int x = 10; x >= 0; x--) cells.add(new PathMemory.Cell(x, 60, 1));
+        double[] cum = new double[cells.size()];
+        List<Set<PathMemory.Cell>> valid = new ArrayList<>();
+        for (int i = 1; i < cum.length; i++) {
+            cum[i] = 10 * i;
+            valid.add(Set.of(cells.get(i - 1), cells.get(i)));
+        }
+        PathMemory<String, Object, String> m = new PathMemory<>();
+        m.runningGoal("G");
+        m.countdown(3, 20);
+        var stamp = new PathMemory.Stamp(Map.of(), Map.of(), Map.of());
+        m.keep("G", IPathCost.Answer.complete(210), new PathMemory.Path<String>(cells, cum, valid, new HashMap<>()), cells.get(0), "w", stamp, 0, null);
+        var pushed = new PathMemory.Now<String>(new PathMemory.Cell(2, 60, 1), false, "w", () -> stamp, 1, () -> null);
+        assertEquals(190, m.ask("G", pushed, LIM).answer().ticks, 1e-9);
+    }
+
+    @Test void aFailedMoveEndsThePrice() {
+        walking();
+        assertTrue(q.moveFailed(G, "left the diagonal's cells"));
+        assertEquals(1, q.searchedAgain(PriceQueue.Cause.MOVE_FAILED));
+        assertFalse(q.price(G, LIM).isDone());
+        assertFalse(q.moveFailed(new GoalBlock(9, 64, 9), "x"), "nothing kept");
+    }
+
+    @Test void backBesideThePathEndsTheTimeOffIt() {
+        walking();
+        at(10, 0);
+        ask();
+        at(10, 5);
+        assertTrue(q.price(G, LIM).isDone());
+        at(12, 0);
+        for (int i = 0; i < 30; i++) q.tick();
+        at(12, 5);
+        assertTrue(q.price(G, LIM).isDone(), "off it again: its own second starts");
+        assertEquals(1, searches());
+    }
+
     // ---- the walk's own route is its price ----
 
     private Path search(BetterBlockPos from, double[][] along) {

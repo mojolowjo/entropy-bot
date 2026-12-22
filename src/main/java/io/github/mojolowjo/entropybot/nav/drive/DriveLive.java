@@ -1095,6 +1095,7 @@ public final class DriveLive {
             letGo(mc);                                                         // review: the old hand wish, sprint and break end too
             LOG.info("[entropybot] nav failure (move failed, planning again {} of {}): {} - {}", retries, io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.retries"), trip.name(), why);
             say(act.ended() + " - planning again from here (" + retries + " of " + io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.retries") + ")");
+            if (priced(ask)) NavPricing.INSTANCE.moveFailed(ask.first(), why);
             plan(p, true, false);
             if (!pilot.driving()) {
                 letGo(mc);
@@ -1102,6 +1103,9 @@ public final class DriveLive {
             return;
         }
         if (act.ended() != null) {
+            if (!act.ok() && !Pilot.letGo(act.ended()) && priced(ask)) {
+                NavPricing.INSTANCE.moveFailed(ask.first(), act.ended().substring(Math.max(0, act.ended().indexOf(": ") + 2)));
+            }
             check.realEnded(act.ok() ? io.github.mojolowjo.entropybot.nav.check.CheckBook.Real.ARRIVED
                             : Pilot.letGo(act.ended()) ? io.github.mojolowjo.entropybot.nav.check.CheckBook.Real.UNKNOWN   // PR 6 review: not the route's fault
                             : io.github.mojolowjo.entropybot.nav.check.CheckBook.Real.FAILED,

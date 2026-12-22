@@ -133,6 +133,11 @@ public final class NavPricing {
         if (stamp != null && queue().walked(goal, route, along, stamp)) LOG.info("[entropybot] nav pricing: the walk to {} is priced by its own route now", goal);
     }
 
+    /** todo 8: a move of the trip to {@code goal} failed: the way it was priced by is no price any more. */
+    void moveFailed(Goal goal, String why) {
+        if (queue != null && Tuning.i("nav.priceCountdown") != 0) queue.moveFailed(goal, why);
+    }
+
     /** A trip to {@code goal} arrived: its kept path is saved as a route. */
     void arrived(Goal goal) {
         if (queue != null) queue.walkEnded(goal);
