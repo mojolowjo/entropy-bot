@@ -166,6 +166,7 @@ public final class ShelterJob {
     private static void end(State s) {
         try { s.leases.releaseAll(); } catch (RuntimeException caught) { Quiet.warn("ShelterJob.end failed, carrying on with the fallback", caught); }
         io.github.mojolowjo.entropybot.aa.moves.JobHands.get().stop("the shelter ended");
+        if (s.walk != null) s.walk.cancel("the shelter ended");
         if (current == s) current = null;
     }
 

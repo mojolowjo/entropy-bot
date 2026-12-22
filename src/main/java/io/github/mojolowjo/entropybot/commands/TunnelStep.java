@@ -246,6 +246,7 @@ final class TunnelStep {
                     capGoal(s, lv, me);
                     return walkGoal(s, p);
                 }
+                case OVER -> { return end(p, false, "tunnel " + s.h.name() + ": " + s.walk.end().text()); }   // the owner's "aa nav stop": no fact about the heading
                 default -> { }
             }
         }

@@ -2981,7 +2981,10 @@ public final class StepHands implements Steps.Hands {
             boolean going = goalWalk != null && goalWalk.going();
             switch (chase.next(best.getId(), new int[]{best.getBlockX(), best.getBlockY(), best.getBlockZ()}, going, goalWalk == null || goalWalk.end() == null ? null : goalWalk.end().text())) {
                 case ASK -> goalWalk(p, GoalWalk.Ask.to(new io.github.mojolowjo.entropybot.nav.search.goals.GoalNear(best.blockPosition(), chase.near())), "to a " + name);
-                case SKIP -> LOG.info("[entropybot] steps: hunt: the {} at {} is left out{}", name, Jobs.fmt(new int[]{best.getBlockX(), best.getBlockY(), best.getBlockZ()}), chase.words());
+                case SKIP -> {
+                    goalWalk = null;
+                    LOG.info("[entropybot] steps: hunt: the {} at {} is left out{}", name, Jobs.fmt(new int[]{best.getBlockX(), best.getBlockY(), best.getBlockZ()}), chase.words());
+                }
                 case GO_ON -> { }
             }
             return Car.Status.running(huntWhy = "walking to a " + name + " " + Math.round(bestD) + " away");
