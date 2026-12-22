@@ -1,10 +1,12 @@
-package io.github.mojolowjo.entropybot.nav.rules;
+package io.github.mojolowjo.entropybot.nav.forkjar;
 
 import baritone.Baritone;
 import baritone.api.Settings;
 import baritone.pathing.movement.CalculationContext;
 import baritone.utils.BlockStateInterface;
 import io.github.mojolowjo.entropybot.nav.config.NavConfig;
+import io.github.mojolowjo.entropybot.nav.rules.SearchContext;
+import io.github.mojolowjo.entropybot.nav.rules.ToolSet;
 import io.github.mojolowjo.entropybot.nav.world.BlockView;
 import io.github.mojolowjo.entropybot.sim.SimSearch;
 import java.lang.reflect.Constructor;
@@ -85,7 +87,7 @@ public final class ForkMirror {
         set(c, "hasThrowaway", ours.hasThrowaway);
         set(c, "hasWaterBucket", ours.hasWaterBucket);
         set(c, "canSprint", ours.canSprint);
-        set(c, "placeBlockCost", ours.placeBlockCost);
+        set(c, "placeBlockCost", ours.config.placing().blockPlacementPenalty());
         set(c, "allowBreak", ours.allowBreak);
         set(c, "allowBreakAnyway", new ArrayList<>(ours.allowBreakAnyway));
         set(c, "allowParkour", ours.allowParkour);
