@@ -134,7 +134,7 @@ public final class ParkourCost implements ActionCosts {
             BlockState landingOn = context.bsi.get0(destX, y - 1, destZ);
             // farmland needs to be canWalkOn otherwise farm can never work at all, but we want to specifically disallow ending a jump on farmland haha
             // frostwalker works here because we can't jump from possibly unfrozen water
-            if ((landingOn.getBlock() != Blocks.FARMLAND && BlockRules.canWalkOn(context, destX, y - 1, destZ, landingOn))
+            if ((!(landingOn.getBlock() instanceof net.minecraft.world.level.block.FarmBlock) && BlockRules.canWalkOn(context, destX, y - 1, destZ, landingOn))
                     || (Math.min(16, context.frostWalker + 2) >= i && BlockRules.canUseFrostWalker(context, landingOn))
             ) {
                 if (checkOvershootSafety(context, destX + xDiff, y, destZ + zDiff) && (i < 5 || !context.isSearchStart(x, y, z) && runUp(context, x - xDiff, y, z - zDiff) && runUp(context, x - 2 * xDiff, y, z - 2 * zDiff))) {

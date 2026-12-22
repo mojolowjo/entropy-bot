@@ -4,8 +4,8 @@ import io.github.mojolowjo.entropybot.Quiet;
 
 import baritone.api.BaritoneAPI;
 import baritone.api.IBaritone;
-import baritone.api.pathing.goals.GoalBlock;
-import baritone.api.pathing.goals.GoalNear;
+import io.github.mojolowjo.entropybot.commands.GoalWalk;
+import io.github.mojolowjo.entropybot.nav.search.goals.GoalNear;
 import io.github.mojolowjo.entropybot.gui.Gui;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -135,6 +135,7 @@ public final class McFarmWorld implements FarmWorld {
     @Override public Map<String, Integer> inventory() { return Gui.inventory(p); }
 
     @Override public boolean pathing() {
+        if (GoalWalk.running() != null) return true;
         IBaritone b = baritone();
         return b != null && (b.getPathingBehavior().isPathing() || b.getPathingControlManager().mostRecentInControl().isPresent());
     }
@@ -164,6 +165,7 @@ public final class McFarmWorld implements FarmWorld {
     public void apply(FarmRound.Effect fx) {
         if (fx instanceof FarmRound.Walk w) walk(w);
         else if (fx instanceof FarmRound.CancelWalk) {
+            GoalWalk.cancelRunning("the farm's walk is over");
             IBaritone b = baritone();
             if (b != null) b.getPathingBehavior().cancelEverything();
         } else if (fx instanceof FarmRound.Use u) {
@@ -186,10 +188,9 @@ public final class McFarmWorld implements FarmWorld {
     }
 
     public void walk(FarmRound.Walk w) {
-        IBaritone b = baritone();
-        if (b == null) return;
         BlockPos pos = new BlockPos(w.x(), w.y(), w.z());
-        b.getCustomGoalProcess().setGoalAndPath(w.range() == 0 ? new GoalBlock(pos) : new GoalNear(pos, w.range()));
+        // breaking and placing off: never through a crop bed
+        GoalWalk.start(p, (w.range() == 0 ? GoalWalk.Ask.into(pos) : GoalWalk.Ask.to(new GoalNear(pos, w.range()))).hands(false, false), "farm");
     }
 
     /** Selects a hotbar slot, or SWAP-clicks a bag slot into the selected hotbar slot. */

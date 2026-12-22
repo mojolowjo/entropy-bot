@@ -1,5 +1,7 @@
 package io.github.mojolowjo.entropybot.nav.moves;
 
+import org.junit.jupiter.api.AfterEach;
+import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -198,8 +200,18 @@ public class MovesMatchForkTest {
                 List.of(MoveCatalog.values()).subList(FORK_MOVES, MoveCatalog.values().length).toString());
     }
 
+    @AfterEach
+    void tuned() { Tuning.reset(); }
+
+    @Test
+    void landingOnACropBedCostsMore_walkingOnItDoesNot() {
+        assertEquals(Tuning.get("nav.trampleTicks"), BlockRules.landing(Blocks.FARMLAND.defaultBlockState()));
+        assertEquals(0, BlockRules.landing(Blocks.DIRT.defaultBlockState()));
+    }
+
     @Test
     void everyMovePricesAsTheFork() throws Exception {
+        Tuning.set("nav.trampleTicks", 0);                 // on purpose (off-baritone 2g): the fork lands on a crop bed for nothing
         long[] finite = {0};
         ForkPhoto.compare("moves", names(), out -> ask(MovesMatchForkTest::ours, (key, answers) -> {
             for (String a : answers) if (Double.parseDouble(a.substring(a.indexOf('|') + 1)) < ActionCosts.COST_INF) finite[0]++;

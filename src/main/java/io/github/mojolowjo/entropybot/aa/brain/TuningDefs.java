@@ -350,7 +350,6 @@ final class TuningDefs {
         // fishing
         Tuning.def("fishing.idleEnd", 60 * 20, "rm-constants 0.39.u2 (was Fishing.IDLE_END)", "the idle end of Fishing");
         Tuning.def("fishing.maxWalks", 4, "rm-constants 0.39.u2 (was Fishing.MAX_WALKS)", "the max walks of Fishing");
-        Tuning.def("fishing.walkTicks", 60, "rm-final 0.39.u3 (was an inline literal in Fishing)", "ticks the fish step gives Baritone to walk to the water before it looks again");
         Tuning.def("fishing.idleRecheck", 100, "rm-final 0.39.u3 (was an inline literal in Fishing)", "ticks between two looks for water when none is in reach");
         Tuning.def("fishing.handRetry", 20, "rm-final 0.39.u3 (was an inline literal in Fishing)", "ticks before the rod is tried to the hand again");
         Tuning.def("fishing.aimTicks", 5, "rm-final 0.39.u3 (was an inline literal in Fishing)", "ticks the camera gets to turn before a cast, and between a reel and the next step");
@@ -435,7 +434,6 @@ final class TuningDefs {
         Tuning.def("jobPort.noProgressMs", 180_000, "rm-constants 0.39.u2 (was JobPort.NO_PROGRESS_MS)", "the no progress ms of JobPort");
         Tuning.def("jobPort.maxMs", 60 * 60_000, "rm-constants 0.39.u2 (was JobPort.MAX_MS)", "the max ms of JobPort");
         // jobs
-        Tuning.def("jobs.travelFails", 3, "rm-constants 0.39.u2 (was Jobs.TRAVEL_FAILS)", "the travel fails of Jobs");
         // kelpRules
         Tuning.def("kelpRules.defaultN", 8, "rm-constants 0.39.u2 (was KelpRules.DEFAULT_N)", "the default n of KelpRules");
         // kelping
@@ -830,7 +828,6 @@ final class TuningDefs {
         Tuning.def("hitWatch.saveEveryMs", 10_000, "rm-constants 0.39.u2 (inline literal in HitWatch)", "milliseconds between two saves of the damage table");
         Tuning.def("jobs.followFixMs", 1500, "rm-constants 0.39.u2 (inline literal in Jobs)", "milliseconds between two follow fixes");
         Tuning.def("jobs.homeDistSq", 64, "rm-constants 0.39.u2 (inline literal in Jobs)", "squared blocks within which the bot counts as home (8 blocks)");
-        Tuning.def("jobs.startWaitTicks", 40, "rm-constants 0.39.u2 (inline literal in Jobs)", "ticks a job gives its first event");
         Tuning.def("jobs.stepGapTicks", 40, "rm-constants 0.39.u2 (inline literal in Jobs)", "ticks since the last step after which a job counts as idle");
         Tuning.def("lootBook.minChance", 0.01, "rm-constants 0.39.u2 (inline literal in LootBook)", "a player-drop chance under this is left out of the book");
         Tuning.def("miningTiers.swordBase", 3, "rm-constants 0.39.u2 (inline literal in MiningTiers)", "attack points below a sword hit that the weapon tier subtracts");
@@ -945,10 +942,10 @@ final class TuningDefs {
         Tuning.def("ghost.msPerTick", 2, "dry-run plan (m0j 2026-11-26: under 2 ms per game tick on average)", "milliseconds of ghost work one game tick may spend; it stops at the first step past it");
         Tuning.def("ghost.deadlineTicks", 40, "dry-run package 3, a guess (2 s: a part is usually still being walked)", "game ticks a part may wait for the ghost's verdict before it is marked unchecked (never pass)");
         // ghost steering S1 (plan to-do/nav-steer.md, m0j 2026-11-27: "do what you think makes sense"); first guesses, set by the S4 water course
-        Tuning.def("nav.front", 1, "front door F3 (m0j 2026-11-28: every walk through our own route and steering, Baritone behind a switch)", "1: a travel walk to a fixed cell (goto, come, home on foot, AA's walk steps) is driven by our nav, walk only; 0: Baritone drives every walk as before");
         Tuning.def("nav.price", 1, "todo 2 (m0j 2026-12-21: go for the pricing switch; games 2026-12-16: our nav 'no route' 32, 106, 130 times on walks Baritone had priced)", "1: a walk to stand by a cell is priced by our own nav, with the rules that walk it, and a trip to a station or to within some blocks walks the priced path (one to an exact cell searches its own way); 0: Baritone prices every walk");
         Tuning.def("nav.searchMs", 1000, "off-baritone step 1d (the walk's own search ran on the game thread with 200 ms; the price's has 1000)", "milliseconds a walk's own route search runs before it takes the part it has (off the game thread; the price search's own limit)");
         Tuning.def("nav.searchFailMs", 2000, "off-baritone step 1d (was 1000 ms on the game thread)", "milliseconds a walk's own route search runs when it has no part of a way yet (the price search's own limit)");
+        Tuning.def("nav.trampleTicks", 60, "off-baritone 2g (a guess: about 13 blocks of walking round)", "ticks a route pays for landing on a crop bed from a block or more above, which tramples it");
         Tuning.def("nav.inGoalArrives", 1, "todo 2 (armor game 2026-12-21 10:04:46: 'no route (success_to_goal, 0 ms)' five times, the bot already standing in the walk's goal; each one failed the step and held the target)", "1: a trip that starts inside its goal has arrived; 0: it ends 'no route', as before");
         Tuning.def("nav.parkour", 1, "front door, gap jumps (m0j 2026-11-28: the gap lanes fell back to Baritone)", "1: our nav's walks jump gaps (up to 3 air cells with a sprint, as the fork's parkour; never placing mid-jump); 0: walks go round or fall back");
         Tuning.def("nav.longJump", 0, "4-block jumps (m0j 2026-11-29: curious about 4 block jumps; off by default: 8 of 10 landed in cloud lane 12, the take-off depends on where the last ground tick falls)", "1: with nav.parkour on, our walks also jump a 4-air gap (a sprint jump off the last sliver of the block, the longest flat jump in vanilla); 0: at most 3 air, as the fork");

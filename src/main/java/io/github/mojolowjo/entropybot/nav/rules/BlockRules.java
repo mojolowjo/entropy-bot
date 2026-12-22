@@ -19,6 +19,7 @@
 
 package io.github.mojolowjo.entropybot.nav.rules;
 
+import io.github.mojolowjo.entropybot.baritone.ModdedSolids;
 import io.github.mojolowjo.entropybot.nav.config.NavConfig;
 import io.github.mojolowjo.entropybot.nav.cost.ActionCosts;
 import io.github.mojolowjo.entropybot.nav.util.Ternary;
@@ -261,7 +262,7 @@ public final class BlockRules implements ActionCosts {
             return NO;
         }
         if (state.isPathfindable(PathComputationType.LAND)) {
-            return YES;
+            return ModdedSolids.solid(state) ? NO : YES;                       // off-baritone 2g: a mod's pedestal is not walked through
         } else {
             return NO;
         }
@@ -368,7 +369,7 @@ public final class BlockRules implements ActionCosts {
         // door, fence gate, liquid, trapdoor have been accounted for, nothing else uses the world or pos parameters
         // at least in 1.12.2 vanilla, that is.....
         if (state.isPathfindable(PathComputationType.LAND)) {
-            return YES;
+            return ModdedSolids.solid(state) ? NO : YES;                       // off-baritone 2g: a mod's pedestal is not walked through
         } else {
             return NO;
         }
@@ -493,6 +494,14 @@ public final class BlockRules implements ActionCosts {
         return canWalkOnPosition(bsi, x, y, z, state);
     }
 
+    /**
+     * Off-baritone 2g: what landing on this floor from a block or more above costs on top of the fall: a crop bed is trampled
+     * by it (level walking never does), so the way round is taken unless it is longer than nav.trampleTicks.
+     */
+    public static double landing(BlockState floor) {
+        return floor.getBlock() instanceof FarmBlock ? io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.trampleTicks") : 0;
+    }
+
     public Ternary canWalkOnBlockState(BlockState state) {
         Block block = state.getBlock();
         if (isBlockNormalCube(state) && (block != Blocks.MAGMA_BLOCK || moves.allowWalkOnMagmaBlocks()) && block != Blocks.BUBBLE_COLUMN && block != Blocks.HONEY_BLOCK) {
@@ -504,7 +513,7 @@ public final class BlockRules implements ActionCosts {
         if (block == Blocks.LADDER || (isClimbable(block) && moves.allowVines() && (block != Blocks.SCAFFOLDING || FluidFlags.isEmpty(state)))) { // TODO reconsider this
             return YES;
         }
-        if (block == Blocks.FARMLAND || block == Blocks.DIRT_PATH || block == Blocks.SOUL_SAND) {
+        if (block instanceof FarmBlock || block == Blocks.DIRT_PATH || block == Blocks.SOUL_SAND) {
             return YES;
         }
         if (block == Blocks.HONEY_BLOCK) {                                     // m0j 2026-11-30 edge lanes: walk on it like soul sand, never jump off it

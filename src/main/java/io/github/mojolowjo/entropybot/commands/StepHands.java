@@ -59,7 +59,8 @@ public final class StepHands implements Steps.Hands {
     private int huntTarget = -1, huntTicks;
     private int[] huntDrop;
     private boolean huntArrived, huntVisited;
-    private long huntWalkAt = -1;
+    /** Off-baritone 2g: the animal (or the place) the hunt's walk goes to, and when it is asked again. */
+    private HuntChase chase = new HuntChase();
     private String huntWhy;
 
     StepHands(Commands c) {
@@ -176,19 +177,14 @@ public final class StepHands implements Steps.Hands {
     }
 
     /**
-     * 0.39.z76 J3-mod item 0: the running step drives Baritone now - a walk whose travel job runs, a collect / cut while its mine process is on. Not: a hunt (its strike and pick-up have their own cadence), placements, strips, mines at a cell, item jobs.
+     * 0.39.z76 J3-mod item 0: the running step drives Baritone now - a collect / cut while its mine process is on. Not: a hunt (its strike and pick-up have their own cadence), placements, strips, mines at a cell, item jobs.
      */
     private boolean drivesCar(Step s) {
-        // F3 review 2: a walk on our nav does not drive Baritone (its idle is no reason to fail); after a fallback it does
-        boolean travel = walkJob != null && c.jobs.running() && c.jobs.job == walkJob && !walkJob.ours;
         return switch (s) {
-            case Step.Walk w -> travel;
-            case Step.ToStation t -> travel;
-            case Step.ToSurface t -> travel;
             case Step.Collect k -> mining && !veinWalking;      // its first walk is a goal walk
             case Step.ChopTree t -> mining;
             case Step.KelpCut k -> mining;
-            default -> false;                                    // a walk to a goal is our nav's (GoalWalk)
+            default -> false;                                    // every walk is our nav's
         };
     }
 
@@ -646,7 +642,7 @@ public final class StepHands implements Steps.Hands {
         huntDrop = null;
         huntArrived = false;
         huntVisited = false;
-        huntWalkAt = -1;
+        chase = new HuntChase();
         huntWhy = null;
         goalWalk = null;
         bandCell = null;                        // 0.39.z65 item 3
@@ -1684,7 +1680,7 @@ public final class StepHands implements Steps.Hands {
         return Car.Status.done(m);
     }
 
-    // ---- walk: the travel job's one Baritone goal ----
+    // ---- walk: a travel job on our nav ----
 
     private String walk(Step.Walk w) { return walk(w, false); }
 
@@ -1693,31 +1689,13 @@ public final class StepHands implements Steps.Hands {
         LocalPlayer p = Minecraft.getInstance().player;
         if (p == null) return "error: not in a world";
         // run JAF (2026-11-04): a "near" walk (the chain's walk to within the mine's sight of a spot) goes to the cell itself,
-        // on Baritone's goal below - never walkTo's free-spot test for a cell inside a block (it ended the walk at its start)
+        // never walkTo's free-spot test for a cell inside a block (it ended the walk at its start)
         // job-side (run JAY 07:27: the band way's side-step "goto -165 19 -41 ... inside stone and there's no free spot within
         // 3 blocks"): every Step.Walk is a mod step, so none runs walkTo's free-spot test (a chooser, RULES); the owner's typed
         // goto keeps it
         String r = follow(w.text(), () -> c.stepJob(w.text(), () -> c.walkNearTo(p, w.x(), w.y(), w.z(), w.near(), beside)));
         if (r != null) return r;
-        // front door F3: a walk on our nav already has its goal (GoalNear for a near walk); Baritone's goals below are for
-        // a walk Baritone took (nav.front 0, or our nav refused it at the start)
-        if (c.jobs.running() && "travel".equals(c.jobs.job.type)) {
-            walkJob = c.jobs.job;                         // F3 review 2: every walk's job, so walkStatus reads its shortEnd
-            if (walkJob.ours) {
-                // our nav drives it with its own goal
-            } else if (w.near() > 0 && walkJob.finalGoal != null) {
-                walkJob.finalGoal = new GoalNear(new BlockPos(w.x(), w.y(), w.z()), w.near());   // the far walk's last leg
-            } else if (walkJob.finalGoal == null) {
-                // 0.39.z47 (item 4): the chain's walk starts Baritone on the path its price kept (LivePathPrice.walk: the
-                // bot still at its start and its cells unchanged), else Baritone searches fresh - as the strip leg (z46).
-                // 0.39.z65 item 1 (run V 07:15:22: "goto -261 75 21 near 2 ... Baritone stopped short" 59 below the table):
-                // a walk "near" a block walks the same priced goal too (GoalGetToBlock: within one block, inside "near"),
-                // never a plain GoalNear search of its own - the chain priced exactly this goal (NeedChain.walk), and the
-                // fork steers a priced goal's searches (DigDownGoal below, z63 ClimbGoal above)
-                IBaritone b = Jobs.baritone();
-                if (b != null) walkJob.goalObj = LivePathPrice.walkGoal(b, new BlockPos(w.x(), w.y(), w.z()));
-            }
-        }
+        if (c.jobs.running() && "travel".equals(c.jobs.job.type)) walkJob = c.jobs.job;   // F3 review 2: every walk's job, so walkStatus reads its shortEnd
         return null;
     }
 
@@ -2215,8 +2193,7 @@ public final class StepHands implements Steps.Hands {
                     return "error: " + what + ": " + end;
                 }
             } else if (veining) {
-                // 0.39.z78 vein: the vein takes no spot and targets only blocks in view - the priced spot's walk first, on the
-                // goal the chain priced (LivePathPrice.walkGoal: the kept priced path when the bot still stands at its start)
+                // 0.39.z78 vein: the vein takes no spot and targets only blocks in view - the priced spot's walk first
                 BlockPos spot = collectSpot == null || collectSpot.at() == null ? null : new BlockPos(collectSpot.at()[0], collectSpot.at()[1], collectSpot.at()[2]);
                 if (spot != null && !beside(spot, p)) {
                     veinWalking = true;
@@ -2922,7 +2899,7 @@ public final class StepHands implements Steps.Hands {
         return w;
     }
 
-    // ---- hunt: GoalNear on the animal, the strike stays the reflexes' input ----
+    // ---- hunt: a walk near the animal, the strike stays the reflexes' input ----
 
     private String hunt(LocalPlayer p, Step.HuntAt h) {
         String item = h.forItem() != null ? (h.forItem().contains(":") ? h.forItem() : "minecraft:" + h.forItem())
@@ -2963,8 +2940,8 @@ public final class StepHands implements Steps.Hands {
             }
         }
         if (b != null && b.getCustomGoalProcess().isActive() && huntWhy != null && huntWhy.startsWith("picking")) return Car.Status.running(huntWhy);
-        double atR = Tuning.get("steps.huntAtR");
-        Entity best = null;
+        double atR = Tuning.get("steps.huntAtR"), reach = Tuning.get("steps.huntReach");
+        Entity best = null, chased = null;
         double bestD = Double.MAX_VALUE;
         for (Entity e : mc.level.entitiesForRendering()) {
             if (e == p || !e.isAlive()) continue;
@@ -2972,29 +2949,46 @@ public final class StepHands implements Steps.Hands {
             if (h.at() != null && Math.hypot(e.getX() - h.at()[0], e.getZ() - h.at()[1]) > atR) continue;
             if (io.github.mojolowjo.entropybot.engine.Hostility.protectedMob(e) || e.hasCustomName() || (e instanceof AgeableMob am && am.isBaby())) continue;
             if (FoodOwnersLive.refuse(mc.level, e.getBlockX(), e.getBlockY(), e.getBlockZ()) != null) continue;   // judgment 8: a pen outside m0j's areas
+            if (chase.out(e.getId())) continue;                                              // no walk came near it
+            if (chase.of(e.getId())) chased = e;
             double d = p.distanceTo(e);
             if (d < bestD) { bestD = d; best = e; }
+        }
+        if (chased != null && bestD > reach) {                       // the one walked to stays it until another is in reach
+            best = chased;
+            bestD = p.distanceTo(chased);
         }
         String name = h.type().replaceFirst("^minecraft:", "");
         if (best == null) {
             if (h.at() != null && !huntArrived) {
                 if (Math.hypot(p.getX() - h.at()[0], p.getZ() - h.at()[1]) <= atR) huntArrived = true;
                 else {
-                    if (b != null && (huntWalkAt < 0 || !b.getCustomGoalProcess().isActive())) {
-                        huntWalkAt = huntTicks;
-                        b.getCustomGoalProcess().setGoalAndPath(new baritone.api.pathing.goals.GoalXZ(h.at()[0], h.at()[1]));
+                    if (goalWalk == null || chase.stop()) goalWalk(p, GoalWalk.Ask.to(new io.github.mojolowjo.entropybot.nav.search.goals.GoalXZ(h.at()[0], h.at()[1])), "to where I saw " + name);
+                    goalWalk = goalWalk.goOn();
+                    if (!goalWalk.going()) {
+                        if (goalWalk.end() == null) huntArrived = true;
+                        else return Car.Status.failed("hunt: " + got + " of " + want + " - the walk to where I saw " + name + ": " + goalWalk.end().text());
                     }
                     return Car.Status.running(huntWhy = "walking to " + h.at()[0] + " " + h.at()[1] + " where I saw " + name);
                 }
             }
             if (h.at() != null) visit(h, false, 0);
-            return Car.Status.failed("hunt: " + got + " of " + want + " - no " + name + " I may take in view" + (h.at() == null ? "" : " (none at the place I saw them)"));
+            return Car.Status.failed("hunt: " + got + " of " + want + " - no " + name + " I may take in view" + chase.words() + (h.at() == null ? "" : " (none at the place I saw them)"));
         }
         if (h.at() != null) visit(h, true, 1);
-        if (bestD > Tuning.get("steps.huntReach")) {
-            if (b != null) b.getCustomGoalProcess().setGoalAndPath(new GoalNear(best.blockPosition(), (int) Tuning.get("steps.walkNear")));
+        if (bestD > reach) {
+            if (goalWalk != null) goalWalk = goalWalk.goOn();
+            boolean going = goalWalk != null && goalWalk.going();
+            switch (chase.next(best.getId(), new int[]{best.getBlockX(), best.getBlockY(), best.getBlockZ()}, going, goalWalk == null || goalWalk.end() == null ? null : goalWalk.end().text())) {
+                case ASK -> goalWalk(p, GoalWalk.Ask.to(new io.github.mojolowjo.entropybot.nav.search.goals.GoalNear(best.blockPosition(), chase.near())), "to a " + name);
+                case SKIP -> LOG.info("[entropybot] steps: hunt: the {} at {} is left out{}", name, Jobs.fmt(new int[]{best.getBlockX(), best.getBlockY(), best.getBlockZ()}), chase.words());
+                case GO_ON -> { }
+            }
             return Car.Status.running(huntWhy = "walking to a " + name + " " + Math.round(bestD) + " away");
         }
+        if (goalWalk != null) goalWalk.cancel("the " + name + " is in reach");
+        goalWalk = null;
+        chase.stop();
         if (b != null && b.getCustomGoalProcess().isActive()) Jobs.cancel(b);
         String r = refl.forceAttack(best, name);
         huntTarget = best.getId();

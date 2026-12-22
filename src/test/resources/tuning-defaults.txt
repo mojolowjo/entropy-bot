@@ -304,7 +304,6 @@ fishing.idleRecheck	100.0
 fishing.maxWalks	4.0
 fishing.scanDown	4.0
 fishing.scanUp	2.0
-fishing.walkTicks	60.0
 foodModel.handMean	0.4
 foodModel.horizonMin	60.0
 foodModel.maxStock	64.0
@@ -397,9 +396,7 @@ jobPort.noProgressMs	180000.0
 jobPort.timeoutMs	1200000.0
 jobs.followFixMs	1500.0
 jobs.homeDistSq	64.0
-jobs.startWaitTicks	40.0
 jobs.stepGapTicks	40.0
-jobs.travelFails	3.0
 judge.airBlindS	8.0
 judge.airMarginS	3.0
 judge.airScan	24.0
@@ -487,7 +484,6 @@ moves.ownerStaleS	2.0
 moves.pillarS	15.0
 nav.diagJump	1.0
 nav.diagLetGo	1.0
-nav.front	1.0
 nav.hands	1.0
 nav.inGoalArrives	1.0
 nav.longJump	0.0
@@ -504,6 +500,7 @@ nav.price	1.0
 nav.retries	3.0
 nav.searchFailMs	2000.0
 nav.searchMs	1000.0
+nav.trampleTicks	60.0
 nearZone.defaultR	16.0
 nearZone.maxR	64.0
 nearZone.minR	4.0
@@ -767,6 +764,7 @@ stepRun.animalRange	32.0
 steps.bandProbeS	0.0
 steps.carIdleTicks	80.0
 steps.fishMin	5.0
+steps.huntAgain	2.0
 steps.huntAtR	16.0
 steps.huntReach	20.0
 steps.kelpN	8.0
@@ -848,7 +846,6 @@ tunnel.unseenReachM	64.0
 upgrade.margin	1.0
 veins.maxGap	4.0
 veins.maxVein	24.0
-walk.farXZ	128.0
 walk.placePenalty	60.0
 walk.stuckS	30.0
 walkEnd.atGoal	1.0

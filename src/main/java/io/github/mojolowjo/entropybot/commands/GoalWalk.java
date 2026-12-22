@@ -178,6 +178,12 @@ public final class GoalWalk {
         return car.held() == null ? Again.START : Again.WAIT;
     }
 
+    /** The walk to go on with, for a caller with nothing of its own to decide: this one, or the same asked again once what stopped it is gone. */
+    public GoalWalk goOn() { return again() == Again.START ? start(car, ask, label) : this; }
+
+    /** Not over yet: it runs, or waits for what stopped it. */
+    public boolean going() { return state() == State.RUNNING || again() == Again.WAIT; }
+
     /** "waiting, another walk drives (stopped: replaced by trip x)", for the step's line while {@link Again#WAIT}. */
     public String waitText() { return "waiting, " + car.held() + " (stopped: " + (end == null ? "-" : end.why()) + ")"; }
 

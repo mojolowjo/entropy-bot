@@ -630,53 +630,6 @@ public final class LivePathPrice implements PathPrice {
         return key.startsWith(AskSweep.INTO) ? into(posOf(key)) : goal(posOf(key));
     }
 
-    /**
-     * 0.39.z46: walk to stand by the block at pos: the fork's priced path walks the path its price kept (one search) when
-     * the bot still stands at its start; else Baritone searches fresh. pricedPath.on 0: Baritone's CustomGoalProcess as z41.
-     * 0.39.z57: from any cell of the kept path the fork walks its suffix (and keeps the path known along the way).
-     * True: the kept path is walked.
-     */
-    public static boolean walk(IBaritone b, BlockPos pos) { return walk(b, pos, goal(pos)); }
-
-    private static Boolean steeredWalk(Object pricedPath, baritone.api.pathing.goals.Goal g) { return ProbeLines.steeredWalk(pricedPath, g); }
-
-    private static boolean walk(IBaritone b, BlockPos pos, baritone.api.pathing.goals.Goal g) {
-        if (!PathPrice.pricedPathOn()) {
-            b.getCustomGoalProcess().setGoalAndPath(g);
-            WalkProbe.walked(false);                         // 0.39.z54 B
-            return false;
-        }
-        // todo 2: a walk our nav priced but Baritone walks (a vein's walk, a strip's, a deposit's): Baritone has no price of it, so
-        // it is told to steer a dig as the price did
-        Boolean steered = io.github.mojolowjo.entropybot.nav.drive.NavPricing.on() && Boolean.TRUE.equals(io.github.mojolowjo.entropybot.nav.drive.NavPricing.INSTANCE.queue().steered(NavPricedPath.goal(g)))
-                ? steeredWalk(b.getPricedPath(), g) : null;                  // null too from a fork without the steered walk: the plain one
-        boolean kept = steered != null ? steered : b.getPricedPath().walk(g);
-        drops(b);                            // 0.39.z57: a kept path the walk found stale is said (probe reuse)
-        WalkProbe.walked(kept);                              // 0.39.z54 B: the walk's kept / fresh answer for the probe line
-        // 0.39.z55 item 2 (run N 21:25:33: "no kept path from here" with no reason; the bot had put a crafting table on the
-        // kept path's first cell): the fork's reason; its fresh search now uses the price's search goal (DigDownGoal)
-        String why;
-        try {
-            why = b.getPricedPath().walkWhy();
-        } catch (LinkageError e) {
-            why = "this fork has no IPricedPath.walkWhy (an older fork: install the z55 jar): " + e;
-        }
-        LOG.info("[entropybot] path: walk to {} {} {}: {}", pos.getX(), pos.getY(), pos.getZ(),
-                kept ? "the priced path (one search)" : "no kept path from here (" + why + ") - Baritone searches fresh, with the price's search goal"
-                        + " (fork z56: every priced walk, its first and next-segment searches; z55 swapped only with a kept price, run O 22:15:04)");
-        return kept;
-    }
-
-    /**
-     * 0.39.z47 (item 4: ordinary walks as the strip): a chain walk or a station visit to stand by the block at pos through
-     * {@link #walk} (the kept path when the bot still stands at its start, else Baritone searches fresh); the goal walked.
-     */
-    public static baritone.api.pathing.goals.Goal walkGoal(IBaritone b, BlockPos pos) {
-        io.github.mojolowjo.entropybot.engine.RunThrowaway.walkPenalty();     // the walk's placement price, as Jobs.walkGoal
-        walk(b, pos);
-        return goal(pos);
-    }
-
     /** Game thread: one search's answer is kept and the chain is told (landed++). */
     private void land(Minecraft mc, String key, int[] from, int bag, IPathCost.Answer a, Throwable err) {
         inFlight.remove(key);

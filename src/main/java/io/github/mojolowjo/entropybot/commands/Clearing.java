@@ -15,8 +15,7 @@ import java.util.Set;
 
 import baritone.api.BaritoneAPI;
 import baritone.api.IBaritone;
-import baritone.api.pathing.goals.GoalBlock;
-import baritone.api.pathing.goals.GoalNear;
+import io.github.mojolowjo.entropybot.nav.search.goals.GoalNear;
 import baritone.api.utils.IPlayerController;
 import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
@@ -1017,15 +1016,11 @@ public final class Clearing {
         @Override public boolean handsBusy() { return !io.github.mojolowjo.entropybot.aa.moves.JobHands.get().idle(); }
 
         @Override public void walkBlock(int x, int y, int z) {
-            IBaritone b = Jobs.baritone();
-            if (b == null) return;
-            b.getCustomGoalProcess().setGoalAndPath(new GoalBlock(new BlockPos(x, y, z)));
+            GoalWalk.start(p, GoalWalk.Ask.into(new BlockPos(x, y, z)), "clear");
         }
 
         @Override public void walkNear(int x, int y, int z, int r) {
-            IBaritone b = Jobs.baritone();
-            if (b == null) return;
-            b.getCustomGoalProcess().setGoalAndPath(new GoalNear(new BlockPos(x, y, z), r));
+            GoalWalk.start(p, GoalWalk.Ask.to(new GoalNear(new BlockPos(x, y, z), r)), "clear");
         }
 
         @Override public boolean walkIdle() {

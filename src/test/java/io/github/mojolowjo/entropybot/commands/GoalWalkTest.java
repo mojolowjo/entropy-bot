@@ -129,6 +129,32 @@ class GoalWalkTest {
         assertEquals(GoalWalk.Again.NOT_STOPPED, y.again(), "a failure is a failure");
     }
 
+    /** 2g: a caller with nothing to decide: arrived, no way, cancelled, and stopped by another walk. */
+    @Test void goingOnTakesAStoppedWalkUpAgain() {
+        GoalWalk w = down();
+        assertSame(w, w.goOn());
+        assertTrue(w.going());
+        car.held = "another walk drives";
+        car.set(Trip.State.FAILED, Trip.Stage.STOPPED, "a pause");
+        assertSame(w, w.goOn());
+        assertTrue(w.going(), "it waits");
+        car.held = null;
+        GoalWalk again = w.goOn();
+        assertNotSame(w, again);
+        assertTrue(again.going() && again.ask() == w.ask());
+        car.set(Trip.State.FAILED, Trip.Stage.NO_ROUTE, "every way seen");
+        assertSame(again, again.goOn());
+        assertFalse(again.going());
+        assertNotNull(again.end());
+        GoalWalk third = down();
+        car.set(Trip.State.ARRIVED, Trip.Stage.NONE, "");
+        assertFalse(third.goOn().going());
+        assertNull(third.end());
+        GoalWalk owner = down();
+        car.set(Trip.State.FAILED, Trip.Stage.STOPPED, "aa nav stop");
+        assertFalse(owner.goOn().going(), "the owner's stop is final");
+    }
+
     @Test void aNewWalkEndsTheOneBefore() {
         GoalWalk w = down(), x = GoalWalk.start(car, GoalWalk.Ask.beside(new BlockPos(1, 2, 3)), "deposit");
         assertEquals(GoalWalk.Kind.STOPPED, w.end().kind());

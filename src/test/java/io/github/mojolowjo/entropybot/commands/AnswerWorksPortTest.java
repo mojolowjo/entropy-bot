@@ -117,7 +117,7 @@ class AnswerWorksPortTest {
         boolean[] tune = {false};
         PlannerWorker worker = new PlannerWorker(j -> {
             PlannerWorker.Done d = PlannerWorker.resolve(j);
-            if (tune[0]) { tune[0] = false; Tuning.set("walk.farXZ", 129); }
+            if (tune[0]) { tune[0] = false; Tuning.set("walk.stuckS", 129); }
             return d;
         });
         PlannerPort port = new PlannerPort(worker, () -> 0, log::add);

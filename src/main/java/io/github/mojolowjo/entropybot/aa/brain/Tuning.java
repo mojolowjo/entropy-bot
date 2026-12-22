@@ -88,8 +88,9 @@ public final class Tuning {
         def("steps.stepMaxS", 600, "rm-execution (was the hunt's 10 min cap)", "seconds one typed step of an option (walk, cut, hunt, mine, craft...) may run before the option fails 'timed out'");
         def("steps.fishMin", 5, "rm-execution2 (was the food way's 'fish 4')", "minutes the food set's fishing way fishes for");
         def("steps.kelpN", 8, "rm-execution2 (was the food way's 'gather kelp 8 cook')", "kelp the food set's kelp way cuts and smelts");
-        def("steps.walkNear", 2, "rm-execution", "blocks from a seen tree or herd at which the walk before the work ends (Baritone GoalNear)");
+        def("steps.walkNear", 2, "rm-execution", "blocks from a seen tree or herd at which the walk before the work ends");
         def("steps.huntReach", 20, "rm-execution (was the hunt job's 20-block walk rule; the strike's fight loop reaches 24)", "blocks from an animal within which the hunt step hands it to the strike input instead of walking (Baritone GoalNear) to it");
+        def("steps.huntAgain", 2, "off-baritone 2g (the hunt asked for a new way twice a second)", "blocks an animal must have moved before the hunt searches the way to it again");
         def("steps.huntAtR", 16, "rm-execution (was HuntRules.AT_R)", "blocks round a remembered herd's place within which the hunt step takes animals");
         def("moves.pillarS", 15, "backbone step 2", "seconds a pillar leg may take");
         def("danger.pillarUp", 3, "rm-threat (was CornerEscape.UP / DangerOptions.PILLAR_UP)", "blocks the danger pillar climbs: 3 puts the feet out of a zombie's reach");
@@ -103,7 +104,6 @@ public final class Tuning {
         def("hands.buildS", 60, "builder placements", "seconds one builder placement leg (walk, face, click) may take");
         def("walk.stuckS", 30, "rm-routes (was Jobs.TRAVEL_STUCK_TICKS)", "seconds a walk may go without a block of progress toward its goal before it fails");
         def("walk.placePenalty", 60, "0.39.z39 placement price (owner 2026-10-23)", "Baritone blockPlacementPenalty a plain walk runs with (the fork's walk lease, put back at its end); about 3x Baritone's shipped 20, so a walk places less often but still may");
-        def("walk.farXZ", 128, "rm-routes", "blocks across beyond which a walk asks Baritone for GoalXZ first, then GoalBlock on arrival");
         TuningDefs.register();
         synchronized (LOCK) {
             defined = true;

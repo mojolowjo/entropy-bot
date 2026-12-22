@@ -60,21 +60,20 @@ public final class PaperPlan {
     }
 
     /**
-     * 0.36.a6: AA's pillar out of a shaft: a plain walk to {@code e} (straight above) with Baritone's own travel settings (0.39.z8: no setting is turned on
-     * for it), so Baritone pillars up with its throwaway blocks.
+     * 0.36.a6: AA's pillar out of a shaft: a plain walk to {@code e} (straight above); our nav pillars up with its spare blocks.
      */
     String pillar(Commands c, int[] e, String from) {
         if (owned()) return "busy: a plan go is walking";
         String s = c.jobs.startPlanGo(e, from, id -> { goJob = id; goJobObj = c.jobs.job; });
-        LOG.info("[entropybot] pillar: to {} (Baritone's own travel settings), job {}: {}", Jobs.fmt(e), goJob, s);
+        LOG.info("[entropybot] pillar: to {}, job {}: {}", Jobs.fmt(e), goJob, s);
         return s;
     }
 
-    /** aa-replan 2: tunnel up + pillar to {@code e} (straight over me): with Baritone's own travel settings. */
+    /** aa-replan 2: tunnel up + pillar to {@code e} (straight over me). */
     String tunnelUp(Commands c, int[] e, String from) {
         if (owned()) return "busy: a plan go is walking";
         String s = c.jobs.startPlanGo(e, from, id -> { goJob = id; goJobObj = c.jobs.job; });
-        LOG.info("[entropybot] tunnel up: to {} (Baritone's own travel settings), job {}: {}", Jobs.fmt(e), goJob, s);
+        LOG.info("[entropybot] tunnel up: to {}, job {}: {}", Jobs.fmt(e), goJob, s);
         return s;
     }
 

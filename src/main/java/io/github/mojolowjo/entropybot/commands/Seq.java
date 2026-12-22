@@ -5,10 +5,7 @@ import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 import io.github.mojolowjo.entropybot.Quiet;
 
 import baritone.api.IBaritone;
-import baritone.api.pathing.goals.Goal;
-import baritone.api.pathing.goals.GoalBlock;
-import baritone.api.pathing.goals.GoalGetToBlock;
-import baritone.api.pathing.goals.GoalNear;
+import io.github.mojolowjo.entropybot.nav.search.goals.GoalNear;
 import io.github.mojolowjo.entropybot.gui.Gui;
 import io.github.mojolowjo.entropybot.gui.GuiCore;
 import io.github.mojolowjo.entropybot.gui.McMenu;
@@ -345,6 +342,27 @@ public final class Seq {
         return false;
     }
 
+    /** Off-baritone 2g: the walk of this step (a station, a cell, my corpse), on our nav. */
+    private GoalWalk walk;
+
+    /** The job is over: its walk too. */
+    void endWalk(String why) { if (walk != null) walk.cancel(why); }
+
+    /** The step's walk: "wait" while it goes on, null when it arrived, else why the step ends. {@code maxS}: the longest it may take. */
+    private String walked(LocalPlayer p, String what, long elapsed, int maxS) {
+        walk = walk.goOn();
+        if (walk.going()) {
+            if (elapsed % 20 < 2 && jobs.travelStuck(p, job())) {
+                walk.cancel("no progress");
+                return what + ": no progress for " + (long) io.github.mojolowjo.entropybot.aa.brain.Tuning.get("walk.stuckS") + " s";
+            }
+            if (elapsed <= 20L * maxS) return "wait";
+            walk.cancel("took too long");
+            return "took too long " + what;
+        }
+        return walk.state() == GoalWalk.State.ARRIVED ? null : what + ": " + walk.end().text();
+    }
+
     private String walkStep(Step st, LocalPlayer p, long elapsed) {
         Jobs.Job j = job();
         String fmt = Jobs.fmt(st.pos);
@@ -372,17 +390,11 @@ public final class Seq {
             if (why != null) return Jobs.withAreaHint(why + " (" + fmt + ")");
             // near: just get close (e.g. where it died), no need to touch the block
             BlockPos bp = new BlockPos(st.pos[0], st.pos[1], st.pos[2]);
-            Goal goal = st.near ? new GoalNear(bp, 2) : st.exact ? new GoalBlock(bp) : new GoalGetToBlock(bp);
             j.goal = null;
             j.dest = st.pos;
-            // rm-routes: the step's walk is one Baritone goal; 0.39.z47: a stand-by-the-block walk (a station visit) starts
-            // Baritone on the path its price kept when the bot still stands at its start (LivePathPrice.walk), else fresh
-            if (goal instanceof GoalGetToBlock) goal = LivePathPrice.walkGoal(b, bp);
-            else b.getCustomGoalProcess().setGoalAndPath(goal);
-            j.goalObj = goal;
             j.startTick = now();
             j.lastStepTick = -1;
-            jobs.watch(j);
+            walk = GoalWalk.start(p, st.near ? GoalWalk.Ask.to(new GoalNear(bp, 2)) : st.exact ? GoalWalk.Ask.into(bp) : GoalWalk.Ask.beside(bp), label + " to " + fmt);
             stage = "walking";
             setStatus(label + " - walking to " + (st.why != null ? st.why : fmt));
             return "wait";
@@ -397,26 +409,9 @@ public final class Seq {
             stepStart = now();
             return "wait";
         }
-        if (elapsed < 20 || now() - j.startTick < 40) return "wait";
-        // rm-routes: no path or no progress ends the step with Baritone's reason (the caller's next option runs)
-        if (elapsed % 20 < 2) {
-            String ev = jobs.travelEvents(j);
-            if ("nopath".equals(ev)) {
-                if (b != null) Jobs.cancel(b);
-                return "walk to " + fmt + ": Baritone found no path";
-            }
-            if (ev == null && jobs.travelStuck(p, j)) {
-                if (b != null) Jobs.cancel(b);
-                return "walk to " + fmt + ": no progress for " + (long) io.github.mojolowjo.entropybot.aa.brain.Tuning.get("walk.stuckS") + " s";
-            }
-        }
-        if (b != null && !Jobs.idle(b)) {
-            if (elapsed > 20 * 90) {
-                Jobs.cancel(b);
-                return "took too long walking to " + fmt;
-            }
-            return "wait";
-        }
+        // rm-routes: a walk that ends without arriving, or no progress, ends the step with the reason (the caller's next option runs)
+        String went = walked(p, "walking to " + fmt, elapsed, 90);
+        if (went != null) return went;
 
         if (st.near) return "next";
         if (st.exact) {
@@ -426,7 +421,7 @@ public final class Seq {
         }
         Vec3 center = new Vec3(st.pos[0] + 0.5, st.pos[1] + 0.5, st.pos[2] + 0.5);
         if (p.getEyePosition().distanceTo(center) > 4.5) {
-            return "couldn't get close to " + fmt + " (walk: Baritone stopped short)";
+            return "couldn't get close to " + fmt + " (the walk ended beside it at " + Jobs.fmt(Jobs.here(p)) + ")";
         }
         return "next";
     }
@@ -655,15 +650,11 @@ public final class Seq {
             }
             corpse = c;
             if (c.distanceTo(p) > 3) {
-                IBaritone b = Jobs.baritone();
-                if (b == null) return "baritone not loaded";
-                Goal g = new GoalNear(BlockPos.containing(c.getX(), c.getY(), c.getZ()), 1);
-                b.getCustomGoalProcess().setGoalAndPath(g);
-                job().goalObj = g;
-                job().dest = new int[]{(int) Math.floor(c.getX()), (int) Math.floor(c.getY()), (int) Math.floor(c.getZ())};
+                BlockPos at = BlockPos.containing(c.getX(), c.getY(), c.getZ());
+                job().dest = new int[]{at.getX(), at.getY(), at.getZ()};
                 job().startTick = now();
                 job().lastStepTick = -1;
-                jobs.watch(job());
+                walk = GoalWalk.start(p, GoalWalk.Ask.to(new GoalNear(at, 1)).hands(false, false), label + " to my corpse");
                 stage = "walking";
                 stageTick = now();
                 setStatus(label + " - walking to my corpse");
@@ -672,22 +663,8 @@ public final class Seq {
             stage = "open";
         }
         if (stage.equals("walking")) {
-            long in = now() - stageTick;
-            if (in < 20 || now() - job().startTick < 40) return "wait";
-            IBaritone b = Jobs.baritone();
-            if (in % 20 < 2) {
-                Jobs.Job j = job();
-                String ev = jobs.travelEvents(j);
-                boolean stuck = ev == null && jobs.travelStuck(p, j);
-                if (stuck && b != null) Jobs.cancel(b);
-            }
-            if (b != null && !Jobs.idle(b)) {
-                if (in > 20 * 60) {
-                    Jobs.cancel(b);
-                    return "took too long walking to my corpse";
-                }
-                return "wait";
-            }
+            String went = walked(p, "walking to my corpse", now() - stageTick, 60);
+            if (went != null) return went;
             if (!c.isAlive() || c.distanceTo(p) > 4) return "couldn't get to my corpse at " + (int) Math.floor(c.getX()) + " " + (int) Math.floor(c.getY()) + " " + (int) Math.floor(c.getZ());
             stage = "open";
         }

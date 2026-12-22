@@ -48,7 +48,7 @@ public final class DiagJumpCost implements ActionCosts {
         if (!safeAfter(c, tx + dx, y, tz + dz)) return;
         BlockState land = c.get(tx, y - 1, tz);
         if (BlockRules.fullyPassable(c, tx, y, tz) && BlockRules.fullyPassable(c, tx, y + 1, tz) && BlockRules.fullyPassable(c, tx, y + 2, tz)
-                && land.getBlock() != Blocks.FARMLAND && BlockRules.canWalkOn(c, tx, y - 1, tz, land)) {
+                && !(land.getBlock() instanceof net.minecraft.world.level.block.FarmBlock) && BlockRules.canWalkOn(c, tx, y - 1, tz, land)) {
             res.x = tx;
             res.y = y;
             res.z = tz;
@@ -56,7 +56,7 @@ public final class DiagJumpCost implements ActionCosts {
             return;
         }
         BlockState step = c.get(tx, y, tz);
-        if (c.allowParkourAscend && step.getBlock() != Blocks.FARMLAND && BlockRules.canWalkOn(c, tx, y, tz, step)
+        if (c.allowParkourAscend && !(step.getBlock() instanceof net.minecraft.world.level.block.FarmBlock) && BlockRules.canWalkOn(c, tx, y, tz, step)
                 && BlockRules.fullyPassable(c, tx, y + 1, tz) && BlockRules.fullyPassable(c, tx, y + 2, tz) && safeAfter(c, tx + dx, y + 1, tz + dz)) {
             res.x = tx;
             res.y = y + 1;
