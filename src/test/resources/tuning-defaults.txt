@@ -397,10 +397,6 @@ jobPort.timeoutMs	1200000.0
 jobs.followFixMs	1500.0
 jobs.homeDistSq	64.0
 jobs.stepGapTicks	40.0
-judge.airBlindS	8.0
-judge.airMarginS	3.0
-judge.airScan	24.0
-judge.airSpare	0.25
 judge.backMaxS	300.0
 judge.bagRestS	300.0
 judge.burnS	8.0

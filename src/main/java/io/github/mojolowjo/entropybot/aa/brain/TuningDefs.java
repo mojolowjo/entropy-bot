@@ -154,11 +154,7 @@ final class TuningDefs {
         Tuning.def("judge.respawnS", 2, "judgment 9 (m0j Q6: respawn and tell)", "seconds on the death screen before the bot respawns");
         Tuning.def("judge.backMaxS", 300, "judgment 6d review (Sonnet 2026-12-16: an owner who keeps moving was chased forever)", "the longest the walk back to m0j, the spot or the main chest runs");
         Tuning.def("judge.keepHp", 4, "judgment step 4 (m0j 2026-12-05, question 5: the death line, falls exact)", "health a planned drop or a burn must leave (4 = 2 hearts: one more hit)");
-        Tuning.def("judge.airMarginS", 3, "judgment step 4 (m0j 2026-12-05, question 5: air)", "seconds of air kept on top of the swim up before the death line sends the bot up");
-        Tuning.def("judge.airSpare", 0.25, "judgment step 4 (m0j 2026-12-05, question 3's overshoot for air)", "the share added to the swim-up time (currents, a block in the way)");
-        Tuning.def("judge.airBlindS", 8, "judgment step 4 (m0j 2026-12-05)", "seconds of air at which the bot goes for air when no air is straight above (the way out is not known)");
         Tuning.def("judge.burnS", 8, "judgment step 4 (vanilla: fire from a fire block burns 8 s)", "seconds of burning the death line counts on after the bot leaves the fire");
-        Tuning.def("judge.airScan", 24, "judgment step 4 (m0j 2026-12-05)", "blocks the death line looks straight up from the eyes for an air cell under water");
         Tuning.def("judge.fallScan", 64, "judgment step 4 (m0j 2026-12-05)", "blocks the death line looks down for the ground while falling");
         Tuning.def("judge.outRadius", 4, "judgment step 4 (m0j 2026-12-05)", "blocks around the feet the death line looks for a cell out of lava or fire");
         Tuning.def("judge.safeMaxS", 20, "judgment step 4 (m0j 2026-12-05)", "seconds the death line's way out may take before it fails (then the next try)");
