@@ -1,5 +1,4 @@
 # rm-constants (0.39.u2): the default of every Tuning entry as the hand constant had it. TuningTest fails when a default moves or an entry is missing here.
-aaDesires.ownerBuildMin	40.0
 aaDesires.rescoreMs	10000.0
 aaEscape.holeMaxUp	48.0
 aaEscape.maxPerTask	2.0
@@ -52,7 +51,6 @@ bedSpot.blockedHead	0.5
 bedSpot.far	10.0
 bedSpot.near	4.0
 bedSpot.offCamp	1.5
-blueprint.maxFails	3.0
 brain.cdBaseMs	120000.0
 brain.cdMaxMs	960000.0
 brain.fastStuckMs	40000.0
@@ -78,7 +76,6 @@ breakPolicy.travelCap	24.0
 breakPolicy.travelExpensive	10.0
 breakPolicy.travelPlace	3.0
 breakPolicy.travelWaterSide	2.0
-buildCount.fractionDiv	10.0
 buildSpotter.grow	2.0
 buildSpotter.homeRadius	24.0
 buildSpotter.link	3.0
@@ -150,21 +147,13 @@ clearRun.stuckTicks	160.0
 clearRun.walkFarS	120.0
 clearRun.walkNearS	30.0
 clearRun.waterFar	64.0
-clearing.baritonePlaceS	10.0
 clearing.beatTicks	20.0
-clearing.buildFall	4.0
-clearing.digS	5.0
 clearing.dropMax	8.0
 clearing.dropMin	1.2
 clearing.findDy	3.0
-clearing.nearBox	8.0
-clearing.placeAgainS	5.0
 clearing.placeTries	3.0
 clearing.placeWaitTicks	6.0
-clearing.recountTicks	20.0
 clearing.stageWaitTicks	10.0
-clearing.startWaitTicks	60.0
-clearing.stillTicks	200.0
 climbFallback.after	2.0
 climbFallback.near	8.0
 climbPerBlockS	1.5
@@ -255,7 +244,7 @@ debugRules.trailMinutesDefault	10.0
 debugRules.trailMinutesMax	1440.0
 deposit.maxWalkSegments	30.0
 digCommands.forceBox	64.0
-digCommands.maxBox	20000.0
+dig.maxCells	64.0
 discovery.caveBlocksMin	16.0
 discovery.defaultTunnelPerOre	60.0
 discovery.exploreMinutes	5.0
@@ -401,12 +390,6 @@ hostileRules.strongHp	100.0
 hotbarKeeper.gap	10.0
 hotbarKeeper.idleTicks	40.0
 hotbarKeeper.startTicks	200.0
-houseGround.height	5.0
-houseGround.maxDepth	4.0
-housePlan.digMax	1000.0
-housePlan.minHeight	5.0
-housePlan.minSide	7.0
-housePlan.scanRadius	4.0
 interact.stuckTicks	200.0
 ironOptions.caveFace	2.0
 ironOptions.caveTime	120.0
@@ -699,8 +682,6 @@ restorePlan.nowDefault	32.0
 restoreRun.breakMax	200.0
 restoreRun.checkTicks	6.0
 restoreRun.walkMax	1200.0
-rimPlan.layerCapTicks	1800.0
-rimPlan.maxTries	2.0
 run.weight	2.0
 runLedger.lowFood	6.0
 rungOptions.climbBlock	3.0

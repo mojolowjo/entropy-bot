@@ -144,8 +144,8 @@ public final class SelfCheckLive implements ConfirmGate.Facts {
                     if (b == null || Math.abs(b[3] - b[0]) + 1 < 7 || Math.abs(b[5] - b[2]) + 1 < 7 || Math.abs(b[4] - b[1]) + 1 < 5) continue;
                     if (Math.abs(b[3] - b[0]) > 64 || Math.abs(b[5] - b[2]) > 64) continue;       // a big base area, not a house
                     List<String> miss = new ArrayList<>();
-                    for (String s : io.github.mojolowjo.entropybot.camp.HousePlan.STATIONS) if (!CampCommands.insideHas(lv, b, s)) miss.add(s.replace('_', ' '));
-                    if (!miss.isEmpty()) f.add(new SelfCheck.Finding("house:" + a.name, "the main area " + a.name + " has no " + String.join(", ", miss) + " inside", "house " + a.name));
+                    for (String s : io.github.mojolowjo.entropybot.camp.StationBlocks.STATIONS) if (!CampCommands.insideHas(lv, b, s)) miss.add(s.replace('_', ' '));
+                    if (!miss.isEmpty()) f.add(new SelfCheck.Finding("house:" + a.name, "the main area " + a.name + " has no " + String.join(", ", miss) + " inside", "aa want " + miss.get(0).replace(' ', '_')));
                 }
             }
         } catch (RuntimeException e) {

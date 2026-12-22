@@ -48,7 +48,6 @@ final class TuningDefs {
         Tuning.def("bedSpot.near", 4, "rm-constants 0.39.u2 (was BedSpot.NEAR)", "How far from the anchor a bed may stand");
         Tuning.def("bedSpot.far", 10, "rm-constants 0.39.u2 (was BedSpot.FAR)", "How far from the anchor a bed may stand");
         // blueprint
-        Tuning.def("blueprint.maxFails", 3, "rm-constants 0.39.u2 (was Blueprint.MAX_FAILS)", "Largest schematic AA takes (cells, air included)");
         Tuning.def("clock.clientTickRate", 0, "test tooling (cloud tester runs 25-28: the world sped up, the bot did not)", "1: the client ticks at the server's tick rate above 20 too (mixin ClockMixinMinecraft; at most 10 ticks a frame); 0: vanilla, 20 ticks a second at most");
         Tuning.def("clock.ticksAFrame", 50, "tick-rate trial 2 (cloud tester runs 30-33: 4 frames a second at rate 200, the bot 3.4 to 4.7 times)", "with clock.clientTickRate 1: the client ticks run in one frame at most (vanilla 10), so a slow renderer does not cap the tick rate");
         Tuning.def("clock.gameTicks", 0, "test tooling (the owner 2026-11-21: games run with the tick rate raised)", "1: every wait, timeout and hold of the bot counts client ticks (50 ms each) instead of the wall clock, so it stays right at a raised tick rate; 0: the wall clock as ever");
@@ -225,7 +224,6 @@ final class TuningDefs {
         Tuning.def("clearGrid.sightBudget", 400, "rm-constants 0.39.u2 (was ClearGrid.SIGHT_BUDGET)", "planWalk's sight budget per plan");
         Tuning.def("clearGrid.entryBudget", 600, "rm-constants 0.39.u2 (was ClearGrid.ENTRY_BUDGET)", "How many sight checks entryProblem may spend");
         // clearing
-        Tuning.def("clearing.buildFall", 4, "rm-constants 0.39.u2 (was Clearing.BUILD_FALL)", "0.30.4 (live: the bot left on a wall top 4 above the floor, Baritone's limit 3)");
         // climbFallback
         Tuning.def("climbFallback.near", 8, "rm-constants 0.39.u2 (was ClimbFallback.NEAR)", "the near of ClimbFallback");
         Tuning.def("climbFallback.after", 2, "rm-constants 0.39.u2 (was ClimbFallback.AFTER)", "the after of ClimbFallback");
@@ -416,13 +414,7 @@ final class TuningDefs {
         Tuning.def("hotbarKeeper.gap", 10, "rm-constants 0.39.u2 (was HotbarKeeper.GAP)", "Ticks of quiet before an idle swap");
         Tuning.def("hotbarKeeper.startTicks", 200, "rm-constants 0.39.u2 (was HotbarKeeper.START_TICKS)", "Ticks of quiet before an idle swap");
         // houseGround
-        Tuning.def("houseGround.maxDepth", 4, "rm-constants 0.39.u2 (was HouseGround.MAX_DEPTH)", "The deepest pillar under a floor cell");
-        Tuning.def("houseGround.height", 5, "rm-constants 0.39.u2 (was HouseGround.HEIGHT)", "A house chosen from the terrain is this many blocks high (floor to roof)");
         // housePlan
-        Tuning.def("housePlan.minSide", 7, "rm-constants 0.39.u2 (was HousePlan.MIN_SIDE)", "The smallest area: a 5x5 inside with 1-thick walls, floor and roof");
-        Tuning.def("housePlan.minHeight", 5, "rm-constants 0.39.u2 (was HousePlan.MIN_HEIGHT)", "The smallest area: a 5x5 inside with 1-thick walls, floor and roof");
-        Tuning.def("housePlan.digMax", 1000, "rm-constants 0.39.u2 (was HousePlan.DIG_MAX)", "A box dig over this many cells asks for confirm");
-        Tuning.def("housePlan.scanRadius", 4, "rm-constants 0.39.u2 (was HousePlan.SCAN_RADIUS)", "The house's own scan");
         // hungerConserve
         // ironOptions
         Tuning.def("ironOptions.clear", 10, "rm-constants 0.39.u2 (was IronOptions.CLEAR)", "the clear of IronOptions");
@@ -590,8 +582,6 @@ final class TuningDefs {
         Tuning.def("restoreRun.checkTicks", 6, "rm-constants 0.39.u2 (was RestoreRun.CHECK_TICKS)", "the check ticks of RestoreRun");
         Tuning.def("restoreRun.breakMax", 20 * 10, "rm-constants 0.39.u2 (was RestoreRun.BREAK_MAX)", "Seconds (ticks) one scaffold block may take to break");
         // rimPlan
-        Tuning.def("rimPlan.maxTries", 2, "rm-constants 0.39.u2 (was RimPlan.MAX_TRIES)", "Tries per cell (a walk that ends out of reach or a click that did not stay both count)");
-        Tuning.def("rimPlan.layerCapTicks", 90 * 20, "rm-constants 0.39.u2 (was RimPlan.LAYER_CAP_TICKS)", "The rim placer's cap per layer, in ticks (90 s)");
         // rungOptions
         Tuning.def("rungOptions.nothingSky", 8, "rm-constants 0.39.u2 (was RungOptions.NOTHING_SKY)", "S2 review (aa40b risk)");
         Tuning.def("rungOptions.climbBlock", 3, "rm-constants 0.39.u2 (was RungOptions.CLIMB_BLOCK)", "the climb block of RungOptions");
@@ -754,7 +744,6 @@ final class TuningDefs {
         Tuning.def("woodOptions.cutLog", 6, "rm-constants 0.39.u2 (was WoodOptions.CUT_LOG)", "the cut log of WoodOptions");
         Tuning.def("woodOptions.farMax", 256, "rm-constants 0.39.u2 (was WoodOptions.FAR_MAX)", "the far max of WoodOptions");
         // ---- inline literals that were hand numbers in a decision (rm-constants part 2)
-        Tuning.def("aaDesires.ownerBuildMin", 40, "rm-constants 0.39.u2 (inline literal in AaDesires)", "minutes an owner build task may run before it ends");
         Tuning.def("aaRuntime.errorWindowMs", 60_000, "rm-constants 0.39.u2 (inline literal in AaRuntime)", "milliseconds an error count covers");
         Tuning.def("aaRuntime.errorsLogged", 3, "rm-constants 0.39.u2 (inline literal in AaRuntime)", "errors logged in full before only their text is");
         Tuning.def("aaRuntime.haveEveryMs", 10_000, "rm-constants 0.39.u2 (inline literal in AaRuntime)", "milliseconds between two reads of the items had");
@@ -770,7 +759,6 @@ final class TuningDefs {
         Tuning.def("aaRuntime.waterNear", 12, "rm-constants 0.39.u2 (inline literal in AaRuntime)", "blocks within which water counts as near");
         Tuning.def("aaRuntime.writeErrorMs", 60_000, "rm-constants 0.39.u2 (inline literal in AaRuntime)", "milliseconds between two logs of a write error");
         Tuning.def("breakPolicy.diveRiskK", 4, "rm-constants 0.39.u2 (inline literal in BreakPolicy)", "weight of the dive risk squared in the break price");
-        Tuning.def("buildCount.fractionDiv", 10L, "rm-constants 0.39.u2 (inline literal in BuildCount)", "a build counts as done when it holds at least 1/this of what it needs");
         Tuning.def("clearEngine.breakSlack", 30, "rm-constants 0.39.u2 (inline literal in ClearEngine)", "ticks of slack added to the expected break time");
         Tuning.def("clearEngine.failTries", 4, "rm-constants 0.39.u2 (inline literal in ClearEngine)", "tries at one block before it is skipped");
         Tuning.def("clearEngine.failWindow", 10, "rm-constants 0.39.u2 (inline literal in ClearEngine)", "blocks broken since a try within which a failure still counts");
@@ -808,20 +796,13 @@ final class TuningDefs {
         Tuning.def("clearRun.walkFarS", 120, "rm-constants 0.39.u2 (inline literal in ClearRun)", "seconds a walk to a far block may take");
         Tuning.def("clearRun.walkNearS", 30, "rm-constants 0.39.u2 (inline literal in ClearRun)", "seconds a walk to a near block may take");
         Tuning.def("clearRun.waterFar", 64, "rm-constants 0.39.u2 (inline literal in ClearRun)", "blocks within which a water cut-off is checked");
-        Tuning.def("clearing.baritonePlaceS", 10, "rm-constants 0.39.u2 (inline literal in Clearing)", "seconds Baritone is given to place");
         Tuning.def("clearing.beatTicks", 20, "rm-constants 0.39.u2 (inline literal in Clearing)", "ticks between two lease beats");
-        Tuning.def("clearing.digS", 5, "rm-constants 0.39.u2 (inline literal in Clearing)", "seconds a dig may take");
         Tuning.def("clearing.dropMax", 8, "rm-constants 0.39.u2 (inline literal in Clearing)", "blocks beyond which a drop is not fetched");
         Tuning.def("clearing.dropMin", 1.2, "rm-constants 0.39.u2 (inline literal in Clearing)", "blocks a drop must be away to be fetched");
         Tuning.def("clearing.findDy", 3, "rm-constants 0.39.u2 (inline literal in Clearing)", "blocks above and below searched");
-        Tuning.def("clearing.nearBox", 8, "rm-constants 0.39.u2 (inline literal in Clearing)", "blocks from the build box within which the bot counts as at it");
-        Tuning.def("clearing.placeAgainS", 5, "rm-constants 0.39.u2 (inline literal in Clearing)", "seconds after which a placement is tried again");
         Tuning.def("clearing.placeTries", 3, "rm-constants 0.39.u2 (inline literal in Clearing)", "tries at one placement before it is skipped");
         Tuning.def("clearing.placeWaitTicks", 6, "rm-constants 0.39.u2 (inline literal in Clearing)", "ticks a placement waits before it is checked");
-        Tuning.def("clearing.recountTicks", 20, "rm-constants 0.39.u2 (inline literal in Clearing)", "ticks between two recounts of the missing blocks");
         Tuning.def("clearing.stageWaitTicks", 10, "rm-constants 0.39.u2 (inline literal in Clearing)", "ticks a stage waits");
-        Tuning.def("clearing.startWaitTicks", 60, "rm-constants 0.39.u2 (inline literal in Clearing)", "ticks a build waits after its start");
-        Tuning.def("clearing.stillTicks", 200, "rm-constants 0.39.u2 (inline literal in Clearing)", "ticks Baritone may stand still before the build is nudged");
         Tuning.def("costs.foodNeedSpan", 14.0, "rm-constants 0.39.u2 (inline literal in Costs)", "food points short of full at which the food need counts as full");
         Tuning.def("costs.healthNeedSpan", 10.0, "rm-constants 0.39.u2 (inline literal in Costs)", "health points short of full at which the health need counts as full");
         Tuning.def("crafting.boxDy", 3, "rm-constants 0.39.u2 (inline literal in Crafting)", "blocks above and below the table the box covers");
@@ -837,7 +818,7 @@ final class TuningDefs {
         Tuning.def("dangerMoves.surfaceUp", 3, "rm-constants 0.39.u2 (inline literal in DangerMoves)", "blocks above the surface searched for a way out");
         Tuning.def("dangerMoves.wetUpMax", 64, "rm-constants 0.39.u2 (inline literal in DangerMoves)", "blocks up a water column is followed");
         Tuning.def("digCommands.forceBox", 64, "rm-constants 0.39.u2 (inline literal in DigCommands)", "the most blocks a force dig may hold");
-        Tuning.def("digCommands.maxBox", 20000, "rm-constants 0.39.u2 (inline literal in DigCommands)", "the most blocks one dig or clear box may hold");
+        Tuning.def("dig.maxCells", 64, "off Baritone 0b (m0j 2026-12-22: big builds and digs stay out until wanted; the number of digCommands.forceBox)", "the most blocks one dig may take");
         Tuning.def("discovery.floorY", 58, "rm-constants 0.39.u2 (inline literal in Discovery)", "the lowest y (as -58) a discovery search digs to");
         Tuning.def("drownRisk.riskK", 4, "rm-constants 0.39.u2 (inline literal in DrownRisk)", "weight of the drown risk squared in the price");
         Tuning.def("engineProcess.errorsOff", 5, "rm-constants 0.39.u2 (inline literal in EngineProcess)", "errors after which the engine process switches itself off");

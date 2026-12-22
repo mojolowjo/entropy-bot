@@ -25,17 +25,6 @@ class Pkg8ClearTest {
         }
     }
 
-    @Test void theRimInwardOrderComesFromTheAnchors() {
-        FakeWorld w = shed();
-        roofRing(w, 0);
-        List<Pos> miss = RimPlan.missing(w, RimPlan.shapeCells("roof", ClearBox.of(0, 53, 0, 6, 57, 6)));
-        assertEquals(25, miss.size());
-        RimPlan.Pick pk = RimPlan.next(w, miss, new HashMap<>(), 3.5, 58, 0.5);
-        assertNotNull(pk);
-        int ring = Math.min(Math.min(pk.cell().x(), 6 - pk.cell().x()), Math.min(pk.cell().z(), 6 - pk.cell().z()));
-        assertEquals(1, ring, "the first inner ring first (the centre has no neighbour yet)");
-    }
-
     @Test void entityTexts() {
         assertEquals(PlaceRules.InWay.MY_CORPSE, PlaceRules.inWayKind("corpse:corpse", true, false));
         assertEquals(PlaceRules.InWay.OTHER, PlaceRules.inWayKind("corpse:corpse", false, false), "someone else's corpse");

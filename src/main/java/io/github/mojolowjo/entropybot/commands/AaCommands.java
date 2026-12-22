@@ -73,7 +73,7 @@ final class AaCommands {
         v("goals", (c, aa, vb, a) -> aa.goalsText(), f(O, "goals", "the orders waiting, in turn"));
         v("go", (c, aa, vb, a) -> aa.slow.go(), f(O, "go (slow mode's next step)", "slow mode: run the next step"));
         v("pick", (c, aa, vb, a) -> aa.pick(a), f(O, "pick <n>", "answer an order that asked: which item (aa want), which way (a parts order)"));
-        v("build", (c, aa, vb, a) -> aa.build(a), f(O, "build <name> here|at <x y z> [high|low]", "build that saved design here or there (its material list said)"));
+        v("build", (c, aa, vb, a) -> OldWords.NO_BIG_BUILDS, f(O, "build <name> here|at <x y z> [high|low]", "build that saved design here or there (its material list said)"));
         // ---- stations (main-stations 0.39.z35; 0.39.z54 A6: wired, the forms had no caller since z35 - run M's help dump)
         v("look", (c, aa, vb, a) -> MainStationsLive.look(c, aa, a),
                 f("stations", "look", "what my crosshair is on (a station kind, my main?)"),

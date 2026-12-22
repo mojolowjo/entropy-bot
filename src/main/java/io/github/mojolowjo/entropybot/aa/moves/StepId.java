@@ -62,8 +62,6 @@ public record StepId(String kind, String target) {
             case Step.Attack k -> new StepId("attack", "");
             case Step.Pillar k -> new StepId("pillar", "");
             case Step.GoBase k -> new StepId("goBase", "");
-            case Step.House h -> new StepId("house", String.valueOf(h.area()));
-            case Step.BuildSchematic b -> new StepId("buildSchematic", b.name() + " " + cell(b.x(), b.y(), b.z()));
             case Step.Come k -> new StepId("come", "");
             case Step.Give g -> new StepId("give", g.item() + " " + g.n());
             case Step.Light l -> new StepId("light", String.valueOf(l.radius()));

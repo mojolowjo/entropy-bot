@@ -114,7 +114,7 @@ public final class Clearing {
     }
 
     /** Step kinds (in {@code Step.kind}) only this class reads. */
-    static final String KIND_FINISH = "finish", KIND_BUILD = "build", KIND_TABLE = "tablepickup", KIND_PLACED_TABLE = "placedtable";
+    static final String KIND_FINISH = "finish", KIND_TABLE = "tablepickup", KIND_PLACED_TABLE = "placedtable";
 
     /** A clear step whose end ends the job with the clear's own report (the dig and build clear verbs). */
     static Seq.Step finishingClearStep(ClearJob.Options opts) {
@@ -202,43 +202,6 @@ public final class Clearing {
         Seq.Step pickup;
     }
 
-    /** A Baritone build step's state (build floor|walls|fill|shell). */
-    static final class BuildState {
-        final LeaseSet leases = newLeases();
-        long start;
-        String status;
-        boolean done;
-        // 0.30.1 (package 4): the gave-up watch and the rim placer
-        String shape, id, area;
-        List<io.github.mojolowjo.entropybot.clear.Pos> cells = List.of();
-        int startMissing, lastMissing, mine;
-        long lastChange;
-        boolean rim;
-        Boolean savedRemain;
-        /** 0.30.4: Baritone's maxFallHeightNoWater before the build (raised to BUILD_FALL so the bot gets off a wall top). */
-        Integer savedFall;
-        Double savedRandom, savedRandom113;
-        final Map<io.github.mojolowjo.entropybot.clear.Pos, Integer> tries = new HashMap<>();
-        final Map<io.github.mojolowjo.entropybot.clear.Pos, io.github.mojolowjo.entropybot.clear.RimPlan.Why> gaveUp = new HashMap<>();
-        io.github.mojolowjo.entropybot.clear.RimPlan.Pick pick;
-        String stage;
-        long stageTick, layerStart;
-        int layerY = Integer.MIN_VALUE;
-        // review 1: the stall clock runs from the first placement or once I am near the zone (the walk there never counts)
-        ClearBox box;
-        boolean clockOn;
-        // review 4: the missing cells, recounted in pick/check and every 20 ticks otherwise
-        List<Pos> missing;
-        long missingAt = -1;
-        // (8) the block for the current pick (a filler under a hole, else the build block); (9) the not-moving watch
-        String placeId;
-        long lastFeet = Long.MIN_VALUE, stillSince;
-        // 0.30.2 (trial 8 snow): a refused click into a cell holding a no-collision block (a snow layer) breaks it first
-        boolean clearing, clearStarted;
-        /** B7: a schematic build's own state (SchematicBuild.Run), else null. */
-        Object schem;
-    }
-
 
     /** McClearWorld over the current level, swapped each tick (a respawn or a new level never leaves a stale one). */
     static final class LiveWorld implements ClearWorld {
@@ -284,7 +247,7 @@ public final class Clearing {
 
     /** Seq.everyTick: a clear breaks every tick. */
     static boolean everyTick(Seq.Step st) {
-        return st.type.equals("clear") && !KIND_BUILD.equals(st.kind) && !SchematicBuild.KIND.equals(st.kind);
+        return st.type.equals("clear");
     }
 
     /**
@@ -352,8 +315,6 @@ public final class Clearing {
                 if (ps.leases != null) ps.leases.releaseAll();
                 // clicked on a free cell, then the job ended before the table showed up (or before the step saw it)
                 if (ps.pickup != null && ps.clicked) tables.add(ps.pickup);
-            } else if (st.state instanceof BuildState bs && !bs.done) {
-                endBuild(bs);
             } else if (st.state instanceof BuilderDig.State ds) {
                 BuilderDig.ended(ds);                   // 0.29.0: the builder off, its settings back, its leases
             }
@@ -411,9 +372,6 @@ public final class Clearing {
     /** Seq hands "clear" and "placeblock" steps here. */
     static String step(Seq seq, Seq.Step st, LocalPlayer p, long elapsed) {
         if (st.type.equals("placeblock")) return placeRun(seq, st, p, elapsed);
-        if (KIND_BUILD.equals(st.kind)) return buildRun(seq, st, p, elapsed);
-        if (SchematicBuild.KIND.equals(st.kind))                                                       // B7 (2.12)
-            return st.state instanceof BuildState sb ? SchematicBuild.run(seq, sb, p) : "the schematic build was not set up";
         if (BuilderDig.KIND.equals(st.kind)) return BuilderDig.run(seq, st, p);                  // 0.29.0: dig ... via baritone
         return clearRun(seq, st, p);
     }
@@ -973,333 +931,6 @@ public final class Clearing {
         }
         ps.stage = "place";
         return "wait";
-    }
-
-    // ---- build floor|walls|fill|shell: Baritone's builder, placing only, inside the zone ----
-
-    /** The build step; the state (leases, the selection) was set up by DigCommands.build. */
-    private static String buildRun(Seq seq, Seq.Step st, LocalPlayer p, long elapsed) {
-        if (!(st.state instanceof BuildState bs)) return "the build was not set up";
-        if (bs.done) return "next";
-        long now = seq.now();
-        if (now % 20 == 0) bs.leases.beat();  // structural: periodic cadence in ticks (20 ticks = 1 s)
-        // B7d review 7: a reflex hold longer than 100 ticks lets the guard drop the zone's place lease: take it again at
-        // once (as the clear step does), or every Baritone placement after the hold is vetoed
-        String le = bs.leases.ensure();
-        if (le != null) {
-            endBuild(bs);
-            seq.jobs.finish("stopped: " + bs.status + " - " + le.replaceFirst("^error: ", "") + "; placing off again");
-            return "wait";
-        }
-        if (bs.rim) return rimTick(seq, bs, p, now);
-        if (now - bs.start < Tuning.i("clearing.startWaitTicks") || now % 20 != 0) return "wait";
-        IBaritone b = Jobs.baritone();
-        // 0.30.1: the dig step's watch: no cell placed for 60 s, or the builder paused itself = Baritone's part is over
-        LiveWorld w = new LiveWorld();
-        w.set(p);
-        int miss = io.github.mojolowjo.entropybot.clear.RimPlan.missing(w, bs.cells).size();
-        if (!bs.clockOn && (miss < bs.lastMissing || bs.box == null || bs.box.distTo(p.getX(), p.getY(), p.getZ()) <= Tuning.i("clearing.nearBox"))) {
-            bs.clockOn = true;
-            bs.lastChange = now;
-        }
-        if (miss < bs.lastMissing) bs.lastChange = now;
-        bs.lastMissing = miss;
-        if (!bs.clockOn) bs.lastChange = now;
-        io.github.mojolowjo.entropybot.clear.BuilderReport.End e = b == null ? io.github.mojolowjo.entropybot.clear.BuilderReport.End.IDLE
-                : io.github.mojolowjo.entropybot.clear.BuilderReport.watch(!Jobs.idle(b) && b.getBuilderProcess().isActive(),
-                b.getBuilderProcess().isPaused(), now - bs.lastChange);
-        if (miss == 0 && e == null) e = io.github.mojolowjo.entropybot.clear.BuilderReport.End.IDLE;
-        // (9) the fast path: the builder has goals but no path and I have not moved a block for 10 s = nothing it can do
-        long feet = p.blockPosition().asLong();
-        if (feet != bs.lastFeet) {
-            bs.lastFeet = feet;
-            bs.stillSince = now;
-        }
-        if (e == null && b != null && bs.clockOn) {
-            try {
-                var pb = b.getPathingBehavior();
-                if (b.getBuilderProcess().isActive() && !pb.isPathing() && pb.getGoal() != null && now - bs.stillSince >= Tuning.i("clearing.stillTicks")) {
-                    LOG.info("[entropybot] build: Baritone has goals but no path and I stood still 10 s - placing the rest myself");
-                    e = io.github.mojolowjo.entropybot.clear.BuilderReport.End.STALLED;
-                }
-            } catch (RuntimeException ex) {
-                LOG.warn("[entropybot] build: the not-moving watch failed: {}", ex.toString());
-            }
-        }
-        if (e == null) return "wait";
-        LOG.info("[entropybot] build: Baritone's part ended ({}), {} of {} cells missing", e, miss, bs.cells.size());
-        stopBuilderPart(bs);
-        bs.rim = true;
-        bs.stage = "pick";
-        bs.stageTick = now;
-        return "wait";
-    }
-
-    /** Baritone's builder off (the selection cleared, the look settings back); the zone's place lease stays for the rim. */
-    static void stopBuilderPart(BuildState bs) {
-        IBaritone b = Jobs.baritone();
-        if (b != null) {
-            Jobs.cancel(b);
-            try { b.getCommandManager().execute("sel clear"); } catch (Throwable caught) { Quiet.warn("Clearing.stopBuilderPart failed, carrying on with the fallback", caught); }
-        }
-        restoreLook(bs);
-    }
-
-    /** The dig job's look settings for the build (saved first): no kept look direction, no aim jitter. */
-    static void applyLook(BuildState bs) {
-        try {
-            baritone.api.Settings s = BaritoneAPI.getSettings();
-            if (bs.savedRemain == null) {
-                bs.savedRemain = s.remainWithExistingLookDirection.value;
-                bs.savedRandom = s.randomLooking.value;
-                bs.savedRandom113 = s.randomLooking113.value;
-            }
-            s.remainWithExistingLookDirection.value = false;
-            s.randomLooking.value = 0d;
-            s.randomLooking113.value = 0d;
-        } catch (Throwable t) {
-            LOG.warn("[entropybot] build: couldn't set the look settings: {}", t.toString());
-        }
-    }
-
-    /** 0.30.4 (live: the bot left on a wall top 4 above the floor, Baritone's limit 3): a build may drop 4 (half a heart). */
-    static int buildFall() { return Tuning.i("clearing.buildFall"); }
-
-    static void fallOn(BuildState bs) {
-        try {
-            baritone.api.Settings s = BaritoneAPI.getSettings();
-            if (bs.savedFall == null) bs.savedFall = s.maxFallHeightNoWater.value;
-            if (FALL_BASE == null) FALL_BASE = bs.savedFall;
-            s.maxFallHeightNoWater.value = Math.max(bs.savedFall, buildFall());
-        } catch (Throwable t) {
-            LOG.warn("[entropybot] build: couldn't raise the fall height: {}", t.toString());
-        }
-    }
-
-    /** review 1: the fall height before a build raised it, while raised (null: not raised). */
-    static volatile Integer FALL_BASE;
-
-    /**
-     * review 1: Core, every 5 s: a raised fall height with no job running (an exit that missed endBuild: an exception,
-     * a disconnect, a world switch) goes back, logged. Never throws.
-     */
-    public static void fallWatch(boolean jobRunning) {
-        Integer base = FALL_BASE;
-        if (base == null || jobRunning) return;
-        try {
-            BaritoneAPI.getSettings().maxFallHeightNoWater.value = base;
-            LOG.warn("[entropybot] build: the fall height was still raised with no job running: back to {}", base);
-        } catch (Throwable t) {
-            LOG.warn("[entropybot] build: couldn't restore the fall height: {}", t.toString());
-        }
-        FALL_BASE = null;
-    }
-
-    static void fallOff(BuildState bs) {
-        if (bs.savedFall == null) return;
-        try {
-            BaritoneAPI.getSettings().maxFallHeightNoWater.value = bs.savedFall;
-            FALL_BASE = null;
-        } catch (Throwable t) {
-            LOG.warn("[entropybot] build: couldn't restore the fall height: {}", t.toString());
-        }
-        bs.savedFall = null;
-    }
-
-    static void restoreLook(BuildState bs) {
-        if (bs.savedRemain == null) return;
-        try {
-            baritone.api.Settings s = BaritoneAPI.getSettings();
-            s.remainWithExistingLookDirection.value = bs.savedRemain;
-            s.randomLooking.value = bs.savedRandom;
-            s.randomLooking113.value = bs.savedRandom113;
-        } catch (Throwable t) {
-            LOG.warn("[entropybot] build: couldn't restore the look settings: {}", t.toString());
-        }
-        bs.savedRemain = null;
-    }
-
-    /** The rim placer: one missing cell at a time, from on top (RimPlan decides, placeAt clicks). */
-    private static String rimTick(Seq seq, BuildState bs, LocalPlayer p, long now) {
-        LiveWorld w = new LiveWorld();
-        w.set(p);
-        boolean recount = bs.missing == null || bs.stage.equals("pick") || bs.stage.equals("check") || now - bs.missingAt >= Tuning.i("clearing.recountTicks");
-        if (recount) {
-            bs.missing = io.github.mojolowjo.entropybot.clear.RimPlan.missing(w, bs.cells);
-            bs.missingAt = now;
-        }
-        List<Pos> missing = bs.missing;
-        if (bs.layerStart == 0) bs.layerStart = now;
-        String blk = GuiCore.shortId(bs.id);
-        int baritonePlaced = Math.max(0, bs.startMissing - missing.size() - bs.mine);
-        if (missing.isEmpty()) return rimEnd(seq, bs, io.github.mojolowjo.entropybot.clear.RimPlan.doneText(bs.shape, blk, baritonePlaced, bs.mine));
-        // review 3: 90 s without a placement of mine ends it, in every stage (a walk that never ends too)
-        if (now - bs.layerStart > io.github.mojolowjo.entropybot.clear.RimPlan.layerCapTicks()) {
-            IBaritone wb = Jobs.baritone();
-            if (wb != null && !Jobs.idle(wb)) Jobs.cancel(wb);
-            return rimStop(seq, bs, w, missing, baritonePlaced, null);
-        }
-        switch (bs.stage) {
-            case "pick" -> {
-                if (Gui.inventory(p).getOrDefault(bs.id, 0) <= 0) return rimStop(seq, bs, w, missing, baritonePlaced, io.github.mojolowjo.entropybot.clear.RimPlan.Why.NO_BLOCKS);
-                var pk = io.github.mojolowjo.entropybot.clear.RimPlan.next(w, missing, bs.tries, p.getX(), p.getY(), p.getZ());
-                if (pk == null) return rimStop(seq, bs, w, missing, baritonePlaced, null);
-                // the 90 s cap counts per layer
-                if (pk.cell().y() != bs.layerY) {
-                    bs.layerY = pk.cell().y();
-                    bs.layerStart = now;
-                }
-                bs.pick = pk;
-                bs.clearing = false;
-                bs.placeId = bs.id;
-                if (pk.filler()) {
-                    String fid = io.github.mojolowjo.entropybot.clear.RimPlan.filler(Gui.inventory(p), bs.id);
-                    if (fid == null) {
-                        giveUpCell(bs, pk.cell(), io.github.mojolowjo.entropybot.clear.RimPlan.Why.NO_SUPPORT);
-                        return "wait";
-                    }
-                    bs.placeId = fid;
-                }
-                if (pk.why() != null) {
-                    giveUpCell(bs, pk.cell(), pk.why());
-                    return "wait";
-                }
-                seq.setStatus(bs.status + " - placing the rest myself (" + missing.size() + " left)");
-                // builder placements: the cell only; Baritone's builder walks to its own spot and face
-                LOG.info("[entropybot] build rim: pick {} (try {})", pk.cell().key(), bs.tries.getOrDefault(pk.cell(), 0) + 1);
-                bs.stage = "place";
-                return "wait";
-            }
-            case "place" -> {
-                Pos c = bs.pick.cell();
-                if (!PlaceRules.free(w, c.x(), c.y(), c.z())) {        // it went in meanwhile
-                    bs.stage = "pick";
-                    return "wait";
-                }
-                String r;
-                // step 3 review 6: a cover in the cell (snow layer, grass) goes first, before any click (the click is Baritone's and slow)
-                boolean coverFirst = !bs.clearing && !w.air(c.x(), c.y(), c.z()) && io.github.mojolowjo.entropybot.clear.RimPlan.replaceable(w, c.x(), c.y(), c.z());
-                if (coverFirst) r = "error: a cover in the cell";
-                else try {
-                    String pid = bs.placeId != null ? bs.placeId : bs.id;
-                    // builder placements: Baritone's builder picks the face (and the spot) for the rim cell too
-                    r = placeAt(p, pid, c.x(), c.y(), c.z(), bs.leases);
-                } catch (RuntimeException ex) {
-                    r = "error: " + ex;
-                }
-                // review a: only a replaceable cover (snow layer, grass) is broken, never a built block or a block
-                // entity (torch, button, rail, crop...), and only in reach; else the click counts as a try
-                boolean coverOk = io.github.mojolowjo.entropybot.clear.RimPlan.replaceable(w, c.x(), c.y(), c.z())
-                        && ClearEngine.eyeDistSq(p.getX(), p.getEyeY(), p.getZ(), c.x(), c.y(), c.z()) <= PlaceRules.PLACE_REACH * PlaceRules.PLACE_REACH;
-                if (!r.startsWith("ok") && !bs.clearing && coverOk && !r.contains("nothing in reach")) {
-                    // a snow layer (grass...) in the cell: break it by hand first, then place (once per pick)
-                    LOG.info("[entropybot] build rim: {} at {}: {} - breaking the {} in it first", blk, c.key(), r, w.name(c.x(), c.y(), c.z()));
-                    String le = bs.leases.take("clearing " + c.key() + " for " + blk, ClearBox.of(c.x(), c.y(), c.z(), c.x(), c.y(), c.z()), false, false);
-                    if (le == null) {
-                        bs.clearing = true;
-                        bs.clearStarted = false;
-                        bs.stage = "clearcell";
-                        bs.stageTick = now;
-                        return "wait";
-                    }
-                    r = le;
-                }
-                if (!r.startsWith("ok")) {
-                    LOG.info("[entropybot] build rim: {} at {}: {} (I stand at {} {} {})", blk, c.key(), r, String.format("%.2f", p.getX()), String.format("%.2f", p.getY()), String.format("%.2f", p.getZ()));
-                    bs.clearing = false;
-                    // only a click with nothing in reach is "nowhere to stand"; a refused click counts as a try
-                    triedCell(bs, c, r.contains("nothing in reach") ? io.github.mojolowjo.entropybot.clear.RimPlan.Why.NO_STAND
-                            : io.github.mojolowjo.entropybot.clear.RimPlan.Why.TRIES);
-                    bs.stage = "pick";
-                    return "wait";
-                }
-                bs.clearing = false;
-                bs.stage = "check";
-                bs.stageTick = now;
-                return "wait";
-            }
-            case "clearcell" -> {
-                Pos c = bs.pick.cell();
-                Minecraft mc = Minecraft.getInstance();
-                var hands = io.github.mojolowjo.entropybot.aa.moves.JobHands.get();
-                if (w.air(c.x(), c.y(), c.z()) || now - bs.stageTick > Tuning.i("clearing.placeAgainS") * 20) {   // gone (or 5 s): place again
-                    hands.stop("the cell is clear");
-                    bs.stage = "place";
-                    return "wait";
-                }
-                // backbone step 3 ("Baritone is the car"): Baritone's look and click break what is in the cell
-                bs.clearStarted = true;
-                var hr = hands.dig(new int[]{c.x(), c.y(), c.z()}, Tuning.i("clearing.digS") * 20, "clearing " + c.key() + " for " + blk);
-                if (hr.failed()) {
-                    LOG.info("[entropybot] build rim: clearing {} for {}: {} - placing again", c.key(), blk, hr.why());
-                    bs.stage = "place";
-                }
-                return "wait";
-            }
-            default -> {                                            // check: placed blocks show up a tick or two later
-                if (now - bs.stageTick < io.github.mojolowjo.entropybot.aa.brain.GameClock.latencyTicks(Tuning.i("clearing.placeWaitTicks"))) return "wait";   // the server's answer: wall time at a raised client rate
-                Pos c = bs.pick.cell();
-                if (placing(c.x(), c.y(), c.z()) && now - bs.stageTick < 20 * Tuning.i("clearing.baritonePlaceS")) return "wait";       // backbone step 3: Baritone still places
-                if (PlaceRules.free(w, c.x(), c.y(), c.z())) triedCell(bs, c, io.github.mojolowjo.entropybot.clear.RimPlan.Why.TRIES);
-                else {
-                    if (!bs.pick.filler()) bs.mine++;
-                    bs.layerStart = now;                            // progress: the 90 s count again
-                }
-                bs.stage = "pick";
-                return "wait";
-            }
-        }
-    }
-
-    private static void triedCell(BuildState bs, Pos c, io.github.mojolowjo.entropybot.clear.RimPlan.Why why) {
-        bs.tries.merge(c, 1, Integer::sum);
-        bs.gaveUp.put(c, why);
-    }
-
-    private static void giveUpCell(BuildState bs, Pos c, io.github.mojolowjo.entropybot.clear.RimPlan.Why why) {
-        bs.tries.put(c, io.github.mojolowjo.entropybot.clear.RimPlan.maxTries());
-        bs.gaveUp.put(c, why);
-    }
-
-    private static String rimStop(Seq seq, BuildState bs, ClearWorld w, List<Pos> missing, int baritonePlaced, io.github.mojolowjo.entropybot.clear.RimPlan.Why why) {
-        // the example: a cell given up for a reason of its own first, else the first one left
-        Pos ex = missing.get(0);
-        for (Pos c : missing) if (bs.gaveUp.containsKey(c) || (!io.github.mojolowjo.entropybot.clear.RimPlan.supported(w, c)
-                && !io.github.mojolowjo.entropybot.clear.RimPlan.anchored(w, c))) { ex = c; break; }
-        List<Pos> left = new ArrayList<>(missing);
-        left.remove(ex);
-        left.add(0, ex);
-        io.github.mojolowjo.entropybot.clear.RimPlan.Why y = why != null ? why : io.github.mojolowjo.entropybot.clear.RimPlan.whyLeft(w, ex, bs.gaveUp);
-        return rimEnd(seq, bs, io.github.mojolowjo.entropybot.clear.RimPlan.stoppedText(bs.shape, GuiCore.shortId(bs.id), baritonePlaced, bs.mine, left, y, bs.area));
-    }
-
-    private static String rimEnd(Seq seq, BuildState bs, String text) {
-        if (bs.clearing) {                                   // review a: never leave a half-broken cover clicked
-            try { Minecraft.getInstance().gameMode.stopDestroyBlock(); } catch (RuntimeException caught) { Quiet.warn("Clearing.rimEnd failed, carrying on with the fallback", caught); }
-            bs.clearing = false;
-        }
-        endBuild(bs);
-        seq.jobs.finish(text + "; placing off again");
-        return "wait";
-    }
-
-    static void endBuild(BuildState bs) {
-        bs.done = true;
-        if (bs.schem instanceof SchematicBuild.Run sr) sr.restore();
-        restoreLook(bs);
-        fallOff(bs);
-        IBaritone b = Jobs.baritone();
-        if (b != null) {
-            Jobs.cancel(b);
-            try { b.getCommandManager().execute("sel clear"); } catch (Throwable caught) { Quiet.warn("Clearing.endBuild failed, carrying on with the fallback", caught); }
-        }
-        // B7d review: the build's own settings back too (the bridge's restoreSafeSettings reset all four)
-        try {
-            baritone.api.Settings s = BaritoneAPI.getSettings();
-            // 0.39.z77 hotbar: allowInventory is the fork run lease's (the builder run holds it)
-            s.buildIgnoreExisting.value = false;
-        } catch (Throwable caught) { Quiet.warn("Clearing.endBuild failed, carrying on with the fallback", caught); }
-        bs.leases.releaseAll();
     }
 
     // ---- the game side of a clear ----

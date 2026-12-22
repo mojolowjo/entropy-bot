@@ -492,16 +492,6 @@ public sealed interface Step {
         public String text() { return "go base"; }
     }
 
-    /** Build the house in the marked area (the builder). */
-    record House(String area) implements Step {
-        public String text() { return "house " + area; }
-    }
-
-    /** Build the owner's schematic {@code name} at its origin (Baritone's builder, what the bag holds). */
-    record BuildSchematic(String name, int x, int y, int z) implements Step {
-        public String text() { return "build schematic " + name + " " + x + " " + y + " " + z; }
-    }
-
     /** Walk to the owner. */
     record Come() implements Step {
         public String text() { return "come"; }

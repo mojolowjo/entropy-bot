@@ -127,32 +127,6 @@ public final class AaDesires {
                 .cost(600).cools(Cooldown.noRunMsV(), Tuning.l("goals.legRestMs")).lastTry();
     }
 
-    // ---- B7: schematic builds (2.12) ----
-
-    /** A build goal (aa build): as an owner goal; the chain gathers what the current layer lacks, else builds. */
-    public static Desire ownerBuild(io.github.mojolowjo.entropybot.aa.brain.Blueprint.Build b) {
-        String id = b.id();
-        RunJob job = new RunJob(id + ".job", TaskKind.BASE_BED, bb -> {
-            Step s = io.github.mojolowjo.entropybot.aa.brain.Blueprint.step(bb, b);
-            if (s == null) return null;
-            if (s instanceof Step.Obtain o) {
-                var w = io.github.mojolowjo.entropybot.aa.brain.Goals.world(bb);
-                NeedChain.Chain c = w == null ? null : NeedChain.of(o, w);
-                if (c != null && c.waiting()) return null;                    // loot-book-bg: priced again when the book lands
-                if (c != null && !c.ok()) {                                    // review 1: skip it next pick; Baritone builds the rest
-                    bb.port.log("aa build " + b.name + ": no chain for " + o.text() + " - building without it (" + c.why() + ")");
-                    b.unresolved.add(o.what());
-                }
-                return c == null || !c.ok() ? null : JobPort.TaskSpec.steps(TaskKind.EXPLORE, List.of(s), "owner build");
-            }
-            return JobPort.TaskSpec.steps(TaskKind.BASE_BED, List.of(s), "owner build", Tuning.i("aaDesires.ownerBuildMin") * 60_000L, JobPort.TaskSpec.noProgressMsV());
-        });
-        Node node = job;
-        return new Desire(id, Desire.Kind.OWNER, node, bb -> io.github.mojolowjo.entropybot.aa.brain.Blueprint.score(bb, b))
-                .infeasible(bb -> io.github.mojolowjo.entropybot.aa.brain.Blueprint.blocked(bb, b))
-                .cost(1200).cools(Cooldown.noRunMsV(), Cooldown.noRunMsV()).lastTry();
-    }
-
     /** Judgment step 4: blackboard fact, the adapter's way out for the death line's move (List&lt;Step&gt;; null: none found). */
     public static final String SAFE_WAY_FACT = "judge.safeWay";
 

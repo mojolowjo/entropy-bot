@@ -25,7 +25,7 @@ public final class JobBoundary {
      */
     public static boolean holds(Step s) {
         return s instanceof Step.ChopTree || s instanceof Step.Collect || s instanceof Step.TakeStation || s instanceof Step.KelpCut || s instanceof Step.MineAt
-                || s instanceof Step.Dig || s instanceof Step.Build || s instanceof Step.PlaceNear || s instanceof Step.BuildSchematic
+                || s instanceof Step.Dig || s instanceof Step.Build || s instanceof Step.PlaceNear
                 || s instanceof Step.Light || s instanceof Step.Eat || s instanceof Step.Climb;
     }
 

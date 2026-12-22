@@ -47,7 +47,6 @@ final class DigCommands {
 
     static final String NO_ZONE = "error: no work zone - PM \"zone corner1\" and \"zone corner2\" standing on opposite corners";
     static final String DIG_USAGE = DigArgs.USAGE;
-    static final String BUILD_USAGE = "error: usage build <floor|walls|roof|fill|shell|under|clear> <block> <area>";
     static final String PLACE_USAGE = "error: usage place <block item> x y z";
 
     // ---- the work zone ----
@@ -343,6 +342,14 @@ final class DigCommands {
         return c.chainsRef().startChain(from, "dig stairs", text, 1);
     }
 
+    /**
+     * Off Baritone, step 0b (m0j 2026-12-22: big digs stay out until wanted): why a dig of {@code n} blocks is refused, or
+     * null. Asked before any lease or restock, for the box, area and surface forms, the engine's too.
+     */
+    static String tooBig(long n) {
+        return n <= Tuning.i("dig.maxCells") ? null : "error: digs over " + Tuning.i("dig.maxCells") + " blocks are out while the bot moves to its own system (this one is " + n + ")";
+    }
+
     static String dig(Commands c, LocalPlayer p, String rest, String from) {
         if (rest != null && rest.trim().toLowerCase().startsWith("stairs")) return stairs(c, p, rest.trim().substring(6).trim(), from);     // 0.24.4
         String areaName = ConfirmGate.digArea(Texts.words(rest == null ? "" : rest.trim().toLowerCase()));
@@ -354,7 +361,8 @@ final class DigCommands {
         int[] n = a.n();
         boolean force = a.force(), ores = a.ores();
         ClearBox box = ClearBox.of(n[0], n[1], n[2], n[3], n[4], n[5]);
-        if (box.volume() > Tuning.i("digCommands.maxBox")) return "error: that box is too big (20000 blocks max)";
+        String big = tooBig(box.volume());
+        if (big != null) return big;
         if (force && box.volume() > Tuning.i("digCommands.forceBox")) return "error: dig ... force is for small boxes (64 blocks max)";
         // force is the owner's (guests never get dig at all; this is the second lock)
         if (force && (from == null || !from.equalsIgnoreCase(c.owner()))) return "only " + c.owner() + " can dig ... force";
@@ -455,7 +463,8 @@ final class DigCommands {
         List<String> words = Texts.words(rest.trim().toLowerCase());
         boolean ores = words.contains("ores");
         ClearBox box = ClearBox.of(n[0], n[1], n[2], n[3], n[4], n[5]);
-        if (box.volume() > Tuning.i("digCommands.maxBox")) return "error: " + name + " is too big to dig in one go (" + box.volume() + " blocks, 20000 max)";
+        String big = tooBig(box.volume());
+        if (big != null) return big;
         boolean owner = from == null || from.equalsIgnoreCase(c.owner());
         boolean destroy = io.github.mojolowjo.entropybot.guard.AreaTypeRules.breakBuilt(t, owner);
         String label = "digging " + name + " (" + t.word() + ", " + box.volume() + " blocks)" + (destroy ? " (built blocks too)" : "") + (ores ? " (ores too)" : "");
@@ -495,6 +504,8 @@ final class DigCommands {
         }
         if (plan.error() != null) return plan.error();
         if (plan.blocks().isEmpty()) return "ok: nothing to dig there (" + plan.columns() + " columns" + (plan.noSurface() > 0 ? ", " + plan.noSurface() + " not loaded or empty" : "") + ")";
+        String big = tooBig(plan.blocks().size());
+        if (big != null) return big;
         ClearBox box = SurfaceDig.bounds(plan.blocks());
         if (force && plan.blocks().size() > Tuning.i("digCommands.forceBox")) return "error: dig ... force is for small digs (64 blocks max)";
         if (force && (from == null || !from.equalsIgnoreCase(c.owner()))) return "only " + c.owner() + " can dig ... force";
@@ -562,127 +573,6 @@ final class DigCommands {
         seq.setStatus(s.job.status("starting"));
         JsonObject z = o.box == null && o.only == null ? zone(c) : null;
         return s.job.startedMessage(zoneText(z));
-    }
-
-    // ---- build ----
-
-    /** "build <floor|walls|fill|shell|clear> [block]": only ever inside the zone; placing jobs never break. */
-    static String build(Commands c, LocalPlayer p, String rest, String from) {
-        String[] parts = rest == null ? new String[0] : rest.trim().split("\\s+");
-        String shape = parts.length > 0 ? parts[0].toLowerCase() : "";
-        if (shape.equals("schematic")) return SchematicBuild.start(c, p, parts);       // B7 (BRAIN_PLAN 2.12)
-        Map<String, String> ops = Map.of("floor", "fill", "roof", "fill", "fill", "fill", "walls", "walls", "shell", "shell", "clear", "cleararea", "under", "fill");
-        if (!ops.containsKey(shape)) return BUILD_USAGE;
-        // V1a: the zone is an area now, named last: "build floor cobblestone <area>", "build clear <area>"
-        int need = shape.equals("clear") ? 2 : 3;
-        // 0.30.2: "build walls <block> <area> door x z": the door's two cells (the floor + 1 and + 2) stay open
-        int[] doorXz = null;
-        if (!shape.equals("clear") && parts.length == need + 3 && parts[need].equalsIgnoreCase("door")  // structural: argument count of the place command
-                && parts[need + 1].matches("-?\\d+") && parts[need + 2].matches("-?\\d+")) {
-            doorXz = new int[]{Integer.parseInt(parts[need + 1]), Integer.parseInt(parts[need + 2])};
-            parts = java.util.Arrays.copyOf(parts, need);
-        }
-        if (parts.length != need) return shape.equals("clear") ? "usage: build clear <area>" : "usage: build " + shape + " <block> <area>  (e.g. build " + shape + " cobblestone yard)";
-        String areaName = parts[need - 1].toLowerCase();
-        String[] err = new String[1];
-        int[] an = areaBox(c, areaName, err);
-        if (an == null) return err[0];
-        if (PolicyCommands.typeOf(c.policyArea(areaName)) == io.github.mojolowjo.entropybot.guard.AreaType.NO_BREAK) return "error: " + areaName + " is a no-break area - I never build or dig there";
-        JsonObject z = new JsonObject();
-        z.addProperty("dim", Storage.dim());
-        z.addProperty("x1", an[0]); z.addProperty("y1", an[1]); z.addProperty("z1", an[2]);
-        z.addProperty("x2", an[3]); z.addProperty("y2", an[4]); z.addProperty("z2", an[5]);
-        if (shape.equals("clear")) {
-            ClearBox cb = ClearBox.of(an[0], an[1], an[2], an[3], an[4], an[5]);
-            if (cb.volume() > Tuning.i("digCommands.maxBox")) return "error: " + areaName + " is too big to clear in one go (20000 blocks max)";
-            return startClear(c, p, new ClearJob.Options().box(cb).label("clearing " + areaName), List.of());
-        }
-        Map<String, Integer> counts = Gui.inventory(p);
-        String id = c.crafting.planner.resolveItem(parts[1], counts);
-        if (id == null) return "error: I don't know a block called " + parts[1];
-        ClearBox box = ClearBox.of(an[0], an[1], an[2], an[3], an[4], an[5]);
-        int ylo = box.y1();
-        // 0.30.1: the shape's cells; a rerun of a finished step (house's chain) starts nothing
-        Clearing.LiveWorld lw = new Clearing.LiveWorld();
-        lw.set(p);
-        boolean under = shape.equals("under");
-        List<io.github.mojolowjo.entropybot.clear.Pos> cells;
-        if (under) {
-            // 0.30.4 (house on open terrain): pillars under the floor layer, down to the ground, at most 4 deep
-            var pl = io.github.mojolowjo.entropybot.camp.HouseGround.pillars(box.x1(), box.z1(), box.x2(), box.z2(), box.y1(),
-                    (x, y, zz) -> PlaceRules.free(lw, x, y, zz));
-            if (!pl.tooDeep().isEmpty()) return pl.stopText(areaName);
-            cells = new java.util.ArrayList<>();
-            for (int[] q : pl.cells()) cells.add(new io.github.mojolowjo.entropybot.clear.Pos(q[0], q[1], q[2]));
-            if (cells.isEmpty()) return "done: nothing to fill under the floor of " + areaName + " (the ground is right under it)";
-        } else {
-            cells = io.github.mojolowjo.entropybot.clear.RimPlan.withoutDoor(
-                    io.github.mojolowjo.entropybot.clear.RimPlan.shapeCells(shape, box), doorXz, box.y1());
-        }
-        int missing0 = io.github.mojolowjo.entropybot.clear.RimPlan.missing(lw, cells).size();
-        if (missing0 == 0) return io.github.mojolowjo.entropybot.clear.RimPlan.nothingText(shape, CraftPlanner.shortId(id),
-                io.github.mojolowjo.entropybot.clear.RimPlan.otherBlocks(lw, cells, id));
-        // 0.28.1 (trial fix G): the count it needs, said up front; under a tenth of it refuses with the gather hint.
-        // 0.30.2 (trial 8 rerun): counted over the MISSING cells, not the shape (a finished floor needs nothing)
-        int needN = io.github.mojolowjo.entropybot.camp.BuildCount.needMissing(missing0);
-        int haveN = counts.getOrDefault(id, 0);
-        String refuse = io.github.mojolowjo.entropybot.camp.BuildCount.refusal(needN, haveN, CraftPlanner.shortId(id));
-        if (refuse != null) return refuse;
-        if (haveN <= 0) return "error: I have no " + CraftPlanner.shortId(id) + " - next: get " + CraftPlanner.shortId(id) + " 64 (or give me some)";
-        IBaritone b = Jobs.baritone();
-        if (b == null) return "error: baritone not loaded";
-        // the guard: Baritone's placements need a place lease for the zone (the bridge took none; strict mode refused them)
-        Clearing.BuildState bs = new Clearing.BuildState();
-        bs.shape = shape;
-        bs.id = id;
-        bs.area = areaName;
-        bs.cells = cells;
-        bs.startMissing = missing0;
-        bs.lastMissing = missing0;
-        String le = bs.leases.take("building " + shape + " of " + CraftPlanner.shortId(id), box, true, false);
-        if (le != null) return le;
-        bs.box = box;
-        // 0.30.1 review 5: a throw or a refused start before the job runs gives back the lease and the settings
-        try {
-        Settings s = BaritoneAPI.getSettings();
-        io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.guard.BreakPolicy.Intent.BUILD, "build");
-        s.buildIgnoreExisting.value = true;
-        // 0.39.z77 hotbar: allowInventory is the fork run lease's (the builder run holds it)
-        Clearing.applyLook(bs);
-        Clearing.fallOn(bs);
-        var cm = b.getCommandManager();
-        int x1 = z.get("x1").getAsInt(), y1 = z.get("y1").getAsInt(), z1 = z.get("z1").getAsInt();
-        int x2 = z.get("x2").getAsInt(), y2 = z.get("y2").getAsInt(), z2 = z.get("z2").getAsInt();
-        cm.execute("sel clear");
-        if (under) {
-            // the pillars are scattered cells, not a box: the mod's own placer does them (lowest first), no Baritone builder
-            bs.rim = true;
-            bs.stage = "pick";
-        } else {
-        int yLayer = shape.equals("roof") ? box.y2() : ylo;              // 0.28.2: roof = the top layer
-        boolean layer = shape.equals("floor") || shape.equals("roof");
-        cm.execute("sel pos1 " + x1 + " " + (layer ? yLayer : y1) + " " + z1);
-        cm.execute("sel pos2 " + x2 + " " + (layer ? yLayer : y2) + " " + z2);
-        cm.execute("sel " + ops.get(shape) + " " + id);
-        }
-        bs.status = "building " + shape + " of " + CraftPlanner.shortId(id);
-        bs.start = Core.INSTANCE.tick();
-        bs.lastChange = bs.start;
-        Seq.Step st = Clearing.clearStep(new ClearJob.Options().box(box).label(bs.status));
-        st.kind = Clearing.KIND_BUILD;
-        st.state = bs;
-        String started = c.jobs.startSeq(new Seq(c.jobs, c.storage, bs.status, List.of(st), "fail"), "fail");
-        if (started == null || !started.startsWith("started") || c.jobs.job == null) {
-            Clearing.endBuild(bs);
-            return "error: the build did not start (" + started + ")";
-        }
-        c.jobs.job.holdOnFight = true;
-        } catch (RuntimeException e) {
-            Clearing.endBuild(bs);
-            LOG.warn("[entropybot] build: could not start", e);
-            return "error: the build did not start (" + e + ")";
-        }
-        return "started: " + bs.status + " (area " + areaName + ") " + io.github.mojolowjo.entropybot.camp.BuildCount.note(needN, haveN, CraftPlanner.shortId(id));
     }
 
     // ---- place ----

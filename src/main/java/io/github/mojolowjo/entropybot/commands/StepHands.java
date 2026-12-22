@@ -1803,7 +1803,6 @@ public final class StepHands implements Steps.Hands {
             case Step.Dig d -> c.stepJob(s.text(), () -> digRefusedMark(d, DigCommands.dig(c, p, d.from()[0] + " " + d.from()[1] + " " + d.from()[2] + " " + d.to()[0] + " " + d.to()[1] + " " + d.to()[2]
                     + (d.ores() ? " ores" : "") + (d.viaEngine() ? " via engine" : ""), me)));
             case Step.DigArea k -> c.stepJob(s.text(), () -> DigCommands.dig(c, p, k.box()[0] + " " + k.box()[1] + " " + k.box()[2] + " " + k.box()[3] + " +" + k.up(), me));
-            case Step.BuildSchematic k -> c.stepJob(s.text(), () -> DigCommands.build(c, p, "schematic " + k.name() + " " + k.x() + " " + k.y() + " " + k.z(), me));
             case Step.MarkMine k -> mark(p, "mine " + (k.at() == null ? "" : k.at()[0] + " " + k.at()[1] + " " + k.at()[2] + " ") + k.dir());
             case Step.MarkBase k -> mark(p, "base " + k.x() + " " + k.y() + " " + k.z());
             case Step.MarkFarm k -> mark(p, "farm" + (k.at() == null ? "" : " " + k.at()[0] + " " + k.at()[1] + " " + k.at()[2]));
@@ -1826,7 +1825,6 @@ public final class StepHands implements Steps.Hands {
                 return c.crafting.give(p, "me " + k.item() + " " + k.n(), new int[]{h.x(), h.y(), h.z()});
             });
             case Step.Light k -> c.camp.light(p, "here " + k.radius(), me, true, s.text(), null);
-            case Step.House k -> now(c.camp.house(p, me, true, k.area()));
             case Step.Burrow k -> now(Core.INSTANCE.reflexes.moves.burrow());
             case Step.Flee k -> now(Core.INSTANCE.reflexes.moves.flee());
             case Step.Pillar k -> now(Core.INSTANCE.reflexes.moves.pillar());
