@@ -747,6 +747,11 @@ public final class Goals {
                 if (p != null) BatchWay.forget(g);
             }
 
+            @Override public long failedNow(Step failed) {
+                BatchWay.Planner p = planner(bb);
+                return p == null ? Long.MIN_VALUE : p.failedNow(failed);
+            }
+
             @Override public String orderState() { return Goals.orderState(g); }
 
             @Override public void switched(io.github.mojolowjo.entropybot.aa.moves.PlanDiff d, boolean reprice) {

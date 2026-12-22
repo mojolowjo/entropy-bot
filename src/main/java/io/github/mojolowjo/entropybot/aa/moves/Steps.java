@@ -197,13 +197,13 @@ public final class Steps {
      * parks (honest loop). Rule 15: a null cell or bag is never "the same" ({@link #sameAs}).
      */
     public record Attempt(StepId id, String factKey, List<Integer> feet, java.util.SortedMap<String, Integer> needs, List<Integer> end, String detail,
-                          List<Integer> wanted, FailKind kind, String reason, long serial, boolean fresh, String answer) {
+                          List<Integer> wanted, FailKind kind, String reason, long serial, boolean fresh, String answer, long askedUpTo) {
         /** The try without its end cell and detail (both not known: the start rule alone, as before job-mon). */
         public Attempt(StepId id, String factKey, List<Integer> feet, java.util.SortedMap<String, Integer> needs) { this(id, factKey, feet, needs, null, null); }
 
         /** The try without the todo 7 failure record (where it wanted to go, the reason class, the planner answer: not known). */
         public Attempt(StepId id, String factKey, List<Integer> feet, java.util.SortedMap<String, Integer> needs, List<Integer> end, String detail) {
-            this(id, factKey, feet, needs, end, detail, null, FailKind.OTHER, null, 0, true, null);
+            this(id, factKey, feet, needs, end, detail, null, FailKind.OTHER, null, 0, true, null, Long.MIN_VALUE);
         }
 
         public Attempt {
@@ -263,16 +263,24 @@ public final class Steps {
         /**
          * todo 7 (d): this try is the SECOND honest strike after {@code first} - both ran on fresh planner answers and on two
          * different ones. The same answer twice (a kept or cached one) or a stale one (taken by rule 7) never counts: the
-         * planner is asked for a fresh answer instead. Setting steps.parkNeedsFresh 0: always counts (as before).
+         * planner is asked for a fresh answer instead. 13 addendum 2 (step 0b coal 04:10:28: answer 119, asked before the first
+         * failure and taken 10 ms after it, parked the order): an answer asked before {@code first} failed does not know of it
+         * and never counts either. Setting steps.parkNeedsFresh 0: always counts (as before).
          */
         public boolean countsAfter(Attempt first) {
             if (Tuning.i("steps.parkNeedsFresh") == 0) return true;
-            return first != null && fresh && first.fresh && serial != first.serial;
+            return first != null && fresh && first.fresh && serial != first.serial && !askedBefore(serial, first.askedUpTo);
         }
+
+        /** 13 addendum 2: the planner answer {@code serial} was asked no later than {@code upTo}; one resolved at once (negative) never was. */
+        static boolean askedBefore(long serial, long upTo) { return serial > 0 && serial <= upTo; }
+
+        /** 13 addendum 2: this try with the last planner request that was out when it failed. */
+        public Attempt asked(long upTo) { return new Attempt(id, factKey, feet, needs, end, detail, wanted, kind, reason, serial, fresh, answer, upTo); }
 
         /** todo 7 (d) review 1: this try counted as honest (its answer stale after a fresh ask), with why. */
         public Attempt honest(String why) {
-            return new Attempt(id, factKey, feet, needs, end, detail, wanted, kind, reason, serial, true, (answer == null ? "answer " + serial : answer) + " (" + why + ")");
+            return new Attempt(id, factKey, feet, needs, end, detail, wanted, kind, reason, serial, true, (answer == null ? "answer " + serial : answer) + " (" + why + ")", askedUpTo);
         }
 
         /** todo 7 (a): "stood 1 2 3, wanted 4 5 6, no route, planner answer 17" for the log (parts not known are left out). */
@@ -529,6 +537,12 @@ public final class Steps {
         default void wantFresh(String why) {}
 
         /**
+         * 13 addendum 2: {@code failed} just failed. The planner remembers it - an answer asked before now that names it again
+         * is not taken - and says the serial of its last request (the answers up to it do not know of this failure).
+         */
+        default long failedNow(Step failed) { return Long.MIN_VALUE; }
+
+        /**
          * 0.39.z73 (design D2 3.4): the re-plan of a failed step with what was left of the run ({@code left}: the failed step
          * first, its plan counts, the bag's stacks), so the order may price a repair (gap + kept tail) against the full
          * re-plan. Default: the plain re-plan.
@@ -556,6 +570,7 @@ public final class Steps {
                 @Override public java.util.Map<String, Long> triedOn() { return planner.triedOn(); }
                 @Override public void started(Step s) { planner.started(s); }
                 @Override public void wantFresh(String why) { planner.wantFresh(why); }
+                @Override public long failedNow(Step failed) { return planner.failedNow(failed); }
             };
         }
 
@@ -1496,6 +1511,7 @@ public final class Steps {
             now = now.honest("stale again after a fresh answer was asked: counted");
         }
         if (!reprice) hands.log("step " + failed.text() + " failed: " + fact.text() + " [" + now.record() + "]");     // todo 7 (a)
+        if (!reprice) now = now.asked(failedNow(failed));
         // todo 7 (d) (iron game 10:11:22.283-.294): a second strike counts only when it ran on another FRESH planner answer
         // than the first; the same answer again or a stale one asks the planner for a fresh answer instead (said)
         boolean same = !reprice && now.sameAs(lastFailed);
@@ -1520,13 +1536,13 @@ public final class Steps {
             // todo 7 (d): this run keeps the planner answer each try ran on; seen again on that same answer is not a second strike
             java.util.Map<String, Long> triedOn = orderTriedOn();
             Long on = triedOn.get(tk);
-            if (Tuning.i("steps.parkNeedsFresh") != 0 && on != null && on == now.serial()) askFresh(failed, now, "the same planner answer as an earlier failure of this try (" + now.record() + ")");
+            if (Tuning.i("steps.parkNeedsFresh") != 0 && on != null && (on == now.serial() || Attempt.askedBefore(now.serial(), on))) askFresh(failed, now, "the same planner answer as an earlier failure of this try (" + now.record() + ")");
             else if (!tries.add(tk)) {
                 park(now, "the same try failed again in this order (another cell or another try between): " + failed.text() + " - " + fact.text()
                         + " with " + (now.needsBag().isEmpty() ? "no needs" : now.needsBag()) + " (" + orderState() + ")");
                 return;
             }
-            triedOn.putIfAbsent(tk, now.serial());
+            triedOn.putIfAbsent(tk, now.serial() > 0 ? Math.max(now.serial(), now.askedUpTo()) : now.serial());
         }
         // 0.39.z76 send-back 4 (run AW 03:18:31 "not re-planned: 11 re-plans in this run already"; rule 7): the run's own count
         // cap (z70) is deleted - a count is no reason. Each re-plan here carries a new fact; the loop guard is the honest park
@@ -1668,6 +1684,16 @@ public final class Steps {
                 + "; in the bag: " + (bag == null ? "not readable" : bag.isEmpty() ? "nothing this step needs" : bag) + "]";
     }
 
+    /** 13 addendum 2: the planner told of the failure; its last request's serial (not readable: none known, said). */
+    private long failedNow(Step failed) {
+        try {
+            return replanner.failedNow(failed);
+        } catch (RuntimeException e) {
+            hands.log("step " + failed.text() + ": the planner could not be told of its failure: " + e);
+            return Long.MIN_VALUE;
+        }
+    }
+
     /** todo 7 (d): a failure that does not count as a strike - said, and the planner is asked for a fresh answer. */
     private void askFresh(Step failed, Attempt now, String why) {
         hands.log("step " + failed.text() + " failed on " + why + ": not counted as a strike; a fresh planner answer is asked (steps.parkNeedsFresh)");
@@ -1758,7 +1784,7 @@ public final class Steps {
         int[] e = feetNow();                     // job-mon (run JAJ): where the step ended
         List<Integer> end = e == null || e.length != 3 ? null : List.of(e[0], e[1], e[2]);   // structural: x y z
         return new Attempt(StepId.of(failed), key, feet, bag, end, endDetail, wantedCell(failed), FailKind.of(key, failReason), failReason,
-                answerSerial, answerFresh, answerWords);
+                answerSerial, answerFresh, answerWords, Long.MIN_VALUE);
     }
 
     /** todo 7 (a): the reason the failing step ended with (set by failOrReplan before its tries are read), null: none. */

@@ -140,6 +140,23 @@ public final class PlannerPort implements BatchWay.Planner {
         log.accept("planner: " + n + " kept answer" + (n == 1 ? "" : "s") + " forgotten, a fresh answer is asked (" + why + ")");
     }
 
+    /** 13 addendum 2: each step that failed and the last request out at that moment (the answers up to it do not know of it). */
+    private final Map<io.github.mojolowjo.entropybot.aa.moves.StepId, Long> failedUpTo = new HashMap<>();
+
+    @Override
+    public long failedNow(io.github.mojolowjo.entropybot.aa.moves.Step failed) {
+        // an entry older than every answer still held or out can say nothing any more
+        long oldest = version;
+        for (State s : states.values()) {
+            if (s.applied != null) oldest = Math.min(oldest, s.applied.job().version());
+            if (s.version >= 0) oldest = Math.min(oldest, s.version);
+        }
+        long keep = oldest;
+        failedUpTo.values().removeIf(v -> v < keep);
+        failedUpTo.put(io.github.mojolowjo.entropybot.aa.moves.StepId.of(failed), version);
+        return version;
+    }
+
     /** One trip's request and its last result's facts. */
     private static final class State {
         Playbook pb;
@@ -202,6 +219,8 @@ public final class PlannerPort implements BatchWay.Planner {
         String takenMoved;
         long takenRun = -1;
         int takenIndex = -1;
+        /** 13 addendum 2: the tick the request {@link #version} was asked, and the last request whose long wait was said. */
+        long askedTick, saidWait = -1;
         /** todo 13 D1: why the last pace let an ask through (the ask's cause), null: held or not paced. */
         String paceCause;
         /** 13 addendum 1: the landed prices the applied stand already asked for (cleared with a new applied answer). */
@@ -461,6 +480,14 @@ public final class PlannerPort implements BatchWay.Planner {
                 s.waitWords = "thinking: the facts keep changing while it thinks (" + s.dropsInRow + " results in a row dropped; last: " + changed.get(0) + ")";
             }
         } else if (same && worker.busy(key)) {
+            // 13 addendum 2: the wait for an answer asked after a failure is never silent. The request is still on the worker:
+            // asking it again would only throw that work away, so the wait is said (once per request)
+            long waited = tick.getAsLong() - s.askedTick;
+            if (s.saidWait != s.version && waited >= io.github.mojolowjo.entropybot.aa.brain.Tuning.get("planner.offerEveryS") * io.github.mojolowjo.entropybot.aa.brain.GameTimes.TPS) {
+                s.saidWait = s.version;
+                log.accept("planner: trip " + key + ": answer " + s.version + " is still being thought after "
+                        + Math.round(waited / (double) io.github.mojolowjo.entropybot.aa.brain.GameTimes.TPS) + " s (" + s.waitWords + ")");
+            }
             return NeedChain.thinking(s.waitWords);               // the request is being resolved: the stand goes on
         } else if (!same) {
             // 0.39.z78 D6 (run DP: a worker result re-priced the trip, the re-price asked the worker again, its result
@@ -518,6 +545,7 @@ public final class PlannerPort implements BatchWay.Planner {
         s.kept = Set.copyOf(kept);
         s.own = own;
         s.version = ++version;
+        s.askedTick = tick.getAsLong();
         PlannerSnapshot snap = PlannerSnapshot.take(w, s.keys, live, s.version, tick.getAsLong());
         worker.submit(new PlannerWorker.Job(key, s.version, pb, s.kept, snap, own));
         asksByCause.merge(cause, 1, Integer::sum);
@@ -1147,9 +1175,12 @@ public final class PlannerPort implements BatchWay.Planner {
         boolean running = false;
         // review (Sonnet 1, finding 3): an applied answer with no healthy progress (between runs, a gap) is not judged - its
         // done steps would be dry-run against a bag they already spent; the steps' own checks are
+        int at = applied && pr != null && pr.healthy() ? AnswerWorks.indexOf(ch.steps(), pr.running(), pr.index()) : -1;
+        String failed = AnswerWorks.failedSince(ch.steps(), at, r.job().version(), failedUpTo);
+        if (failed != null) return failed;
         if (applied && (pr == null || !pr.healthy())) return null;
         if (applied) {
-            int i = AnswerWorks.indexOf(ch.steps(), pr.running(), pr.index());
+            int i = at;
             if (i < 0) {
                 unmatched++;                 // the running step is not one of this answer's (another order's, or expanded): nothing judged, its steps' own checks are
                 return AnswerWorks.check(ch.steps(), ch.uses(), null, kept, live, ch.steps().size());

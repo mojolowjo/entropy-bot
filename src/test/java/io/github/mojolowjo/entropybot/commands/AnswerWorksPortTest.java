@@ -91,6 +91,47 @@ class AnswerWorksPortTest {
         assertTrue(port.counts().contains("BROKEN"), port.counts());
     }
 
+    /**
+     * 13 addendum 2 (step 0b coal 2026-12-22 04:10:28): the answer was asked, then a step it names failed, then it landed: not
+     * taken, said, and the answer asked after the failure is (it may name the step again: a real second opinion).
+     */
+    @Test
+    void askedBeforeAFailure_namingTheFailedStep_isNotTaken_theNextOneIs() throws InterruptedException {
+        List<String> log = failWhileThinking(true);
+        assertTrue(log.stream().anyMatch(x -> x.contains("asked before the failure of ")), log.toString());
+    }
+
+    /** 13 addendum 2: the failed step is not one the landing answer names: taken as before. */
+    @Test
+    void askedBeforeAFailure_ofAnotherStep_isTaken() throws InterruptedException {
+        List<String> log = failWhileThinking(false);
+        assertTrue(log.stream().noneMatch(x -> x.contains("asked before the failure of ")), log.toString());
+    }
+
+    private static List<String> failWhileThinking(boolean named) throws InterruptedException {
+        data();
+        Live live = new Live();
+        List<String> log = new java.util.concurrent.CopyOnWriteArrayList<>();
+        PlannerWorker worker = new PlannerWorker();
+        PlannerPort port = new PlannerPort(worker, () -> 0, log::add);
+        Playbook pb = Playbook.derive(KIT, Playbook.facts(live.world(), null));
+        var first = untilApplied(port, worker, pb, live, 30).chain().steps().get(0);
+        port.forgetAnswers("test");
+        long seen = worker.landed();
+        port.legs("b1", pb, Set.of(), live.world());
+        port.failedNow(named ? first : new io.github.mojolowjo.entropybot.aa.moves.Step.Walk(500, 64, 500, 1));
+        awaitLanding(worker, seen);
+        seen = worker.landed();
+        assertEquals(named, NeedChain.thinking(port.legs("b1", pb, Set.of(), live.world()).chain()), log.toString());
+        if (named) {
+            awaitLanding(worker, seen);
+            NeedChain.Legs l = port.legs("b1", pb, Set.of(), live.world());
+            assertFalse(NeedChain.thinking(l.chain()), "asked after the failure: taken: " + log);
+            assertTrue(Deep.equal(first, l.chain().steps().get(0)), "and it names the step again");
+        }
+        return log;
+    }
+
     @Test
     void theFirstAnswer_aFetchRound_stillGoesAround_neverTakenAsWorking() throws InterruptedException {
         data();
