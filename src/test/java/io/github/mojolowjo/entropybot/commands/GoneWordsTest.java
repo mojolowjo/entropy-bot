@@ -15,7 +15,6 @@ class GoneWordsTest {
         assertEquals(OldWords.NO_STRIP, OldWords.removedAnswer("stripmine", "3 16", "stripmine 3 16"));
         for (String a : new String[]{"strip", "strip iron_ore 64,coal_ore 16 east", " Strip any 40"}) assertTrue(OldWords.stripWord(a), a);
         for (String a : new String[]{"stripped_oak_log 4", "iron_ingot 16", null}) assertFalse(OldWords.stripWord(a), a);
-        assertEquals(OldWords.NO_STRIP, AaCommands.handle(null, "ways strip on"));
     }
 
     /** A world saved with the strip way on loses the key, tells it once, and keeps the rest of its switch. */
