@@ -206,6 +206,8 @@ public final class PlannerPort implements BatchWay.Planner {
         String paceCause;
         /** 13 addendum 1: the landed prices the applied stand already asked for (cleared with a new applied answer). */
         Set<PlanNodes.Fact> standAsked = Set.of();
+        /** 13 addendum 1: answers in a row asked again because they stood for a price that landed while it was thought. */
+        int lateInRow;
         /** review 1 (06b): by the note's fact (its words before ": "), so a note held over many checks counts once. */
         Map<String, FactKinds.Kind> pendingNotes = new LinkedHashMap<>();
     }
@@ -384,8 +386,8 @@ public final class PlannerPort implements BatchWay.Planner {
                 s.sameDropsInRow = 0;
             }
             // 13 addendum 1: a stand whose price landed while the planner thought waits for nothing - it goes around, never applied
-            // (a stand that waits on two walks: the second landing). Bounded: the last rounds before the cap apply it
-            boolean late = door() && !take && changed.isEmpty() && s.dropsInRow < ROUNDS / 2 && stands(r) && !settled(r, live, null).isEmpty();
+            // (a stand that waits on two walks: the second landing). Bounded (a price searched again and again): then it is applied
+            boolean late = door() && !take && changed.isEmpty() && s.lateInRow < ROUNDS && stands(r) && !settled(r, live, null).isEmpty();
             if ((changed.isEmpty() || take) && !late) {
                 long a0 = System.nanoTime();
                 r.read().runEffects(w.path());
@@ -393,6 +395,7 @@ public final class PlannerPort implements BatchWay.Planner {
                 if (!take && vd.notes().isEmpty()) sayGap(key, r.job().version(), vd);    // todo 6 (a note is said when it asks again)
                 s.applied = r;
                 s.standAsked = Set.of();
+                s.lateInRow = 0;
                 resetProgress(s);
                 s.appliedLive = take ? new HashMap<>(live) : null;     // job-planner-stick: a taken answer is kept on the facts it was taken on
                 s.appliedBag = take ? startBag(r.job(), w) : null;
@@ -419,6 +422,7 @@ public final class PlannerPort implements BatchWay.Planner {
             FactKinds.Kind saidKind = FactKinds.Kind.OTHER;
             for (int i = 0; i < changed.size(); i++) if (!changed.get(i).startsWith(MISS)) { said = changed.get(i); saidKind = vd.staleKind(i); break; }
             if (late) {
+                s.lateInRow++;
                 cause = STAND_PRICE;
                 log.accept("planner: trip " + key + ": answer " + r.job().version() + " stands for a price that landed while it thought: asked again");
             } else if (said != null) {
@@ -444,7 +448,7 @@ public final class PlannerPort implements BatchWay.Planner {
             // past it the trip is never resolved on the client tick - it stands with the reason (rule 22; its leaf is "not
             // priced yet", rule 15), said loud once a streak, and asks the worker again as on any drop
             s.waitWords = "thinking: " + (data ? r.read().dirty(live, startBag(r.job(), w)) + " nodes dirty" : "the game data changed");
-            if (++s.dropsInRow >= ROUNDS) {
+            if (!late && ++s.dropsInRow >= ROUNDS) {
                 // review (b): nothing else bounds this stand (its AwaitPaths re-prices every pathCost.firstAnswerWaitS, a price
                 // fact, never a park) - the reason is said again every RESAY_S while the streak lasts
                 long now = tick.getAsLong();
@@ -476,7 +480,7 @@ public final class PlannerPort implements BatchWay.Planner {
                 boolean news = vd.noteKinds().contains(FactKinds.Kind.NEWS);
                 // 13 addendum 1 (coal 2 2026-12-21 23:34:40: the price landed after 0.6 s, the bot stood 30 s): a stand whose price
                 // landed has nothing left to wait for - each landing asks at once, whatever was asked before
-                Set<PlanNodes.Fact> due = door() && vd.kept() && (stands(s.applied) || pr.running() instanceof io.github.mojolowjo.entropybot.aa.moves.Step.AwaitPaths)
+                Set<PlanNodes.Fact> due = door() && vd.kept() && (pr.running() instanceof io.github.mojolowjo.entropybot.aa.moves.Step.AwaitPaths || !pr.healthy() && stands(s.applied))
                         ? new java.util.HashSet<>(settled(s.applied, live, s.progressBase)) : new java.util.HashSet<>();
                 due.removeAll(s.standAsked);
                 boolean landed = !due.isEmpty();

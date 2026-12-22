@@ -78,7 +78,7 @@ public final class StepRun {
         }
     }
 
-    /** Off Baritone, step 0: seconds between the "driven:" lines while something drives (a person reads the log). */
+    /** Off Baritone, step 0: seconds between the "driver seconds:" lines while something drives (a person reads the log). */
     private static final int DRIVEN_SAY_S = 60;                                // structural: a log line's pace
     private long drivenSaidAt;
     private String drivenSaid = "";
@@ -86,7 +86,7 @@ public final class StepRun {
     /** One game tick for whoever drives now (Steps.DRIVEN); the totals said once a minute, so a long dig shows too. */
     private void countDriver() {
         if (Minecraft.getInstance().isPaused()) return;
-        Steps.DRIVEN.tick(steps.runningStep(), driving());
+        Steps.DRIVEN.tick(steps.stepNow(), driving());
         long now = Core.INSTANCE.tick();
         if (now >= drivenSaidAt && now - drivenSaidAt < DRIVEN_SAY_S * io.github.mojolowjo.entropybot.aa.brain.GameTimes.TPS) return;
         drivenSaidAt = now;
@@ -97,20 +97,25 @@ public final class StepRun {
         String w = Steps.DRIVEN.words();
         if (w.equals(drivenSaid)) return;
         drivenSaid = w;
-        LOG.info("[entropybot] driven: {}", w);
+        LOG.info("[entropybot] {}", w);
+    }
+
+    /** Our own process that only holds the body still (a meal): Baritone drives nothing then. */
+    private static boolean holds(baritone.api.process.IBaritoneProcess p) {
+        return p instanceof io.github.mojolowjo.entropybot.engine.EngineProcess e && e.mode() == io.github.mojolowjo.entropybot.engine.EngineProcess.Mode.HOLD;
     }
 
     /** Who moves the bot now: a trip of our nav, else Baritone while it paths or a process of its own is in control. */
     private static io.github.mojolowjo.entropybot.aa.moves.DriveCount.By driving() {
-        if (io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.driving()) return io.github.mojolowjo.entropybot.aa.moves.DriveCount.By.OURS;
+        if (io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.driving()) return io.github.mojolowjo.entropybot.aa.moves.DriveCount.By.NAV;
         try {
             var b = baritone.api.BaritoneAPI.getProvider().getPrimaryBaritone();
-            if (b != null && (b.getPathingBehavior().isPathing() || b.getPathingControlManager().mostRecentInControl().map(x -> x.isActive()).orElse(false)))
+            if (b != null && (b.getPathingBehavior().isPathing() || b.getPathingControlManager().mostRecentInControl().map(x -> x.isActive() && !holds(x)).orElse(false)))
                 return io.github.mojolowjo.entropybot.aa.moves.DriveCount.By.BARITONE;
         } catch (RuntimeException | LinkageError e) {
             io.github.mojolowjo.entropybot.Quiet.warn("StepRun.driving: Baritone could not be read, the tick is counted as neither", e);
         }
-        return io.github.mojolowjo.entropybot.aa.moves.DriveCount.By.NEITHER;
+        return io.github.mojolowjo.entropybot.aa.moves.DriveCount.By.NONE;
     }
 
     private void ended() {
