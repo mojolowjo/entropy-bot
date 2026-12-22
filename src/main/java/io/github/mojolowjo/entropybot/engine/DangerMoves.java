@@ -413,7 +413,7 @@ public final class DangerMoves {
             boolean wetNow = p.isInWater();
             boolean wn = waterNear(mc, p.blockPosition());
             // rm-threat: the fork answers "burrow here" / "dig in here" (its no names the stage, the block, the reason);
-            // in or beside water neither is asked (the ways are parked there, DangerOptions says why)
+            // in or beside water neither is asked (the ways are parked there)
             String noBurrow = wetNow || wn ? "water in or beside me" : car.burrowVerdict((int) Tuning.get("danger.burrowDepth"));
             String noNiche = wetNow || wn ? "water in or beside me" : car.digInVerdict();
             boolean burrow = noBurrow == null, niche = noNiche == null;

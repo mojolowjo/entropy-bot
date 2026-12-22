@@ -16,19 +16,23 @@ import java.util.concurrent.Executor;
  * A PriceWorld over a test BlockView: the start and feet set by the test, the searches run inline (or held until
  * {@link #runHeld} when {@link #hold} is set), the lines kept. Test helper (nav step 7).
  */
-final class FakePriceWorld implements PriceWorld {
+public final class FakePriceWorld implements PriceWorld {
     final BlockView view;
     NavConfig config = NavConfig.defaults();
     BodySnapshot body = BodySnapshot.bare();
-    BetterBlockPos start;
-    Object world = "world";
+    public BetterBlockPos start;
+    public Object world = "world";
     java.nio.file.Path routesDir;
-    boolean hold;
+    public boolean hold;
     final ArrayDeque<Runnable> held = new ArrayDeque<>();
     final List<String> debug = new ArrayList<>(), said = new ArrayList<>();
     int contexts;
+    /** todo 2: the context this world gives (null: the plain one of {@link #config} and {@link #body}), its rules and favouring. */
+    public java.util.function.Supplier<SearchContext> maker;
+    public BlockRules made;
+    public java.util.function.Consumer<io.github.mojolowjo.entropybot.nav.search.Favoring> favour = f -> {};
 
-    FakePriceWorld(BlockView view, BetterBlockPos start) {
+    public FakePriceWorld(BlockView view, BetterBlockPos start) {
         this.view = view;
         this.start = start;
     }
@@ -38,7 +42,8 @@ final class FakePriceWorld implements PriceWorld {
     @Override public BetterBlockPos feet() { return start; }
     @Override public Object world() { return world; }
     @Override public BlockView view() { return view; }
-    @Override public BlockRules rules() { return new BlockRules(config); }
+    @Override public BlockRules rules() { return made != null ? made : new BlockRules(config); }
+    @Override public void favour(io.github.mojolowjo.entropybot.nav.search.Favoring f) { favour.accept(f); }
     @Override public java.nio.file.Path routesDir() { return routesDir; }
     @Override public void debug(String line) { debug.add(line); }
     @Override public void say(String line) { said.add(line); }
@@ -46,7 +51,7 @@ final class FakePriceWorld implements PriceWorld {
     @Override
     public Priced context() {
         contexts++;
-        SearchContext c = new SearchContext(config, rules(), view, body, null);
+        SearchContext c = maker != null ? maker.get() : new SearchContext(config, rules(), view, body, null);
         return new Priced(c, PriceStamp.of(c, body));
     }
 
@@ -64,7 +69,7 @@ final class FakePriceWorld implements PriceWorld {
     }
 
     /** Runs the held searches (they land at the next tick). */
-    void runHeld() {
+    public void runHeld() {
         while (!held.isEmpty()) held.poll().run();
     }
 }

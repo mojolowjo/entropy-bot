@@ -82,16 +82,6 @@ final class LiveRoute {
         return d;
     }
 
-    /** The four configs and the rules built for each (the search context wants rules built for its own config). */
-    private static final NavConfig[] CONFIGS = new NavConfig[8];                // structural: parkour x walk x under water
-    private static final BlockRules[] RULESETS = new BlockRules[8];
-    static {
-        for (int i = 0; i < 8; i++) {                                         // structural: parkour x walk x under water
-            CONFIGS[i] = config((i & 1) != 0, (i & 2) != 0, (i & 4) != 0);
-            RULESETS[i] = new BlockRules(CONFIGS[i], BlockRules.Cells.NONE, (i & 4) != 0);   // S4: steering swims flowing water too
-        }
-    }
-
     static LiveRoute of(LocalPlayer p, boolean parkour, boolean walk) {
         return of(p, parkour, walk, false);
     }
@@ -104,9 +94,16 @@ final class LiveRoute {
         LiveBlockView view = new LiveBlockView((net.minecraft.client.multiplayer.ClientLevel) p.level());
         io.github.mojolowjo.entropybot.nav.world.PlugView pv = plug
                 ? new io.github.mojolowjo.entropybot.nav.world.PlugView(view, Tuning.i("nav.plugSources"), Tuning.i("nav.plugCells")) : null;
+        // front door F2: the guard's prices (keep-out and danger boxes, protected blocks, lava) in our search, as in Baritone's
+        SearchContext c = WalkRules.context(pv == null ? view : pv, body(p), p.getHealth(), new io.github.mojolowjo.entropybot.baritone.CostAdvisorHook.Ours(), parkour, walk);
+        return new LiveRoute(view, c, pv);
+    }
+
+    /** The body a search reads: the hotbar, food, effects and whether any full block is in the bag. */
+    static BodySnapshot body(LocalPlayer p) {
         List<ItemStack> bar = new ArrayList<>(9);
         for (int i = 0; i < 9; i++) {                                     // structural: the hotbar's 9 slots
-            bar.add(p.getInventory().getItem(i));
+            bar.add(p.getInventory().getItem(i).copy());            // a copy: a price's search reads it off the game thread
         }
         var haste = p.getEffect(MobEffects.DIG_SPEED);
         var fatigue = p.getEffect(MobEffects.DIG_SLOWDOWN);
@@ -114,15 +111,9 @@ final class LiveRoute {
         for (int i = 0; i < 36 && !throwaway; i++) {                       // structural: the player inventory's 36 slots
             throwaway = DriveLive.fullBlock(p.getInventory().getItem(i));
         }
-        BodySnapshot body = new BodySnapshot(bar, p.getInventory().selected, haste == null ? -1 : haste.getAmplifier(),
+        return new BodySnapshot(bar, p.getInventory().selected, haste == null ? -1 : haste.getAmplifier(),
                 fatigue == null ? -1 : fatigue.getAmplifier(), 0, 1f, p.getFoodData().getFoodLevel(), false, throwaway,
                 p.level().dimension() == Level.NETHER);
-        int k = (parkour ? 1 : 0) | (walk ? 2 : 0) | (Tuning.i("steer.on") != 0 ? 4 : 0);   // structural: the CONFIGS index bits
-        // front door F2: the guard's prices (keep-out and danger boxes, protected blocks, lava) in our search, as in Baritone's
-        SearchContext c = new SearchContext(CONFIGS[k], RULESETS[k], pv == null ? view : pv, body, new io.github.mojolowjo.entropybot.baritone.CostAdvisorHook.Ours());
-        if (parkour && Tuning.i("nav.longJump") != 0) c.parkourReach = 5;     // 4-block jumps (m0j 2026-11-29): a 4-air gap
-        if (parkour && Tuning.i("nav.diagJump") != 0) c.diagJump = true;      // diagonal jumps (m0j 2026-11-29)
-        return new LiveRoute(view, c, pv);
     }
 
     /** Plans from the feet to the goal. */
@@ -130,7 +121,12 @@ final class LiveRoute {
         context.startX = feet.x;                                               // 4-block jumps review 2: none from where it stands
         context.startY = feet.y;
         context.startZ = feet.z;
-        AStarPathFinder f = new AStarPathFinder(feet, feet.x, feet.y, feet.z, goal, Favoring.none(), context).costQuery(MAX_NODES, Double.POSITIVE_INFINITY);
+        Favoring favoring = Favoring.none();
+        WalkRules.hazards(favoring);
+        // todo 2: a far climb or dig is searched with the price's steering (ClimbGoal, DigDownGoal): armor game 2026-12-21, a
+        // walk 53 up "no route (failure, 2002 ms)" four times, its time gone on the flat
+        Goal searched = NavPricing.on() ? io.github.mojolowjo.entropybot.nav.search.goals.ClimbGoal.steer(goal, feet, context) : goal;
+        AStarPathFinder f = new AStarPathFinder(feet, feet.x, feet.y, feet.z, searched, favoring, context).costQuery(MAX_NODES, Double.POSITIVE_INFINITY);
         return f.calculate(PRIMARY_MS, FAILURE_MS);
     }
 

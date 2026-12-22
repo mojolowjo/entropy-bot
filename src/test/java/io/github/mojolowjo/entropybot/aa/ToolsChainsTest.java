@@ -43,9 +43,6 @@ class ToolsChainsTest {
     void noToolsNeedNoToolsNumbersNoOnlyTools() {
         assertTrue(AaDesires.needs().stream().noneMatch(n -> n.id.equals("needs.tools")), "no tools need");
         assertTrue(AaDesires.needs().stream().noneMatch(n -> n.id.contains("tools")));
-        assertNull(AaManual.rungId("tools"));
-        assertNull(AaManual.rungId("needs.tools"));
-        assertNull(AaManual.rungId("pickaxe"));
         for (String gone : List.of("tools.base", "tools.blockedW0", "tools.blockedW1", "tools.blockedOf", "tools.keepBase", "tools.wearSpan",
                 "tools.stoneTier", "tools.wearPct", "tools.spares", "swordValue", "blockedTop"))
             assertFalse(Tuning.names().contains(gone), gone);
@@ -89,7 +86,6 @@ class ToolsChainsTest {
         assertTrue(steps.contains(new Step.Craft("stone_pickaxe", 1)), "iron ore asks for stone: " + steps);
         assertEquals(new Step.Collect("raw_iron", 10), steps.get(steps.size() - 1), "then the dig (S26: the 10-ore cluster whole): " + steps);
         assertTrue(steps.stream().noneMatch(s -> s instanceof Step.Craft k && (k.item().startsWith("iron") || k.item().startsWith("golden"))), steps.toString());
-        assertNull(Goals.prereq(bb, g), "no tools need to wait for");
     }
 
     @Test

@@ -187,14 +187,6 @@ class ItemWorthTest {
         assertEquals(cold, calls[0], "warm reads call nothing");
     }
 
-    @Test
-    void furnaceWorthIsStableAcrossRepeatedScoring() {
-        var tree = new TechTree(List.of(new TechTree.Recipe("minecraft:iron_pickaxe", List.of(java.util.Set.of("minecraft:iron_ingot")))));
-        double a = Worth.furnace(tree, java.util.Set.of());
-        assertEquals(a, Worth.furnace(tree, java.util.Set.of()), 0);
-        assertEquals(a, Worth.furnace(tree, new java.util.HashSet<>()), 0);
-    }
-
     ItemWorth.Source sourceNow() {
         return new ItemWorth.Source() {
             public Facts facts(String id) { return facts.getOrDefault(id, Facts.NONE); }

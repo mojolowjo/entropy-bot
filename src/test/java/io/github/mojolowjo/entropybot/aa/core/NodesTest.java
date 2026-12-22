@@ -57,20 +57,6 @@ class NodesTest {
     }
 
     @Test
-    void fallbackIsReactiveAndHaltsAnOutrankedChild() {
-        Scripted low = new Scripted("low", Status.RUNNING);
-        boolean[] high = {false};
-        Fallback f = new Fallback("f", "f", new Condition("hi", "hi", b -> high[0]), low);
-        assertEquals(Status.RUNNING, f.tick(bb));
-        high[0] = true;
-        assertEquals(Status.SUCCESS, f.tick(bb));
-        assertEquals(1, low.halts, "the lower running child was halted");
-        Fallback none = new Fallback("n", "n", no("a"), no("b"));
-        assertEquals(Status.FAILURE, none.tick(bb));
-        assertEquals("not a; not b", none.reason());
-    }
-
-    @Test
     void memoryFallbackLatchesTheRunningChildAndPreempts() {
         Scripted first = new Scripted("first", Status.FAILURE);
         Scripted task = new Scripted("task", Status.RUNNING, Status.RUNNING, Status.SUCCESS);
@@ -173,47 +159,6 @@ class NodesTest {
         assertTrue(danger.update(true, t += 500), "danger again resets the calm clock");
         assertTrue(danger.update(false, t += 2900));
         assertFalse(danger.update(false, t += 200));
-    }
-
-    @Test
-    void utilitySelectorWinnerBonusAndStrictGreater() {
-        double[] scores = new double[TaskKind.values().length];
-        scores[TaskKind.STOCK_WOOD.ordinal()] = 50;
-        scores[TaskKind.STOCK_STONE.ordinal()] = 50;
-        scores[TaskKind.WAIT.ordinal()] = -1;
-        Scripted wood = new Scripted("wood", Status.SUCCESS), stone = new Scripted("stone", Status.SUCCESS), wait = new Scripted("wait", Status.SUCCESS);
-        UtilitySelector u = new UtilitySelector("idle", "idle", in -> scores, 15,
-                new UtilitySelector.Option(TaskKind.STOCK_WOOD, wood), new UtilitySelector.Option(TaskKind.STOCK_STONE, stone),
-                new UtilitySelector.Option(TaskKind.WAIT, wait));
-        assertEquals(Status.SUCCESS, u.tick(bb));
-        assertEquals(0, u.lastWinner(), "a tie goes to the earlier option");
-        scores[TaskKind.STOCK_STONE.ordinal()] = 60;
-        u.tick(bb);
-        assertEquals(0, u.lastWinner(), "50 + 15 bonus beats 60");
-        scores[TaskKind.STOCK_STONE.ordinal()] = 70;
-        u.tick(bb);
-        assertEquals(1, u.lastWinner());
-        assertEquals(0, wait.at, "a negative score never runs");
-        scores[TaskKind.STOCK_WOOD.ordinal()] = -1;
-        scores[TaskKind.STOCK_STONE.ordinal()] = -1;
-        assertEquals(Status.FAILURE, u.tick(bb));
-        assertEquals("no idle option can run", u.reason());
-    }
-
-    @Test
-    void utilitySelectorCommitsToARunningOption() {
-        double[] scores = new double[TaskKind.values().length];
-        scores[TaskKind.STOCK_WOOD.ordinal()] = 10;
-        scores[TaskKind.STOCK_STONE.ordinal()] = 90;
-        Scripted wood = new Scripted("wood", Status.SUCCESS), stone = new Scripted("stone", Status.RUNNING, Status.RUNNING, Status.FAILURE);
-        UtilitySelector u = new UtilitySelector("idle", "idle", in -> scores, 15,
-                new UtilitySelector.Option(TaskKind.STOCK_WOOD, wood), new UtilitySelector.Option(TaskKind.STOCK_STONE, stone));
-        assertEquals(Status.RUNNING, u.tick(bb));
-        scores[TaskKind.STOCK_WOOD.ordinal()] = 100;
-        assertEquals(Status.RUNNING, u.tick(bb), "no re-choice while an option runs");
-        assertEquals(Status.FAILURE, u.tick(bb));
-        assertEquals("stone says no", u.reason());
-        assertEquals(0, wood.at);
     }
 
     @Test

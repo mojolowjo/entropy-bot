@@ -9,7 +9,6 @@ import io.github.mojolowjo.entropybot.aa.core.RunJob;
 import io.github.mojolowjo.entropybot.aa.core.Status;
 import io.github.mojolowjo.entropybot.aa.core.TaskKind;
 import io.github.mojolowjo.entropybot.aa.core.Tracer;
-import io.github.mojolowjo.entropybot.aa.core.UtilitySelector;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -118,67 +117,7 @@ class OptionsTest {
         assertEquals(1, m.fails("walk"), "the failure keeps weighing");
     }
 
-    // ---- the owner's manual driving ----
-
-    @Test
-    void askWaitsForThePickAndCountsADifferentChoice() {
-        Need r = rung("obtain 1 x");
-        AaManual man = AaManual.of(bb);
-        man.ask = true;
-        assertEquals(Status.RUNNING, r.tick(bb));
-        assertTrue(port.started.isEmpty(), "waits for aa pick");
-        assertNotNull(man.pending);
-        assertEquals("obtain 1 do beta", man.pending.rows().get(1).command());
-        man.pick = 2;
-        assertEquals(Status.RUNNING, r.tick(bb));
-        assertEquals("obtain 1 do beta", port.started.get(0).chain());
-        assertEquals(1, man.differs);
-        // the owner's pick is the one a failure is charged to
-        port.fail(1, "no path to 1 2 3");
-        r.tick(bb);
-        assertTrue(r.options().contains("beta 40 (dear, failed 1x)"), r.options());
-    }
-
-    @Test
-    void askTimesOutToMyFirstChoice() {
-        Need r = rung("obtain 1 x");
-        AaManual.of(bb).ask = true;
-        r.tick(bb);
-        clock.advance(AaManual.askMs());
-        r.tick(bb);
-        r.tick(bb);
-        assertEquals("obtain 1 do alpha", port.started.get(0).chain());
-    }
-
-    @Test
-    void doRunsAMetRungNowAndSkipLeavesOneOut() {
-        Need met = new Need("needs.torches", TaskKind.TORCHES, b -> false, b -> null, b -> TS.s("craft torch 4"));
-        Need other = new Need("needs.bag", TaskKind.BAG, b -> true, b -> null, b -> TS.s("deposit"));
-        AaManual man = AaManual.of(bb);
-        assertEquals("needs.torches", AaManual.rungId("torch"));
-        man.doRung = "needs.torches";
-        assertEquals(Status.FAILURE, other.tick(bb));
-        assertTrue(other.reason().contains("waits: the owner's aa do torches"), other.reason());
-        assertEquals(Status.RUNNING, met.tick(bb), "met, but the owner said do");
-        port.done(1, "done");
-        assertEquals(Status.SUCCESS, met.tick(bb));
-        assertNull(man.doRung, "cleared when its task ended");
-        man.skipped.add("needs.bag");
-        assertEquals(Status.FAILURE, other.tick(bb));
-        assertTrue(other.reason().contains("aa skip"), other.reason());
-    }
-
-    @Test
-    void useForcesARankedOption() {
-        Need r = rung("obtain 1 x");
-        AaManual man = AaManual.of(bb);
-        man.use = "bet";
-        assertEquals(Status.RUNNING, r.tick(bb));
-        assertEquals("obtain 1 do beta", port.started.get(0).chain());
-        assertNull(man.use, "used once");
-        assertEquals(1, man.differs);
-        assertTrue(String.join("|", port.log).contains("owner pick differs"), port.log.toString());
-    }
+    // ---- m0j 2026-12-16: the owner's manual driving of the rungs (aa ask, pick, do, skip, use) went with the old brain ----
 
     @Test
     void aFactsSupplierThatThrowsIsCountedAndTheChainRuns() {
@@ -205,20 +144,5 @@ class OptionsTest {
         assertEquals("obtain 1 do alpha", p.pick(bb, null), "the hold ran out");
     }
 
-    @Test
-    void theIdleProbeLineSaysWhyNothingRuns() {
-        UtilitySelector idle = new UtilitySelector("idle", "idle", in -> {
-            double[] s = new double[TaskKind.values().length];
-            s[TaskKind.STOCK_WOOD.ordinal()] = 50;
-            s[TaskKind.WAIT.ordinal()] = 10;
-            return s;
-        }, UtilitySelector.bonusV(),
-                new UtilitySelector.Option(TaskKind.STOCK_WOOD, new Cooldown("w.cd", new RunJob("w", TaskKind.STOCK_WOOD, b -> null)).ranOnly()),
-                new UtilitySelector.Option(TaskKind.WAIT, new Cooldown("wait.cd", RunJob.of("wait", TaskKind.WAIT, java.util.List.of(new io.github.mojolowjo.entropybot.aa.moves.Step.Obtain("wait 60", 1)), "idle")).ranOnly()));
-        idle.tick(bb);
-        idle.tick(bb);
-        long lines = port.log.stream().filter(l -> l.startsWith("idle picked STOCK_WOOD -> failed at once: nothing to run")).count();
-        assertEquals(1, lines, "logged once, not per tick: " + port.log);
-    }
 }
 

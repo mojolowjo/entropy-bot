@@ -239,12 +239,17 @@ public final class DriveLive {
      * backup off, the only lanes that failed needed a break or a place; 0 is the old walk only). Null when it started
      * (read {@link #trip()}), else why not (the trip is then FAILED with that reason).
      */
-    public String startTrip(int x, int y, int z, int near, String name) {
+    public String startTrip(int x, int y, int z, int near, String name) { return startTrip(x, y, z, near, false, name); }
+
+    /** todo 2: the same; {@code beside}: x y z is a block and the trip ends standing by it (its priced goal, with nav.price 1). */
+    public String startTrip(int x, int y, int z, int near, boolean beside, String name) {
+        besideNext = beside;
         // gap jumps (m0j 2026-11-28: the gap lanes fell back to Baritone, which bridged them): our parkour, no mid-jump placing
         boolean parkour = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.parkour") != 0;
         boolean walkOnly = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.hands") == 0;
         String r = go(new BetterBlockPos(x, y, z), near, parkour, walkOnly, name);
-        return trip != null && trip.running() ? null : r;
+        besideNext = false;
+        return trip != null && (trip.running() || trip.state() == Trip.State.ARRIVED) ? null : r;
     }
 
     /** Ends the running trip once: ARRIVED, or FAILED at {@code stage}; a failure of our nav goes to the log file. */
@@ -255,6 +260,7 @@ public final class DriveLive {
         int[] feet = p == null ? null : new int[]{p.getBlockX(), p.getBlockY(), p.getBlockZ()};
         long ticks = mc.level == null ? 0 : mc.level.getGameTime() - tripStart;
         trip = ok ? trip.arrived(feet, ticks) : trip.failed(stage, why, feet, ticks);
+        if (ok && pricedCell != null) NavPricing.INSTANCE.arrived(pricedCell);
         if (book != null) {
             LOG.info("[entropybot] {}", book.status());
             saveBook();
@@ -384,7 +390,13 @@ public final class DriveLive {
             say(was != null ? was : ended);
             letGo(mc);
         }
-        this.goal = near > 0 ? new io.github.mojolowjo.entropybot.nav.search.goals.GoalNear(new BlockPos(goal.x, goal.y, goal.z), near)
+        // todo 2: a walk to a station, or to within some blocks of a cell, was priced to stand by that cell: the trip searches that
+        // goal and ends at its first cell in reach of what was asked (the station's own cell was "no route" for minutes, armor
+        // game 2026-12-21 10:14-10:19)
+        pricedCell = NavPricing.on() && (near > 0 || besideNext) ? new BlockPos(goal.x, goal.y, goal.z) : null;
+        var stand = pricedCell == null ? null : new io.github.mojolowjo.entropybot.nav.search.goals.GoalGetToBlock(pricedCell);
+        this.goal = stand != null ? (near > 0 ? new io.github.mojolowjo.entropybot.nav.search.goals.GoalComposite(new io.github.mojolowjo.entropybot.nav.search.goals.GoalNear(pricedCell, near), stand) : stand)
+                : near > 0 ? new io.github.mojolowjo.entropybot.nav.search.goals.GoalNear(new BlockPos(goal.x, goal.y, goal.z), near)
                 : new io.github.mojolowjo.entropybot.nav.search.goals.GoalBlock(goal.x, goal.y, goal.z);
         level = mc.level;
         tripNo++;
@@ -400,36 +412,66 @@ public final class DriveLive {
         return "nav " + planned;
     }
 
+    /** todo 2: the block this trip stands by at its end, the cell its price was asked for (null: the trip's own goal, or nav.price 0). */
+    private BlockPos pricedCell;
+    private boolean besideNext;
+
     /** Plans the next part of the trip and hands it to the pilot. Returns the line said. */
     private String plan(LocalPlayer p, String name, boolean first) {
         parts++;
         long t0 = System.nanoTime();
         route = LiveRoute.of(p, parkour, walkOnly);
-        BetterBlockPos feet = new MoveDriver.Body(p.getX(), p.getY(), p.getZ(), 0, 0, 0, true, false, 0, 0).feet();
-        var r = route.plan(feet, goal);
-        var path = r.getPath().orElse(null);
+        BetterBlockPos feet = NavPricing.on() ? NavPricing.INSTANCE.start() : new MoveDriver.Body(p.getX(), p.getY(), p.getZ(), 0, 0, 0, true, false, 0, 0).feet();
+        if (goal.isInGoal(feet.x, feet.y, feet.z) && io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.inGoalArrives") != 0) {
+            tripEnded(true, Trip.Stage.NONE, "");
+            stopRoute("arrived");
+            String there = name + ": already there (feet " + feet + ")";
+            say(there);
+            return there;
+        }
+        var stand = pricedCell == null ? null : new io.github.mojolowjo.entropybot.nav.search.goals.GoalGetToBlock(pricedCell);
+        // todo 2: the walk goes the way its price found, while that is still kept from here; else it searches as before
+        // (not after a failed move: the same kept path would run into the same move, review 1)
+        var offer = pricedCell == null || retries > 0 ? null : NavPricing.INSTANCE.offer(pricedCell);
+        var path = offer == null ? null : offer.path();
+        String how = "the priced path";
+        String failed = "";
+        if (path == null) {
+            var r = route.plan(feet, stand == null ? goal : stand);
+            path = r.getPath().orElse(null);
+            how = offer == null ? "" : "its own search: " + offer.why();
+            if (path == null && stand != null && !stand.equals(goal)) {           // no way to stand by the cell: within reach of it will do (review 1)
+                r = route.plan(feet, goal);
+                path = r.getPath().orElse(null);
+            }
+            failed = r.getType().name().toLowerCase(java.util.Locale.ROOT) + (r.failure() == null ? "" : ", " + r.failure());
+        }
+        if (path != null && NavPricing.on()) path = WalkRules.endAt(path, goal);
         // water plugging (m0j 2026-11-29): plan again as if the holes feeding flowing water were plugged, and take that
         // route when it reaches the goal and the first does not, or it is cheaper with the plugging priced in
         PlugPlan plugPlan = null;
         String plugNote = null;
-        boolean toGoal = r.getType() == io.github.mojolowjo.entropybot.nav.search.PathCalculationResult.Type.SUCCESS_TO_GOAL && path != null && !path.steps().isEmpty();
-        if (plugAllowed(p) && (!toGoal || wet(path))) {
+        boolean toGoal = path != null && !path.steps().isEmpty() && goal.isInGoal(path.getDest().x, path.getDest().y, path.getDest().z);
+        // a priced path is driven one part at a time, but it is known to reach the goal: its whole cost is what a plugged way must beat
+        double whole = toGoal ? path.ticksRemainingFrom(0) : path != null && offer != null && offer.path() != null ? offer.whole() : Double.POSITIVE_INFINITY;
+        if (plugAllowed(p) && (whole == Double.POSITIVE_INFINITY || wet(path))) {
             LiveRoute pr = LiveRoute.of(p, parkour, walkOnly, true);
             var r2 = pr.plan(feet, goal);
             var path2 = r2.getPath().orElse(null);
             if (path2 != null && !path2.steps().isEmpty()) {
                 PlugPlan pp = PlugPlan.of(path2.steps(), pr.plugView.dried(), io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugReach"));
                 boolean toGoal2 = r2.getType() == io.github.mojolowjo.entropybot.nav.search.PathCalculationResult.Type.SUCCESS_TO_GOAL;
-                double c1 = toGoal ? path.ticksRemainingFrom(0) : Double.POSITIVE_INFINITY;
+                double c1 = whole;
                 double c2 = path2.ticksRemainingFrom(0) + pp.sources * (io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugTicks")
                         + io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugCost"));
                 if (!pp.ok()) {
                     plugNote = "plug: not used, " + pp.why;
                 } else if (pp.sources > 0 && toGoal2 && c2 < c1) {
                     plugNote = String.format(java.util.Locale.ROOT, "plug: %d hole%s to plug, %.0f ticks priced with the plugging, against %s without", pp.sources,
-                            pp.sources == 1 ? "" : "s", c2, toGoal ? String.format(java.util.Locale.ROOT, "%.0f", c1) : "no route to the goal");
+                            pp.sources == 1 ? "" : "s", c2, c1 < Double.POSITIVE_INFINITY ? String.format(java.util.Locale.ROOT, "%.0f", c1) : "no route to the goal");
                     route = pr;
-                    r = r2;
+                    toGoal = true;
+                    how = "plugged";
                     path = path2;
                     plugPlan = pp;
                 } else if (pp.sources > 0) {
@@ -439,8 +481,11 @@ public final class DriveLive {
         }
         long ms = (System.nanoTime() - t0) / 1_000_000;
         if (path == null || path.steps().isEmpty()) {
-            String line = name + ": no route (" + r.getType().name().toLowerCase(java.util.Locale.ROOT) + (r.failure() == null ? "" : ", " + r.failure())
+            String line = name + ": no route (" + failed
                     + (route.context.advisorFailure() == null ? "" : ", the guard's prices failed: " + route.context.advisorFailure()) + ", " + ms + " ms) [failed]";
+            int[] to = trip == null ? null : trip.to();
+            String priced = to == null ? null : NavPricing.INSTANCE.walks.noRoute(to[0], to[1], to[2], Minecraft.getInstance().level == null ? 0 : Minecraft.getInstance().level.getGameTime());
+            if (priced != null) LOG.info("[entropybot] nav: {} ({})", priced, how.isEmpty() ? "its own search" : how);
             tripEnded(false, Trip.Stage.NO_ROUTE, line.substring(name.length() + 2).replace(" [failed]", ""));
             stopRoute("no route");
             say(line);
@@ -470,7 +515,7 @@ public final class DriveLive {
         if (plugNote != null) say(plugNote);
         if (first) pilot.book(book());
         String line = name + ": part " + parts + " planned, " + path.steps().size() + " moves, " + Math.round(path.ticksRemainingFrom(0)) + " ticks priced, "
-                + (r.getType() == io.github.mojolowjo.entropybot.nav.search.PathCalculationResult.Type.SUCCESS_TO_GOAL ? "to the goal" : "a part of the way") + " (" + ms + " ms)";
+                + (toGoal ? "to the goal" : "a part of the way") + " (" + ms + " ms" + (how.isEmpty() ? "" : ", " + how) + ")";
         say(line);
         return line;
     }

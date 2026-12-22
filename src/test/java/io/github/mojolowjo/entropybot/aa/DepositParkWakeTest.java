@@ -4,7 +4,6 @@ import io.github.mojolowjo.entropybot.aa.NeedChain.Chain;
 import io.github.mojolowjo.entropybot.aa.brain.Failures;
 import io.github.mojolowjo.entropybot.aa.brain.Goals;
 import io.github.mojolowjo.entropybot.aa.brain.MainChest;
-import io.github.mojolowjo.entropybot.aa.brain.Only;
 import io.github.mojolowjo.entropybot.aa.brain.StationHolds;
 import io.github.mojolowjo.entropybot.aa.brain.TestData;
 import io.github.mojolowjo.entropybot.aa.brain.Tuning;
@@ -35,7 +34,6 @@ class DepositParkWakeTest {
         TestData.clear();
         FactChange.clear();
         Tuning.reset();
-        Only.set("off");
         StationHolds.INSTANCE.reset();
     }
 

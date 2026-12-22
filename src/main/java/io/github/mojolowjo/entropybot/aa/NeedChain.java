@@ -4,7 +4,6 @@ import io.github.mojolowjo.entropybot.aa.brain.GameTimes;
 import io.github.mojolowjo.entropybot.aa.brain.ItemWorth;
 import io.github.mojolowjo.entropybot.aa.brain.LootBook;
 import io.github.mojolowjo.entropybot.aa.brain.MiningTiers;
-import io.github.mojolowjo.entropybot.aa.brain.Sequencer;
 import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 import io.github.mojolowjo.entropybot.aa.brain.Unit;
 import io.github.mojolowjo.entropybot.aa.moves.Step;
@@ -70,24 +69,29 @@ public final class NeedChain {
      * many blocks there are (0: not counted, as many as needed; a tree: its connected logs, all of which the chop takes), and
      * {@code gives}: the item it yields when a tag need asked for it (the loot data; null: the item asked for, or the block).
      */
-    public record Spot(int x, int y, int z, double dist, String block, int count, String gives, double bonusS, boolean unloaded, int cover, String coverBlock) {
+    public record Spot(int x, int y, int z, double dist, String block, int count, String gives, double bonusS, boolean unloaded, int cover, String coverBlock, int open) {
         /** job-sight: {@code cover} {@link #COVER_UNKNOWN}: not read (priced as before, rule 15); 0: exposed; N > 0: N blocks of {@code coverBlock} over it. */
         public static final int COVER_UNKNOWN = -1;   // structural: a flag value, not a number
+        /** todo 11: {@code open} OPEN_UNKNOWN: how many of the {@code count} blocks have an open face is not read (rule 15: no cover charged). */
+        public static final int OPEN_UNKNOWN = -1;    // structural: a flag value, not a number
+        public Spot(int x, int y, int z, double dist, String block, int count, String gives, double bonusS, boolean unloaded, int cover, String coverBlock) { this(x, y, z, dist, block, count, gives, bonusS, unloaded, cover, coverBlock, OPEN_UNKNOWN); }
         public Spot(int x, int y, int z, double dist, String block, int count, String gives, double bonusS, boolean unloaded) { this(x, y, z, dist, block, count, gives, bonusS, unloaded, COVER_UNKNOWN, null); }
+        /** todo 11: the same spot with {@code n} of its counted blocks exposed (an open face; the rest are behind stone). */
+        public Spot withOpen(int n) { return new Spot(x, y, z, dist, block, count, gives, bonusS, unloaded, cover, coverBlock, n); }
         public Spot(int x, int y, int z, double dist, String block, int count, String gives, double bonusS) { this(x, y, z, dist, block, count, gives, bonusS, false); }
         /** 0.39.z30, rule 15: a remembered station whose chunk is not loaded: priced as remembered, the plan says "unverified". */
-        public Spot notLoaded() { return new Spot(x, y, z, dist, block, count, gives, bonusS, true, cover, coverBlock); }
+        public Spot notLoaded() { return new Spot(x, y, z, dist, block, count, gives, bonusS, true, cover, coverBlock, open); }
         /** job-sight: the same spot with its cover fact (0 exposed, N covered by N blocks of {@code over}). */
-        public Spot covered(int n, String over) { return new Spot(x, y, z, dist, block, count, gives, bonusS, unloaded, n, over); }
+        public Spot covered(int n, String over) { return new Spot(x, y, z, dist, block, count, gives, bonusS, unloaded, n, over, open); }
         /** job-sight: the spot is covered (a dig to it before the mine can see it). */
         public boolean isCovered() { return cover > 0; }
         public Spot(int x, int y, int z, double dist, String block, int count, String gives) { this(x, y, z, dist, block, count, gives, 0); }
         public Spot(int x, int y, int z, double dist, String block, int count) { this(x, y, z, dist, block, count, null); }
         public Spot(int x, int y, int z, double dist, String block) { this(x, y, z, dist, block, 0, null); }
         /** The same spot, yielding {@code item}. */
-        public Spot giving(String item) { return new Spot(x, y, z, dist, block, count, item, bonusS, unloaded, cover, coverBlock); }
+        public Spot giving(String item) { return new Spot(x, y, z, dist, block, count, item, bonusS, unloaded, cover, coverBlock, open); }
         /** STRUCTURE_BLOCKS: a station's price bonus in seconds (a use-stations area), taken off its walk in the option's cost. */
-        public Spot withBonus(double s) { return new Spot(x, y, z, dist, block, count, gives, s, unloaded, cover, coverBlock); }
+        public Spot withBonus(double s) { return new Spot(x, y, z, dist, block, count, gives, s, unloaded, cover, coverBlock, open); }
         String key() { return x + "," + y + "," + z; }
     }
 
@@ -696,7 +700,7 @@ public final class NeedChain {
             Map<String, Integer> fl = new java.util.TreeMap<>();
             if (fills != null) for (var e : fills.entrySet()) if (e.getValue() != null && e.getValue() > 0) fl.merge(io.github.mojolowjo.entropybot.aa.brain.Thing.path(e.getKey()), e.getValue(), Integer::sum);
             fills = Map.copyOf(fl);
-            if (horizonBlocks <= 0) horizonBlocks = Unit.blocks(Sequencer.defaultHorizonS());
+            if (horizonBlocks <= 0) horizonBlocks = Unit.blocks(Tuning.i("sequencer.defaultHorizonS"));     // the planner's default horizon (the sequencer itself went with the old brain, m0j 2026-12-16)
         }
 
         /** A world of blocks only (tests and the simple callers): the nearest source per item. */
@@ -1784,6 +1788,33 @@ public final class NeedChain {
          */
         public String bagChanged(Map<String, Integer> start) { return NeedChain.bagChanged(start, bag, scans, wholeBag); }
 
+        /**
+         * todo 6b B5 (design 06b part 3): every bag word whose count differs on {@code start} from what the resolve read -
+         * word -> {read, now} (0: none) - the words it read, the words a scan of it found or finds now, the whole bag where
+         * it read that. Empty while {@link #bagChanged(Map)} is null.
+         */
+        public Map<String, int[]> bagDiffs(Map<String, Integer> start) {
+            Map<String, int[]> out = new LinkedHashMap<>();
+            for (var e : bag.entrySet()) {
+                Integer now = start.get(e.getKey());
+                if (!java.util.Objects.equals(now, e.getValue())) out.put(e.getKey(), new int[]{e.getValue() == null ? 0 : e.getValue(), now == null ? 0 : now});
+            }
+            for (var e : scans.entrySet()) {
+                Set<String> then = new java.util.HashSet<>(e.getValue().words());
+                for (String k : start.keySet()) if (e.getValue().test().test(k) && !then.contains(k)) out.putIfAbsent(k, new int[]{0, start.get(k)});
+                for (String k : then) if (!start.containsKey(k)) out.putIfAbsent(k, new int[]{1, 0});    // structural: a scan read the word as there
+            }
+            if (wholeBag != null) {
+                Set<String> keys = new java.util.LinkedHashSet<>(wholeBag.keySet());
+                keys.addAll(start.keySet());
+                for (String k : keys) {
+                    Integer a = wholeBag.get(k), b = start.get(k);
+                    if (!java.util.Objects.equals(a, b)) out.putIfAbsent(k, new int[]{a == null ? 0 : a, b == null ? 0 : b});
+                }
+            }
+            return out;
+        }
+
         /** Runs the kept effects (the strip yield facts, the ranked-out walks) on the client tick, {@code path} the live provider. */
         public void runEffects(PathPrice path) { for (PlanNodes.Effect e : effects) e.run(path); }
 
@@ -1896,6 +1927,9 @@ public final class NeedChain {
         Map<String, Integer> fills() { return rec("fills", null, w.fills()); }
         Rooms rooms() { return rec("rooms", null, w.rooms()); }
         boolean tableNear() { return rec("tableNear", null, w.tableNear()); }
+
+        /** todo 6b B3: the rank of the cells (in straight-metres order) by the quiet estimates, recorded as ONE fact. */
+        List<String> rank(List<List<Integer>> cells) { return rec("rank", cells, rankView(path, cells)); }
         boolean furnaceNear() { return rec("furnaceNear", null, w.furnaceNear()); }
 
         io.github.mojolowjo.entropybot.aa.brain.StripAreas.Yield along(int x, int y, int z, String heading, java.util.Collection<String> ores) {
@@ -1937,6 +1971,7 @@ public final class NeedChain {
                     yield p == null ? null : q.into() ? p.priceInto(q.x(), q.y(), q.z(), q.dist()) : p.price(q.x(), q.y(), q.z(), q.dist());
                 }
                 case "estimate" -> { List<Integer> q = (List<Integer>) k; yield p == null ? null : p.estimate(q.get(0), q.get(1), q.get(2)); }
+                case "rank" -> rankView(p, (List<List<Integer>>) k);
                 case "estimateFrom" -> { List<Integer> q = (List<Integer>) k; yield p == null ? null : p.estimateFrom(new int[]{q.get(0), q.get(1), q.get(2)}, q.get(3), q.get(4), q.get(5)); }
                 case "toBlock" -> { List<Integer> q = (List<Integer>) k; yield p == null ? null : p.toBlock(q.get(0), q.get(1), q.get(2)); }
                 case "pending" -> p != null && p.pending();
@@ -1963,6 +1998,8 @@ public final class NeedChain {
             @Override public Answer priceInto(int x, int y, int z, double dist) { return rec("price", new PathKey(x, y, z, dist, true), p.priceInto(x, y, z, dist)); }
 
             @Override public double estimate(int x, int y, int z) { return rec("estimate", List.of(x, y, z), p.estimate(x, y, z)); }
+
+            @Override public double estimateQuiet(int x, int y, int z) { return p.estimateQuiet(x, y, z); }     // todo 6b B3: the rank fact holds it
 
             @Override public double estimateFrom(int[] from, int x, int y, int z) {
                 return rec("estimateFrom", List.of(from[0], from[1], from[2], x, y, z), p.estimateFrom(from, x, y, z));
@@ -2340,6 +2377,7 @@ public final class NeedChain {
         n.bound = f.bound;
         n.effects = List.copyOf(f.effects);
         n.children = f.children;
+        n.losers = f.losers.isEmpty() ? Map.of() : new LinkedHashMap<>(f.losers);
         n.size = f.size;
         c.run.computed++;
         if (f.keep) up.child(ck, n);
@@ -2595,6 +2633,7 @@ public final class NeedChain {
         n.wholeBag = f.whole ? bag0 : null;
         n.effects = List.copyOf(f.effects);
         n.children = f.children;
+        n.losers = f.losers.isEmpty() ? Map.of() : new LinkedHashMap<>(f.losers);
         n.size = f.size;
         if (f.sound) p.root(rk, n);                         // the root: every fact it read came from the World (its children may not be kept)
         run.computed++;
@@ -3889,6 +3928,7 @@ public final class NeedChain {
             }
         }
         c.restore(win.after());
+        if (c.caching()) losers(c.run.top, ordinal, trials, win, stepsAt);
         verdict(nodes, win, "picked" + (win.stuck() ? " (ends in an explore)" : ": " + s(win.seconds())));
         // dropped-audit (0.39.z16): every way not chosen is listed, a way ending in an explore too (it was left out when the
         // winner explored as well, or when it was a tag's or a group's member: the owner's charcoal vanished that way)
@@ -3918,6 +3958,22 @@ public final class NeedChain {
         }
         if (win.stuck()) widenExplore(c, stepsAt, trials, win);
         return win;
+    }
+
+    /**
+     * todo 6 (gap check, design 06 A.1): the ways of this choose that lost, kept in the open node by their child key (the key
+     * {@link #way} keeps them by) with the seconds each lost by - its own value less the winner's, both priced ways with no
+     * rate; NaN when either is not a price (a failed way, one ending in an explore, a rate: rule 15, never a number).
+     */
+    private static void losers(PlanNodes.Frame f, int ordinal, List<Trial> trials, Trial win, int stepsAt) {
+        boolean winKnown = win.fail() == null && !win.stuck() && win.alt().rate == null;
+        for (Trial t : trials) {
+            if (t == win) continue;
+            boolean known = winKnown && t.fail() == null && !t.stuck() && t.alt().rate == null;
+            double gap = known ? t.seconds() - win.seconds() : Double.NaN;
+            // review 3: a win on the tie rule (work, tier, held-back stand) at more seconds is no measured loss: not known
+            f.losers.put(List.of(ordinal, t.index(), t.alt().label), gap >= 0 ? gap : Double.NaN);
+        }
     }
 
     /**
@@ -5516,6 +5572,13 @@ public final class NeedChain {
 
         Ranks(Ctx c, List<Spot> byDist) {
             this.c = c;
+            // todo 6b B3 (design 06b part 1; game 06 runs: "estimate [-5, 71, 8]: 1.07 -> 0.89 -> 0.71" dropped answers as the
+            // bot walked): the order is the fact the answer stands on, not each estimate - recorded once, read quietly
+            if (rankFact() && byDist.size() >= 2) {
+                List<List<Integer>> cells = new ArrayList<>();
+                for (Spot sp : byDist) cells.add(List.of(sp.x(), sp.y(), sp.z()));
+                c.w.rank(cells);
+            }
             this.order = rank(c.w.path(), byDist);
         }
 
@@ -5534,7 +5597,7 @@ public final class NeedChain {
                 // job-start (run JAK: 7 first answers pending while it stood 40 s): the slots by value - a way whose estimate is
                 // past pathCost.askFactor x the first asked way's is ranked, not asked (rule 18: rank rough)
                 PathPrice pp0 = c.w.path();
-                double est = pp0 == null ? Double.NaN : pp0.estimate(first.x(), first.y(), first.z());
+                double est = pp0 == null ? Double.NaN : rankFact() ? pp0.estimateQuiet(first.x(), first.y(), first.z()) : pp0.estimate(first.x(), first.y(), first.z());
                 if (pastFactor(est, ref)) {
                     c.effect(new RankedOut(first.x(), first.y(), first.z()));
                     c.fail = RANKED + " number " + (order.indexOf(first) + 1) + " of " + order.size() + " by Baritone's estimate (no search, not a price): "
@@ -5561,12 +5624,42 @@ public final class NeedChain {
         return est > io.github.mojolowjo.entropybot.aa.brain.Tuning.get("pathCost.askFactor") * Math.max(1, ref);
     }
 
+    /** todo 6b B3: the estimates are read quietly and the rank recorded as one fact (planner.rankFact). */
+    static boolean rankFact() { return io.github.mojolowjo.entropybot.aa.brain.Tuning.i("planner.rankFact") != 0; }
+
+    /**
+     * todo 6b B3 (design 06b): what the rank of {@code cells} (x y z, in straight-metres order) is on {@code pp} now - the
+     * cells as "x y z" in {@link #rank}'s order (by the quiet estimates when every cell has one, else as given). Equal
+     * while the order holds, however the estimates count down. Not in it (a change from the design's "|out" mark, test
+     * RankFactTest: the mark flipped as the bot walked toward the first source, its estimate shrinking under the
+     * others' - the bot's own position again): which losing ways Ranks.run's slot test (pastFactor) leaves unpriced. Pure.
+     */
+    public static List<String> rankView(PathPrice pp, List<List<Integer>> cells) {
+        List<String> out = new ArrayList<>();
+        if (cells == null) return out;
+        double[] est = new double[cells.size()];
+        boolean all = pp != null && cells.size() >= 2;
+        for (int i = 0; i < cells.size(); i++) {
+            List<Integer> q = cells.get(i);
+            est[i] = pp == null ? Double.NaN : pp.estimateQuiet(q.get(0), q.get(1), q.get(2));
+            if (Double.isNaN(est[i])) all = false;
+        }
+        List<Integer> idx = new ArrayList<>();
+        for (int i = 0; i < cells.size(); i++) idx.add(i);
+        if (all) idx.sort(Comparator.comparingDouble(i -> est[i]));     // stable, as rank()
+        for (int i : idx) {
+            List<Integer> q = cells.get(i);
+            out.add(q.get(0) + " " + q.get(1) + " " + q.get(2));
+        }
+        return out;
+    }
+
     /** The spots by Baritone's estimate from the feet when every one has one, else as given (straight metres); ties keep the given order. Pure. */
     static List<Spot> rank(PathPrice pp, List<Spot> byDist) {
         if (pp == null || byDist.size() < 2) return byDist;
         Map<Spot, Double> est = new java.util.IdentityHashMap<>();
         for (Spot sp : byDist) {
-            double e = pp.estimate(sp.x(), sp.y(), sp.z());
+            double e = rankFact() ? pp.estimateQuiet(sp.x(), sp.y(), sp.z()) : pp.estimate(sp.x(), sp.y(), sp.z());
             if (Double.isNaN(e)) return byDist;          // rule 15: one not known - the straight metres for all (one unit)
             est.put(sp, e);
         }
@@ -5781,6 +5874,7 @@ public final class NeedChain {
             @Override public Answer price(int x, int y, int z, double dist) { String w = why(x, y, z); return w != null ? Answer.unreachable(w) : p.price(x, y, z, dist); }
             @Override public Answer priceInto(int x, int y, int z, double dist) { String w = why(x, y, z); return w != null ? Answer.unreachable(w) : p.priceInto(x, y, z, dist); }
             @Override public double estimate(int x, int y, int z) { return why(x, y, z) != null ? Double.NaN : p.estimate(x, y, z); }
+            @Override public double estimateQuiet(int x, int y, int z) { return why(x, y, z) != null ? Double.NaN : p.estimateQuiet(x, y, z); }
             @Override public double estimateFrom(int[] from, int x, int y, int z) { return p.estimateFrom(from, x, y, z); }
             @Override public Walk toBlock(int x, int y, int z) { return why(x, y, z) != null ? null : p.toBlock(x, y, z); }
             @Override public void rankedOut(int x, int y, int z) { p.rankedOut(x, y, z); }
@@ -6211,6 +6305,21 @@ public final class NeedChain {
             c.partDig += each * take;
             final int took = take;
             c.note(() -> "break " + shw(blockOf(gives, sp)) + " x" + took + ": tool " + (c.pickItem == null || tierOf(gives, sp) < 1 ? "hand" : sh(c.pickItem)) + ", " + s(each) + " each = " + s(each * took));
+            // todo 11 (coal game 2026-12-17: "collect 34 coal" priced as 34 open faces, the vein behind stone gave 0-3 a round):
+            // a vein's blocks with no open face are each reached through one block of stone - one cover break a buried block
+            // (the exposed ones taken first); how many are open not read: none charged, said (rule 15)
+            int buriedN = buriedOf(sp, take, log);
+            if (buriedN > 0) {
+                double oneCover = blockBreakS(c, DIG_DOWN_BLOCK);
+                double extra = oneCover * buriedN;
+                c.addS(extra);
+                c.partDig += extra;
+                if (c.pickItem != null && tierOf(gives, sp) >= 1 && !sp.isCovered()) c.pickWorn += buriedN;
+                c.note(() -> "vein " + sp.x() + " " + sp.y() + " " + sp.z() + ": " + sp.open() + " of " + sp.count() + " blocks exposed, " + buriedN + " charged a cover break of "
+                        + shw(DIG_DOWN_BLOCK) + " (" + s(oneCover) + " each) = " + s(extra));
+            } else if (!log && sp.count() > 1 && sp.open() == Spot.OPEN_UNKNOWN && Tuning.i("collect.veinKeepsGoing") != 0 && sp.block() != null && ItemWorth.hasTag(sp.block(), "c:ores")) {
+                c.note(() -> "vein " + sp.x() + " " + sp.y() + " " + sp.z() + ": how many of its " + sp.count() + " blocks are exposed is not known, no cover charged (rule 15)");
+            }
             // 0.39.z74 item 1 (run AC 16:51:46: "stick 5 m: 11.9 s" won over "stick from #planks: 28.6 s"; the leaves gave 1 stick
             // in ~90 s): a block that gives the item only by chance (expected yield under 1 a block) is many scattered blocks,
             // each its own trip - every block after the first is charged the spot's walk again (the walk already priced; rule
@@ -6718,6 +6827,16 @@ public final class NeedChain {
     static int coverNear() { return Tuning.i("sight.coverNear"); }
     /** Blocks within which the walk to a seen spot whose fact is not loaded ends (go and look, {@link #exploreLeaf}). */
     static int lookNear() { return Tuning.i("sight.lookNearM"); }
+
+    /**
+     * todo 11: the blocks of a vein's take that have no open face (the exposed ones taken first), each charged a cover
+     * break; 0: not a vein, its exposure not read (OPEN_UNKNOWN), or {@code collect.veinKeepsGoing 0}.
+     */
+    static int buriedOf(Spot sp, int take, boolean log) {
+        if (log || sp.open() < 0 || sp.count() <= 0 || Tuning.i("collect.veinKeepsGoing") == 0) return 0;
+        // review: a covered spot's own block is reached by its digTo, already priced - not charged twice
+        return Math.max(0, take - sp.open() - (sp.isCovered() ? 1 : 0));
+    }
 
     /** job-sight: the step that digs the cover column over a covered spot (Baritone's builder, the dig hand). */
     static Step.Dig digTo(Spot sp) {

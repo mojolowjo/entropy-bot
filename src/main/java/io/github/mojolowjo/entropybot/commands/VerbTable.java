@@ -144,7 +144,7 @@ public final class VerbTable {
         v("brain", "", "brain", O, "brain on|off|status | brain copy on|off|status | brain get [key] | brain set <key> <value> | brain reset <key>|all|parks | brain tree [reload] | brain learned [job kind] | brain learned reset", "removed in 0.38.b7 (the old brain): AA does this (aa on, aa want <thing>)",
                 "brain on|brain status|brain copy on", "why");
         v("aa", "", "brain", O, AaCommands.formsLine().replaceFirst("^aa forms: ", ""),
-                "the brain (docs/AA_PLAN.md): fixed priorities, danger > your orders > AI requests > basic needs (stone tools, table and furnace, torches, base, bag, iron tools) > idle (wood, stone, wait), and one task at a time: a task runs to its end before AA chooses again; only danger pauses it and only your order replaces it; status: who drives, the counters, each rung's reason; why: the last 10 decisions; like: the personality (want weights build/explore/tidy, upkeep factors, sleep/shelter, night shift, margin) in entropybot/aa-personality.json, aa like build 30 sets one",
+                "the brain, a task stack (m0j 2026-12-16): your orders (aa want, aa build) run in the order given, one at a time; at a step end the forecasts may put a helper on top (eat or get food, heal, a new pickaxe), and the death line (lava, fire, water, a fall) cuts in at once; with no order I stand still; status: who drives, the counters, the stack; why: the last 10 decisions",
                 "aa on|aa status|aa why", "brain off");
         v("idle", "", "brain", O, "idle list | idle list set <items> | idle list reset", "removed in 0.38.b7 (the old brain): AA does this (aa on, aa want <thing>)",
                 "idle list|idle list set strip, cave", "brain on");

@@ -12,15 +12,9 @@ import io.github.mojolowjo.entropybot.aa.core.Blackboard;
 public final class AaLadder {
     private AaLadder() {}
 
-    public static final String SHELTER_FACT = "shelterBuilt";
-
     /** The climb's label (Step.Climb). */
     public static final String CLIMB = new io.github.mojolowjo.entropybot.aa.moves.Step.Climb().text();
 
-    /** Under ground: the climb out first (rm-execution2: typed, prepended to a surface way). */
-    public static java.util.List<io.github.mojolowjo.entropybot.aa.moves.Step> climbFirst(boolean under) {
-        return under ? java.util.List.of(new io.github.mojolowjo.entropybot.aa.moves.Step.Climb()) : java.util.List.of();
-    }
     /** Under this much ground a need whose work wants open ground prices a climb into its row (a tree's leaves never count). */
     public static int surfaceDepth() { return Tuning.i("aaLadder.surfaceDepth"); }
 
@@ -29,14 +23,7 @@ public final class AaLadder {
     /** aa-prereq: a task's end that says it got none of what it wanted ("got 0 of 32"). */
     public static boolean zeroGain(String end) { return end != null && ZERO_GAIN.matcher(end).find(); }
 
-    /** No table in the bag and planks for one (4): make the spare. */
-    public static boolean spareTableWanted(boolean tableInBag, int planks) {
-        return !tableInBag && planks >= 4;  // game fact: a crafting table takes 4 planks
-    }
-
     // 0.39.z78 J5 slice 1 (rule 23; audit D6, B3): the camp latch (0.36.a6: a table / furnace seen within aaLadder.campR of
     // the camp counted wherever the bot was) is deleted with its knob - "a station near" is the station lookup alone.
 
-    /** The shelter need's SUCCESS is remembered on the blackboard (the adapter persists it). */
-    public static void noteShelter(Blackboard bb) { bb.fact(SHELTER_FACT, Boolean.TRUE); }
 }

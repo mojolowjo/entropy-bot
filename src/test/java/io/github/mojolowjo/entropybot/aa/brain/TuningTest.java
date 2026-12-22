@@ -59,9 +59,9 @@ class TuningTest {
 
     @Test void theTypedReadsRound() {
         Tuning.reset();
-        assertEquals(75, Tuning.i("urgent"));
-        assertEquals(600_000L, Tuning.l("aaDesires.helpTimeoutMs"));
-        Tuning.set("urgent", 74.6);
-        try { assertEquals(75, Tuning.i("urgent"), "i rounds"); } finally { Tuning.reset(); }
+        assertEquals(6, Tuning.i("foodModel.urgentFood"));
+        assertEquals(120_000L, Tuning.l("aaRuntime.holdMs"));
+        Tuning.set("foodModel.urgentFood", 5.6);
+        try { assertEquals(6, Tuning.i("foodModel.urgentFood"), "i rounds"); } finally { Tuning.reset(); }
     }
 }

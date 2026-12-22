@@ -70,6 +70,8 @@ public final class Jobs {
         /** Front door F3: this walk is driven by our nav (DriveLive's trip), not Baritone; near: within this many blocks (0 = the cell). */
         boolean ours;
         int near;
+        /** todo 2: the goal cell is a block and the walk ends standing by it (a station). */
+        boolean beside;
         /** F3 review 5: the number of our nav's trip this walk started (DriveLive.tripNo). */
         long tripNo = -1;
         // B7b part 2: a job made of steps, the goal object of its walk (unsticking plans it again), and whether the
@@ -406,6 +408,11 @@ public final class Jobs {
 
     /** Front door F3: the same, ending within {@code near} blocks of the cell (a step's near walk; 0 = the cell). */
     public String startTravel(String goal, String label, int[] dest, String destDim, boolean reflex, int near) {
+        return startTravel(goal, label, dest, destDim, reflex, near, false);
+    }
+
+    /** todo 2: the same; {@code beside}: the cell is a block, the walk ends standing by it. */
+    public String startTravel(String goal, String label, int[] dest, String destDim, boolean reflex, int near, boolean beside) {
         if (!door("travel " + label)) return io.github.mojolowjo.entropybot.aa.door.Door.refusal("travel " + label);
         IBaritone b = baritone();
         if (b == null) return "error: baritone not loaded";
@@ -429,6 +436,7 @@ public final class Jobs {
         j.dest = dest;
         j.reflex = reflex;
         j.near = Math.max(0, near);
+        j.beside = beside;
         if (dest != null && tpWorth(p, dest, destDim)) {
             // stand still for /home (in case the server has a warm-up), then walk the rest
             cancel(b);
@@ -481,7 +489,7 @@ public final class Jobs {
         var nav = io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE;
         if (fixed && Tuning.i("nav.front") != 0) {
             cancel(b);                                                        // our nav does not start while Baritone drives
-            String no = nav.startTrip(d[0], d[1], d[2], j.near, j.label);
+            String no = nav.startTrip(d[0], d[1], d[2], j.near, j.beside, j.label);
             j.tripNo = nav.tripNo();
             watch(j);                                                         // F3 review 1: travelStuck reads evSeq
             if (no == null) {
@@ -891,7 +899,7 @@ public final class Jobs {
             BlockPos g = new BlockPos(d[0], d[1], d[2]);
             if (!mc.level.isLoaded(g)) return null;
             WalkEnd.GoalCell cell = goalCell(mc, g, here(p));
-            String v = WalkEnd.goalVerdict(here(p), d, cell);
+            String v = WalkEnd.goalVerdict(here(p), d, cell, j.near);     // todo 7: a near walk that ended within its distance arrived
             if (v != null) LOG.info("[entropybot] walk end at {}: goal {} {}", fmt(here(p)), fmt(d), v);
             return v;
         } catch (RuntimeException e) {

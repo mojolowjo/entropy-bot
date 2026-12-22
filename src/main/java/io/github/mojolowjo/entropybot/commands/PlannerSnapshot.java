@@ -37,10 +37,13 @@ public final class PlannerSnapshot {
     private final Map<PlanNodes.Fact, Object> answers;
     private final long version, takenAt;
     private final Object epoch;
+    /** todo 6b (design B0): the feet when the snapshot was taken (null: not known) - how far the bot moved since the answer read. */
+    private final int[] feet;
 
     private PlannerSnapshot(NeedChain.World world, LinkedHashMap<String, Integer> bag, NeedChain.Extras extras, Map<PlanNodes.Fact, Object> answers,
-                            long version, long takenAt, Object epoch) {
+                            long version, long takenAt, Object epoch, int[] feet) {
         this.epoch = epoch;
+        this.feet = feet;
         this.world = world;
         this.bag = bag;
         this.extras = extras;
@@ -63,6 +66,9 @@ public final class PlannerSnapshot {
     /** 0.39.z78 D6 review: the game data's epoch when the snapshot was taken (NeedChain.dataEpoch on the live World). */
     public Object epoch() { return epoch; }
 
+    /** todo 6b: the feet the answer's snapshot was taken at (a copy; null: not known). */
+    public int[] feet() { return feet == null ? null : feet.clone(); }
+
     /** The fact was copied into this snapshot (a fact read that was not is a "not known" answer, a miss). */
     public boolean copied(PlanNodes.Fact f) { return answers.containsKey(f); }
 
@@ -83,6 +89,16 @@ public final class PlannerSnapshot {
         for (String id : live.bag().keySet()) {
             PlanNodes.Fact f = new PlanNodes.Fact("uses", id);
             if (!a.containsKey(f) && MiningTiers.toolTier(id, "pickaxe") > 0) a.put(f, known != null && known.containsKey(f) ? known.get(f) : PlannerPort.timedAsk(live, f));
+        }
+        // todo 6b B3: a "rank" fact's cells are ranked by estimates the worker reads quietly (not recorded): their live
+        // estimates are copied with it, so the frozen rank is the live one
+        if (live.path() != null) for (PlanNodes.Fact f : keys) {
+            if (!"rank".equals(f.field()) || !(f.key() instanceof List<?> cells)) continue;
+            for (Object o : cells) {
+                if (!(o instanceof List<?> q) || q.size() < 3) continue;
+                PlanNodes.Fact e = new PlanNodes.Fact("estimate", List.of(q.get(0), q.get(1), q.get(2)));
+                if (!a.containsKey(e)) a.put(e, known != null && known.containsKey(e) ? known.get(e) : PlannerPort.timedAsk(live, e));
+            }
         }
         NeedChain.World w = new NeedChain.World(live.bag(), live.tableNear(), live.furnaceNear(),
                 // second review of w058-2 (rule 23 (2)): the frozen lookup is a Lookup as the live one is, so the "source
@@ -112,7 +128,14 @@ public final class PlannerSnapshot {
                 live.reserves(),
                 // job-kept-crafts review 3: the other orders' holds that fill from what comes in, a plain fact like the reserves
                 live.fills());
-        return new PlannerSnapshot(w, NeedChain.liveBag(live), new FrozenExtras(a), Map.copyOf(withNulls(a)), version, takenAt, NeedChain.dataEpoch(live));
+        return new PlannerSnapshot(w, NeedChain.liveBag(live), new FrozenExtras(a), Map.copyOf(withNulls(a)), version, takenAt, NeedChain.dataEpoch(live), feetOf(live));
+    }
+
+    /** todo 6b (design B0): the live feet, null-safe (no where facts, no feet supplier, no answer). */
+    static int[] feetOf(NeedChain.World live) {
+        if (live == null || live.where() == null || live.where().feet() == null) return null;
+        int[] f = live.where().feet().get();
+        return f == null || f.length < 3 ? null : f.clone();
     }
 
     /** Map.copyOf refuses nulls: the copied answers with each null kept as a marker. */

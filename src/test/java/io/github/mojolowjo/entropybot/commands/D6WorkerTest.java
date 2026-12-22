@@ -41,6 +41,15 @@ class D6WorkerTest {
     void on() {
         PlanNodes.forgetMine();
         PlanNodes.on(true);
+        // todo 6: these assert D6's exact rule (every read fact drops a kept answer; the applied trip is the old resolve of
+        // its moment) - the gap check keeps an answer when only a way that lost by the margin changed (its own test below)
+        Tuning.set("planner.gapCheck", 0);
+        Tuning.set("planner.offers", 0);
+        // todo 6b B4: a walk price that landed keeps the answer and asks again (a note) - the exact rule holds with it off;
+        // its twin below holds the rule with it on: the trip reaches the resolve of the facts now once the asked answer lands
+        Tuning.set("planner.awaitedPrices", 0);
+        // todo 13: these hold the old rule (a moved read fact drops the answer); planner.takeIfWorks's twins: AnswerWorksPortTest
+        Tuning.set("planner.takeIfWorks", 0);
     }
 
     @AfterEach
@@ -136,6 +145,31 @@ class D6WorkerTest {
     }
 
     @Test
+    void todo6_aLosingTreesWalkChangedWhileThinking_theGapCheckKeepsTheResult_saidWithItsGap() throws InterruptedException {
+        Tuning.set("planner.gapCheck", 1);
+        Tuning.set("planner.offers", 1);
+        data();
+        Live live = new Live();
+        List<String> log = new ArrayList<>();
+        PlannerWorker worker = new PlannerWorker();
+        PlannerPort port = new PlannerPort(worker, () -> 0, log::add);
+        Playbook pb = Playbook.derive(KIT, Playbook.facts(live.world(), null));
+        port.legs("b1", pb, Set.of(), live.world());
+        untilApplied(port, worker, pb, live, 30);
+        live.trees.remove(0);
+        live.trees.add(0, new Spot(12, 64, 0, 12, "minecraft:oak_log", 5));
+        live.walks.put("12,64,0", PathPrice.Answer.priced(new PathPrice.Walk(70.0)));         // the near tree's walk: 70 s, it loses to the 25 m tree's 5.8 s
+        long seen = worker.landed();
+        port.legs("b1", pb, Set.of(), live.world());
+        awaitLanding(worker, seen);
+        live.walks.put("12,64,0", PathPrice.Answer.priced(new PathPrice.Walk(90.0)));         // the loser dearer still: it cannot win
+        NeedChain.Legs again = port.legs("b1", pb, Set.of(), live.world());
+        assertFalse(NeedChain.thinking(again.chain()), "kept: only a way that lost by the margin changed: " + again.chain().why() + " " + log);
+        assertTrue(log.stream().anyMatch(l -> l.contains("kept by the gap check") && l.contains("lost by")), "said with its gap: " + log);
+        assertTrue(log.stream().noneMatch(l -> l.contains("re-planned while thinking: price")), log.toString());
+    }
+
+    @Test
     void aFactChangedWhileThinking_theResultIsDropped_andTheRequestGoesAgain() throws InterruptedException {
         data();
         Live live = new Live();
@@ -197,6 +231,34 @@ class D6WorkerTest {
             applied++;
         }
         assertEquals(24, applied);
+    }
+
+    @Test
+    void todo6b_awaitedPricesOn_theTripReachesTheResolveOfTheFactsNow() throws InterruptedException {
+        Tuning.set("planner.awaitedPrices", 1);
+        data();
+        Live live = new Live();
+        PlannerWorker worker = new PlannerWorker();
+        PlannerPort port = new PlannerPort(worker, () -> 0, l -> {});
+        Playbook pb = Playbook.derive(KIT, Playbook.facts(live.world(), null));
+        Random r = new Random(7);
+        for (int i = 0; i < 24; i++) {
+            switch (r.nextInt(4)) {
+                case 0 -> live.walks.put((r.nextBoolean() ? 12 : 25) + ",64,0", PathPrice.Answer.priced(new PathPrice.Walk(1 + r.nextInt(60))));
+                case 1 -> live.walks.put("12,64,0", r.nextBoolean() ? PathPrice.Answer.computing(null) : PathPrice.Answer.unreachable("no path"));
+                case 2 -> live.bag.put("minecraft:coal", 2 + r.nextInt(8));
+                default -> live.walks.clear();
+            }
+            NeedChain.Legs l = untilApplied(port, worker, pb, live, 30);
+            World now = live.world();
+            // a kept answer whose awaited price landed stands while the planner is asked again; its answer replaces it
+            for (int k = 0; k < 20 && !Deep.equal(l, PlanNodes.old(() -> NeedChain.resolvePlaybookLegs(pb, now))); k++) {
+                long seen = worker.landed();
+                if (worker.inFlight() > 0) awaitLanding(worker, seen);
+                l = untilApplied(port, worker, pb, live, 30);
+            }
+            assertTrue(Deep.equal(l, PlanNodes.old(() -> NeedChain.resolvePlaybookLegs(pb, now))), "round " + i + ": the trip reaches the resolve on the facts now");
+        }
     }
 
     @Test

@@ -34,6 +34,13 @@ import static org.junit.jupiter.api.Assertions.*;
  * aa debug; item 3 - the band walk as a plain GoalYLevel.
  */
 class Z65RunVTest {
+    /** todo 7 c: these walk tests read the fact a walk failure gives at once; the patch-first rung (first failure keeps the source) is FailedStepsTest's. */
+    @org.junit.jupiter.api.BeforeEach
+    void todo7PatchFirstOff() { io.github.mojolowjo.entropybot.aa.brain.Tuning.set("steps.patchFirst", 0); }
+
+    @org.junit.jupiter.api.AfterEach
+    void todo7Reset() { io.github.mojolowjo.entropybot.aa.brain.Tuning.reset(); }
+
 
     @AfterEach
     void clear() {

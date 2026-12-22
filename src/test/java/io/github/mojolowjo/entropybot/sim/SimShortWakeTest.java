@@ -17,7 +17,6 @@ import static org.junit.jupiter.api.Assertions.*;
 class SimShortWakeTest {
     @AfterEach
     void clear() {
-        io.github.mojolowjo.entropybot.aa.brain.Only.set("off");
         io.github.mojolowjo.entropybot.aa.brain.BatchWay.clear();
         io.github.mojolowjo.entropybot.aa.moves.FactChange.clear();
         TestData.clear();
@@ -91,8 +90,8 @@ class SimShortWakeTest {
     /**
      * (1), (2) in the simulator (w057's wake: a new source seen after the line was owed short, before the put started): a
      * tree grows into sight one pass after the deposit goal was added. Only the spruce_log leaves the due deposit; the put
-     * planned with its 3 is refused (the owed changed) and planned again with the cobblestone alone; the spruce_log's own
-     * amount goes with a deposit of its own, whole.
+     * planned with its 3 is refused (the owed changed); the woken spruce_log, ordered first, runs before the deposit is
+     * planned again (the task stack), so the next put carries the cobblestone and the spruce_log's whole amount.
      */
     @Test
     void w057_aNewSourceWakesTheShortOrder_beforeThePut_theRestGoes_itsOwnFollowsWhole() {
@@ -107,7 +106,9 @@ class SimShortWakeTest {
         assertFalse(t.contains("taken back"), "nothing taken back: " + t);
         // (1) the put planned with its 3 does not start (the game's StepHands check, mirrored in SimSteps); the next carries the rest
         assertTrue(t.contains("ok: no put - the deposit owed changed since the plan (planned {minecraft:cobblestone=32, minecraft:spruce_log=3}, owed now {minecraft:cobblestone=32})"), t);
-        assertTrue(t.contains("deposit at 2 64 -30: [32 minecraft:cobblestone]"), "the rest alone: " + t);
+        // m0j 2026-12-16 (stack always on): the woken spruce_log was ordered before the deposit goal, so it runs first and
+        // the one deposit then carries both (the scored brain put the cobblestone alone first)
+        assertTrue(t.contains("deposit at 2 64 -30: [32 minecraft:cobblestone, 16 minecraft:spruce_log]"), "one put after the wake: " + t);
         assertEquals("done", end, t);
         assertEquals(32, g.chest.get("minecraft:cobblestone"), g.chest + "\n" + t);
         assertEquals(16, g.chest.get("minecraft:spruce_log"), "its amount whole, once: " + g.chest + "\n" + t);

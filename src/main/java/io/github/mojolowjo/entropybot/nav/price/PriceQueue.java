@@ -339,6 +339,7 @@ public final class PriceQueue implements IPricedPath {
             }
         }
         Favoring favoring = new Favoring(previous == null ? null : previous.positions(), context.config.search().backtrackCostFavoringCoefficient());
+        world.favour(favoring);
         BetterBlockPos feet = world.feet();
         BetterBlockPos realStart = start;
         if (feet != null && feet.getY() == start.getY() && Math.abs(feet.getX() - start.getX()) <= 1 && Math.abs(feet.getZ() - start.getZ()) <= 1) {
@@ -356,6 +357,9 @@ public final class PriceQueue implements IPricedPath {
             r.steered = true;
             world.debug("Entropy priced path: " + searchGoal);
         }
+        r.context.startX = from.x;                 // todo 2: as LiveRoute.plan, no 4-air jump from where the body may be standing still
+        r.context.startY = from.y;
+        r.context.startZ = from.z;
         AStarPathFinder finder = createPathfinder(from, searchGoal, previous, r.context);
         finder.costQuery(r.join ? JOIN_NODES : Integer.MAX_VALUE, Double.POSITIVE_INFINITY); // no extra budget but a join's node cap
         boolean first = previous == null;
@@ -748,6 +752,30 @@ public final class PriceQueue implements IPricedPath {
     /** The goal's kept path as the memory holds it (null: none); for the walk and the checks. */
     public PathMemory.Path<Seen> keptPath(Goal goal) {
         return memory.path(goal);
+    }
+
+    /** todo 2: the kept path handed to the walk: its part from the feet to the end of the segment they are on, or why there is none. */
+    /** The part to walk now ({@code path}) and the ticks of the whole kept way to the goal from here ({@code whole}). */
+    public record Offer(Path path, String why, double whole) {
+        Offer(String why) { this(null, why, Double.POSITIVE_INFINITY); }
+    }
+
+    /**
+     * todo 2 ("walk what was priced"): the goal's kept path from where a search would start now, checked as an ask checks it
+     * (the feet on it, what the price used and its cells unchanged). One segment at a time: at its end the walk asks again.
+     */
+    public Offer offer(Goal goal) {
+        gameThread("offer");
+        BetterBlockPos start = world.start();
+        if (goal == null || start == null || world.world() == null) {
+            return new Offer("no player or world");
+        }
+        PathMemory.Walk<Seen> w = memory.walk(goal, kept.now(goal, start, tick), limits);
+        if (w.path() == null) {
+            return new Offer(w.why() == null ? "none kept for this goal" : w.why());
+        }
+        List<Path> rest = w.extra() instanceof SegInfo s ? s.suffix(w.index()) : List.of();
+        return rest.isEmpty() ? new Offer("the feet are at the kept path's end") : new Offer(rest.get(0), null, w.path().rest(w.index()));
     }
 
     @Override

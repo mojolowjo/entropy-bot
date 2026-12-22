@@ -8,19 +8,9 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** aa-food: the curve, the drain model, the stock target and the eat rule. */
+/** aa-food: the drain model, the stock target and the eat rule. */
 @org.junit.jupiter.api.extension.ExtendWith(io.github.mojolowjo.entropybot.aa.brain.VanillaData.class)
 class FoodModelTest {
-
-    @Test
-    void foodCurveIsUrgentAtSixWithoutLike() {
-        assertEquals(0, Curves.food(18));
-        assertEquals(35, Curves.food(10), 1);
-        assertTrue(Curves.food(7) < 75, "7 is not urgent yet: " + Curves.food(7));
-        assertTrue(Curves.food(6) >= 75, "aaep1: 6/20 scored 56 before");
-        assertTrue(Curves.food(5) > 90, "5 beats the night shelter (90)");
-        assertEquals(100, Curves.food(3));
-    }
 
     @Test
     void bagEnergyAndBestNutrition() {
@@ -80,9 +70,6 @@ class FoodModelTest {
         assertEquals(8, FoodModel.target(0.4, 20, 5), 1e-9);
         assertEquals(24, FoodModel.target(0.4, 6, 0), 1e-9, "hungry: the whole hour in the bag");
         assertEquals(64, FoodModel.target(3, 6, 0), 1e-9, "capped");
-        assertEquals(-1, FoodModel.stockScore(30, 24));
-        assertEquals(60, FoodModel.stockScore(0, 24), 1e-9, "empty bag: 25 + 35, under the urgent line");
-        assertTrue(FoodModel.stockScore(12, 24) < 40);
         assertEquals(3, FoodModel.count(24, 8));
         assertEquals(16, FoodModel.count(1000, 1));
     }

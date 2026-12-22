@@ -1,9 +1,7 @@
 package io.github.mojolowjo.entropybot.aa;
 
-import com.google.gson.JsonObject;
 import io.github.mojolowjo.entropybot.aa.brain.Brain;
 import io.github.mojolowjo.entropybot.aa.brain.Goals;
-import io.github.mojolowjo.entropybot.aa.brain.Only;
 import io.github.mojolowjo.entropybot.aa.brain.TestData;
 import io.github.mojolowjo.entropybot.aa.brain.Thing;
 import io.github.mojolowjo.entropybot.aa.brain.Tuning;
@@ -20,8 +18,9 @@ import java.util.function.Supplier;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * orders-tier (0.39.z9, owner 2026-10-22 "AA only takes requests for tasks"): {@code aa on} = orders and reflexes; with no
- * order the brain starts nothing; an order that cannot progress is parked with its reason, said once, never retried.
+ * orders-tier (0.39.z9, owner 2026-10-22 "AA only takes requests for tasks"): an order that cannot progress is parked
+ * with its reason, said once, never retried. m0j 2026-12-16: the orders-only switch went with the old brain (the task
+ * stack runs only orders and their helpers).
  */
 class OrdersTierTest {
     final Clock.Fake clock = new Clock.Fake(10_000_000);
@@ -30,84 +29,12 @@ class OrdersTierTest {
 
     @AfterEach
     void clear() {
-        Only.set("off");
         TestData.clear();
         Tuning.reset();
     }
 
-    /** Needs that would run with the full set: no torches, a wood stock-up wanted. */
-    private void needsWanted() {
-        bb.in.pickTier = 3;
-        bb.in.pickaxes = 1;
-        bb.in.pickPct = 100;
-        bb.in.tableKnown = bb.in.furnaceKnown = bb.in.baseKnown = bb.in.tableInBag = true;
-        bb.in.torches = 0;
-        bb.in.coal = 32;
-        bb.in.ironIngots = 40;
-        bb.in.wood = 10;
-    }
-
-    @Test
-    void ordersOnlyWithNoOrderTheBrainPicksNothingFor100Ticks() {
-        needsWanted();
-        Only.set(Only.ORDERS);
-        AaTree tree = AaTree.build(new AaScorer());
-        for (int i = 0; i < 100; i++) {
-            tree.tick(bb);
-            assertNull(tree.brain.runningDesire(), "tick " + i + ": " + tree.brain.whyLines(10));
-            clock.advance(1000);
-        }
-        assertTrue(port.started.isEmpty(), "no job, no idle wait: " + port.started);
-        assertTrue(tree.brain.lastScored().stream().filter(s -> !s.d().id.equals(AaDesires.DANGER_ID)).allMatch(s -> s.score() <= 0),
-                "every need, want and the idle set at 0: " + tree.brain.whyLines(30));
-    }
-
-    @Test
-    void theSameWorldWithNeedsOnStartsWork() {          // the test above is not vacuous
-        needsWanted();
-        Only.set(Only.NEEDS);
-        AaTree tree = AaTree.build(new AaScorer());
-        for (int i = 0; i < 20; i++) {
-            tree.tick(bb);
-            clock.advance(1000);
-        }
-        assertFalse(port.started.isEmpty(), tree.brain.whyLines(10).toString());
-    }
-
-    @Test
-    void theSwitchDefaultsToOrdersAndSavesNeedsOnPerWorld() {
-        JsonObject sw = new JsonObject();
-        assertFalse(AaSwitch.hasMode(sw));
-        assertEquals(Only.ORDERS, AaSwitch.mode(sw), "no saved choice = orders only");
-        assertEquals("orders only", Only.set(AaSwitch.mode(sw)) == null ? null : Only.modeText());
-        AaSwitch.only(sw, Only.NEEDS);
-        assertNull(Only.set(AaSwitch.mode(sw)), "needs on = the full set");
-        assertEquals("needs on", Only.modeText());
-        Only.set("torches");
-        assertEquals("only: torches", Only.modeText());
-
-    }
-
-    @Test
-    void ordersOnlyKeepsTheOwnersGoalsAndSilencesDanger() {
-        // 0.39.z11 (owner 2026-10-22 "turn off the danger orders for now"): danger is silent in orders mode too; the
-        // true reflexes live outside the brain
-        Only.set(Only.ORDERS);
-        assertEquals(0, Only.apply(AaDesires.DANGER_ID, io.github.mojolowjo.entropybot.aa.brain.Desire.Kind.UPKEEP, 70), 1e-9);
-        assertEquals(70, Only.apply("goal.x", io.github.mojolowjo.entropybot.aa.brain.Desire.Kind.OWNER, 70), 1e-9);
-        assertEquals(0, Only.apply("needs.food", io.github.mojolowjo.entropybot.aa.brain.Desire.Kind.UPKEEP, 80), 1e-9);
-        // owner 2026-10-29 (the report-back spot): the idle desire keeps its score in orders mode - it is its best option's, and
-        // of the options only the report-back scores there (the wait and the stock-ups are silenced), so idle = 0 with no base set
-        assertEquals(5, Only.apply(AaDesires.IDLE_ID, io.github.mojolowjo.entropybot.aa.brain.Desire.Kind.UPKEEP, 5), 1e-9);
-        assertEquals(0, Only.apply(AaDesires.WAIT_ID, io.github.mojolowjo.entropybot.aa.brain.Desire.Kind.UPKEEP, 10), 1e-9, "the wait is silent in orders mode");
-        assertEquals(20, Only.apply(AaDesires.REPORT_BACK_ID, io.github.mojolowjo.entropybot.aa.brain.Desire.Kind.UPKEEP, 20), 1e-9, "the owner's fallback runs");
-        assertEquals(0, Only.apply("night.sleep", io.github.mojolowjo.entropybot.aa.brain.Desire.Kind.UPKEEP, 30), 1e-9);
-        assertEquals(100, Only.apply("needs.food", io.github.mojolowjo.entropybot.aa.brain.Desire.Kind.UPKEEP, 100), 1e-9, "the owner's aa do");
-    }
-
     @Test
     void anOrderThatFailsIsParkedOnceWithItsReasonAndNeverRetried() {
-        Only.set(Only.ORDERS);
         ScenariosTest.toolWorld();
         var r = Thing.resolve("stone tools", ToolsChainsTest.CATALOG);
         bb.fact(NeedChain.WORLD_FACT, (Supplier<NeedChain.World>) () -> ScenariosTest.w(Map.of("minecraft:cobblestone", 12, "minecraft:stick", 8), true, false, Map.of()));
@@ -143,7 +70,6 @@ class OrdersTierTest {
 
     @Test
     void aBusySlotIsNoReasonToPark() {
-        Only.set(Only.ORDERS);
         ScenariosTest.toolWorld();
         var r = Thing.resolve("stone tools", ToolsChainsTest.CATALOG);
         bb.fact(NeedChain.WORLD_FACT, (Supplier<NeedChain.World>) () -> ScenariosTest.w(Map.of("minecraft:cobblestone", 12, "minecraft:stick", 8), true, false, Map.of()));

@@ -54,19 +54,23 @@ public final class StepRun {
     String start(String key, List<Step> s, String label, Steps.Replanner replan) { return start(key, s, label, replan, null); }
 
     /** 0.39.z61: as above, with the plan's own counts per step (Chain#uses; null: none known). */
-    String start(String key, List<Step> s, String label, Steps.Replanner replan, List<java.util.Map<String, Integer>> uses) {
+    String start(String key, List<Step> s, String label, Steps.Replanner replan, List<java.util.Map<String, Integer>> uses) { return start(key, s, label, replan, uses, null); }
+
+    /** todo 7 (d): as above, the steps named as the planner answer {@code answer} (null: a fresh answer of their own). */
+    String start(String key, List<Step> s, String label, Steps.Replanner replan, List<java.util.Map<String, Integer>> uses, Steps.Answer answer) {
         if (steps.running()) return "busy: " + status();
         this.label = label;
         driver = io.github.mojolowjo.entropybot.aa.door.Door.current();
         req = null;
         reportTo = null;
-        Steps.Phase ph = steps.start(key, s, uses, Core.INSTANCE.tick(), replan);
+        Steps.Phase ph = steps.start(key, s, uses, Core.INSTANCE.tick(), replan, answer);
         LOG.info("[entropybot] steps: {} - {}", label, Step.label(s));
         return ph == Steps.Phase.FAILED ? "error: " + steps.why() : null;
     }
 
     /** Every tick: follows the run; an owner verb's end goes to its request. */
     void tick() {
+        countDriver();
         if (!steps.running()) return;
         try (var d = io.github.mojolowjo.entropybot.aa.door.Door.scope(driver)) {
             Steps.Phase ph = steps.tick(Core.INSTANCE.tick());
@@ -74,7 +78,48 @@ public final class StepRun {
         }
     }
 
+    /** Off Baritone, step 0: seconds between the "driver seconds:" lines while something drives (a person reads the log). */
+    private static final int DRIVEN_SAY_S = 60;                                // structural: a log line's pace
+    private long drivenSaidAt;
+    private String drivenSaid = "";
+
+    /** One game tick for whoever drives now (Steps.DRIVEN); the totals said once a minute, so a long dig shows too. */
+    private void countDriver() {
+        if (Minecraft.getInstance().isPaused()) return;
+        Steps.DRIVEN.tick(steps.stepNow(), driving());
+        long now = Core.INSTANCE.tick();
+        if (now >= drivenSaidAt && now - drivenSaidAt < DRIVEN_SAY_S * io.github.mojolowjo.entropybot.aa.brain.GameTimes.TPS) return;
+        drivenSaidAt = now;
+        sayDriven();
+    }
+
+    private void sayDriven() {
+        String w = Steps.DRIVEN.words();
+        if (w.equals(drivenSaid)) return;
+        drivenSaid = w;
+        LOG.info("[entropybot] {}", w);
+    }
+
+    /** Our own process that only holds the body still (a meal): Baritone drives nothing then. */
+    private static boolean holds(baritone.api.process.IBaritoneProcess p) {
+        return p instanceof io.github.mojolowjo.entropybot.engine.EngineProcess e && e.mode() == io.github.mojolowjo.entropybot.engine.EngineProcess.Mode.HOLD;
+    }
+
+    /** Who moves the bot now: a trip of our nav, else Baritone while it paths or a process of its own is in control. */
+    private static io.github.mojolowjo.entropybot.aa.moves.DriveCount.By driving() {
+        if (io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.driving()) return io.github.mojolowjo.entropybot.aa.moves.DriveCount.By.NAV;
+        try {
+            var b = baritone.api.BaritoneAPI.getProvider().getPrimaryBaritone();
+            if (b != null && (b.getPathingBehavior().isPathing() || b.getPathingControlManager().mostRecentInControl().map(x -> x.isActive() && !holds(x)).orElse(false)))
+                return io.github.mojolowjo.entropybot.aa.moves.DriveCount.By.BARITONE;
+        } catch (RuntimeException | LinkageError e) {
+            io.github.mojolowjo.entropybot.Quiet.warn("StepRun.driving: Baritone could not be read, the tick is counted as neither", e);
+        }
+        return io.github.mojolowjo.entropybot.aa.moves.DriveCount.By.NONE;
+    }
+
     private void ended() {
+        sayDriven();
         String why = steps.why();
         LOG.info("[entropybot] steps: {} ended: {}", label, why);
         JobRequests.Request r = req;
@@ -141,6 +186,7 @@ public final class StepRun {
             String type = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString();
             if (!food.containsKey(type) || !allowed.contains(type)) continue;
             if (io.github.mojolowjo.entropybot.engine.Hostility.protectedMob(e) || e.hasCustomName() || (e instanceof AgeableMob am && am.isBaby())) continue;
+            if (FoodOwnersLive.refuse(mc.level, e.getBlockX(), e.getBlockY(), e.getBlockZ()) != null) continue;   // judgment 8: a pen outside m0j's areas
             out.merge(type.substring(type.indexOf(':') + 1), 1, Integer::sum);
         }
         return out;

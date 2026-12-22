@@ -10,7 +10,6 @@ import io.github.mojolowjo.entropybot.aa.brain.Brain;
 import io.github.mojolowjo.entropybot.aa.brain.Goals;
 import io.github.mojolowjo.entropybot.aa.brain.ItemWorth;
 import io.github.mojolowjo.entropybot.aa.brain.LineDeposits;
-import io.github.mojolowjo.entropybot.aa.brain.Only;
 import io.github.mojolowjo.entropybot.aa.brain.OrderEnds;
 import io.github.mojolowjo.entropybot.aa.brain.TestData;
 import io.github.mojolowjo.entropybot.aa.brain.Thing;
@@ -120,7 +119,6 @@ final class SimGame {
     SimGame(SimWorld world, int[] feet) {
         this.world = world;
         this.feet = feet.clone();
-        Only.set(Only.ORDERS);
         BatchWay.clear();
         io.github.mojolowjo.entropybot.aa.brain.StationHolds.INSTANCE.reset();      // a new world: its held stations go (as AaRuntime's)
         data = TestData.planner();
@@ -139,7 +137,8 @@ final class SimGame {
     }
 
     /** The planner worker's path, synchronously; its drops (a planner fault: the sim's world stands still) go to the timeline. */
-    final io.github.mojolowjo.entropybot.commands.SyncPlanner planner = new io.github.mojolowjo.entropybot.commands.SyncPlanner(line -> timeline.add(line));
+    final io.github.mojolowjo.entropybot.commands.SyncPlanner planner = new io.github.mojolowjo.entropybot.commands.SyncPlanner(line -> timeline.add(line))
+            .delay(() -> clock.now(), 50L * Long.getLong("sim.plannerDelayTicks", 0L));     // todo 5: a game tick is 50 ms
 
     /** One order read from a scenario's words. */
     record Asked(String item, int n, boolean deposit) {}
@@ -330,6 +329,7 @@ final class SimGame {
 
     void tick() {
         sense();
+        if (planner.delayed()) planner.lateTick(facts());       // todo 5: a delayed answer lands and is checked against the world now
         brain.tick(bb);
         OrderEnds.Hooks hooks = new OrderEnds.Hooks() {
             @Override public boolean carriesOn(Goals.Goal g) { return false; }

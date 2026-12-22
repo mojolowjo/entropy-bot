@@ -65,6 +65,9 @@ public interface PriceWorld {
     /** The block rules a fresh context would get (the cells are classified with them). */
     BlockRules rules();
 
+    /** todo 2: the cells every search of this world pays more for (the walk's hazard cells), added to {@code f}; none by default. */
+    default void favour(io.github.mojolowjo.entropybot.nav.search.Favoring f) {}
+
     /** Runs the A* off the game thread (a test's may run it inline). */
     Executor executor();
 

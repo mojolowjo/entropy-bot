@@ -84,9 +84,22 @@ final class WalkEnd {
      * "error: couldn't get there (goal is inside stone at x y z; stopped N blocks away)" /
      * "error: couldn't get there (goal is walled in at x y z; stopped N blocks away)".
      */
-    static String goalVerdict(int[] me, int[] dest, GoalCell g) {
+    static String goalVerdict(int[] me, int[] dest, GoalCell g) { return goalVerdict(me, dest, g, 0); }
+
+    /**
+     * todo 7 (strict failure rule; coal game 2026-12-16: 149 "goal is inside coal_ore ... stopped 10 blocks away" on walks
+     * asked "near 10", each one dropping its vein): as above for a walk asked to end within {@code askedNear} blocks of the
+     * goal (0: the cell). Standing within askedNear + walkEnd.atGoal of the goal (straight distance, as the near goal
+     * measures it) is arrived, whatever the goal cell is. The walkEnd.atGoal slack: coal game rerun 2026-12-17 00:2x, our nav
+     * ARRIVED near 10 with the feet read at 57 56 147 for the goal 65 60 152 (10.25 blocks: the path's last cell vs the feet). Setting walkEnd.nearCounts 0: the asked distance is not read (as before).
+     */
+    static String goalVerdict(int[] me, int[] dest, GoalCell g, int askedNear) {
         if (me == null || dest == null || g == null) return null;
         double far = Math.sqrt(sq(me, dest));
+        if ((g.solid() != null || g.walledIn()) && askedNear > 0 && far > atGoal() && far <= askedNear + atGoal() && Tuning.i("walkEnd.nearCounts") != 0) {
+            return "ok: arrived near " + xyz(dest) + " (" + Math.round(far) + " blocks away, asked near " + askedNear
+                    + (g.solid() != null ? "; the spot is inside " + g.solid() : "; the spot is walled in") + ")";
+        }
         if (far <= atGoal()) return g.solid() != null ? nextTo(dest, g.solid()) : null;
         if (g.solid() != null) {
             if (g.freeNear() != null && Math.sqrt(sq(me, g.freeNear())) <= atGoal()) return nextTo(dest, g.solid());

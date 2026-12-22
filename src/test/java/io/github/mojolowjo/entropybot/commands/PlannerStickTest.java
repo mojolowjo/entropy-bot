@@ -30,6 +30,8 @@ class PlannerStickTest {
     void on() {
         PlanNodes.forgetMine();
         PlanNodes.on(true);
+        // todo 13: the rule-7 take exists only with planner.takeIfWorks 0 (its twins: AnswerWorksPortTest)
+        io.github.mojolowjo.entropybot.aa.brain.Tuning.set("planner.takeIfWorks", 0);
     }
 
     @AfterEach
@@ -134,7 +136,8 @@ class PlannerStickTest {
         live.bag.put("minecraft:dirt", 4);
         untilTaken(port, worker, pb, live, i -> live.bag.put("minecraft:dirt", 5 + i));
         assertFalse(NeedChain.thinking(port.legs("b1", pb, Set.of(), live.world()).chain()), "the bag as at the take: the taken answer stands in");
-        live.bag.put("minecraft:dirt", 99);
+        // todo 6b B5: a loss (a gain nobody planned is a note now: planner.ownProgress; with it off, as before)
+        live.bag.put("minecraft:dirt", 1);
         assertTrue(NeedChain.thinking(port.legs("b1", pb, Set.of(), live.world()).chain()), "the bag moved since the take: thinking");
     }
 

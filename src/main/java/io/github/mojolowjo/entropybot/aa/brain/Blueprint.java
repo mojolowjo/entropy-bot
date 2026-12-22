@@ -167,9 +167,10 @@ public final class Blueprint {
         return b.scan == null ? "not scanned yet" : null;
     }
 
+    /** 1 (wanted) until the build is done, then -1 (m0j 2026-12-16: the task stack runs it in the order given). */
     public static double score(Blackboard bb, Build b) {
         if (b.scan != null && b.scan.done()) return -1;
-        return Math.max(1, Personality.of(bb).get("ownerBase") + b.prio * Goals.high());
+        return 1;
     }
 
     /**

@@ -164,6 +164,15 @@ public final class FactChange {
     }
 
     /**
+     * todo 11 (coal game 2026-12-17: "collect 35 coal" took 1 of a vein of 17 and the rest was held): a vein collect that
+     * ended short with blocks of the vein still known - a price fact (no try counted, nothing held): the order is priced
+     * again and the next known block of the vein is the spot (a walk to it, or a dig to it when it is marked covered).
+     */
+    public static void veinNext(int[] at, String why) {
+        last = new Fact(PRICE + "vein next " + at[0] + " " + at[1] + " " + at[2], why);
+    }
+
+    /**
      * 0.39.z76 send-back 2 (rule 7; run AN 23:30:07: an NPE inside the explore ended the step "error: ..." with no fact, so
      * the chestplate order stopped): a throw inside a step is that step's fact - keyed by the mod's frame it came from
      * ("threw at Mining.exploreStep0:1228"), its text the exception and the frame - and the order re-plans on it. 0.39.z76 sb4

@@ -15,7 +15,6 @@ class MainChestTest {
 
     @org.junit.jupiter.api.AfterEach
     void clear() {
-        io.github.mojolowjo.entropybot.aa.brain.Only.set("off");
         io.github.mojolowjo.entropybot.aa.moves.FactChange.clear();
         io.github.mojolowjo.entropybot.aa.brain.TestData.clear();
         io.github.mojolowjo.entropybot.aa.brain.Tuning.reset();

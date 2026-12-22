@@ -7,27 +7,9 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** BRAIN_PLAN B2: curves, P(success), measured costs, the recipe tech tree. */
+/** BRAIN_PLAN B2: measured costs, the recipe tech tree (curves and P(success) went with the old brain, m0j 2026-12-16). */
 @org.junit.jupiter.api.extension.ExtendWith(io.github.mojolowjo.entropybot.aa.brain.VanillaData.class)
 class BrainB2Test {
-    @Test
-    void foodCurveIsFlatThenSteep() {
-        assertEquals(0, Curves.upkeep(125, 18, 18), 0.01);
-        assertEquals(24.7, Curves.upkeep(125, 10, 18), 0.5);
-        assertEquals(75.6, Curves.upkeep(125, 4, 18), 0.5);
-        assertEquals(100, Curves.upkeep(125, 0, 18), 0.01, "capped");
-    }
-
-    @Test
-    void pSuccessHalvesAfterTwoFailuresAndUsesMeasuredRuns() {
-        assertEquals(1, Curves.pSuccess(1, 0, 0));
-        assertEquals(0.5, Curves.pSuccess(2, 0, 0));
-        assertEquals(1, Curves.pSuccess(0, 2, 2), 1e-9, "2 runs: not measured yet");
-        assertEquals((1 + 1.0) / 6, Curves.pSuccess(0, 4, 1), 1e-9);
-        assertEquals(0.2, Curves.pSuccess(3, 3, 0), 1e-9, "measured only, not times the streak");
-        assertEquals(30, Curves.progress(60, 1, 600), 1e-9, "cost C halves the value");
-    }
-
     @Test
     void measuredCostReplacesTheHandValueAfterThreeRuns() {
         BrainStats s = new BrainStats();

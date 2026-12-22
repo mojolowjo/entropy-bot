@@ -17,15 +17,13 @@ public final class Inputs {
     /** Air left in ticks (300 full). */
     public int air = 300;
     public boolean inLavaOrFire;
-    public int freeSlots = 36, foodItems, torches, wood, cobble, coal, ironIngots, wool, string;
+    public int freeSlots = 36, foodItems, torches, wood, cobble, coal, ironIngots, wool;
     /**
      * B4: the bag by item path ("raw_iron" -> 3) and the bot's dimension id. Not in the vector. AA_ROUND2 6: the source of
      * truth for progress and failure sweeps (Brain.progressSig, OptionMemory.items); the named counts stay for the curves.
      */
     public java.util.Map<String, Integer> bag = java.util.Map.of();
     public String dimension = "minecraft:overworld";
-    /** A sheep has been seen (latched by the adapter): a wool source. */
-    public boolean sheepSeen;
     /** The best pickaxe: tier 0 none, 1 wood/gold, 2 stone, 3 iron, 4 diamond+; its durability left in %; count. */
     public int pickTier, pickPct, pickaxes, planks;
     /** Tool wear as a cost (ToolWear): the best pickaxe's break speed on stone (the game's getDestroySpeed), uses left of all pickaxes. Not in the vector. */
@@ -36,7 +34,7 @@ public final class Inputs {
      * water, off the ground all in), -1 = not read (ToolWear falls back to the plain formula). Not in the vector.
      */
     public double digStoneS = -1, handStoneS = -1;
-    public boolean bedKnown, bedInBag, tableKnown, furnaceKnown, tableInBag, furnaceInBag, baseChests, baseKnown, shelterBuilt;
+    public boolean bedKnown, bedInBag, tableKnown, furnaceKnown, tableInBag, furnaceInBag, baseChests, baseKnown;
     /**
      * AREAS (0.39.2, AreaFacts): the meanings at the bot's cell, hardest first ("base,work"; "" none); the nearest base
      * area's centre column {x, z} (null none) and its flat distance (-1); the bot stands in the owner's near-me circle
@@ -84,27 +82,12 @@ public final class Inputs {
         for (long[] a : answers) if (now - a[1] < freshMs) min = Math.min(min, a[0]);
         return min;
     }
-    /** Night fix: the bot's armour points (0 = none; early game). Not in the vector. */
-    public int armorPoints;
     /** S0: the bot's block position (null unknown; OptionMemory's NO_PATH sweep). Not in the vector. */
     public int[] pos;
     /** AA_ROUND3 2: the camp and the base (the known places for the sequencer's sites), null unknown. */
     public int[] campPos, basePos;
-    /** AA_STEP3 A1: the world spawn (where a death respawns the bot without a bed), null unknown. Not in the vector. */
-    public int[] spawnPos;
-    /** S1: the spot was lit this night (AaTree keeps it; the idle LIGHT option scores -1 then). Not in the vector. */
-    public boolean litTonight;
-    /** nightwork: inside a shell of its own that is built and waiting (ShelterJob WAIT, at its cell). Not in the vector. */
-    public boolean sheltered;
-    /** aa-costs: an open coal goal's score and size (0 none; Goals.coalGoal). Not in the vector. */
-    public double coalGoalScore;
-    public int coalGoalN;
-    /** aa-costs (night): difficulty 0..3, block light at the feet, hostiles within 24. Not in the vector. */
-    public int difficulty = 2, light, hostilesNear;
-    /** Review 2 item 5: the lit share (block light 8+) of a grid within 16 of the bot, 0..1; the night danger reads this, not {@link #light}. */
-    public double lit;
-    /** AA_ROUND4 B2: torches within 16 of the bot (the adapter's count; the night danger's light term). Not in the vector. */
-    public int torchesNear;
+    /** aa-costs (night): difficulty 0..3, block light at the feet. Not in the vector. */
+    public int difficulty = 2, light;
     /** aa-night2 P0 2: a weapon with hit 4+ in the bag (a sword or an axe; Hostility.weaponHit); a zombie seen this run. Not in the vector. */
     public boolean armed, zombieSeen;
 
@@ -126,29 +109,17 @@ public final class Inputs {
         return bag.getOrDefault(io.github.mojolowjo.entropybot.aa.brain.Thing.path(id), 0) > 0 || bag.getOrDefault(id, 0) > 0;
     }
 
-    /** Torches may burn coal: the torches' gain per coal over the coal goal's loss per coal (Costs.torchCoal). */
-    public boolean torchCoal() { return io.github.mojolowjo.entropybot.aa.brain.Costs.torchCoal(coal, torches, coalGoalScore, coalGoalN); }
-
-    public String torchCoalTerms() { return io.github.mojolowjo.entropybot.aa.brain.Costs.coalTerms(coal, torches, coalGoalScore, coalGoalN); }
     public boolean ownerOrderPending, menuOpen, parked, inWorld = true;
     /** Something not AA's runs (the owner's chain, a job, a gather...): its name, else null. */
     public String otherJob;
     /** The owner's base (or work) place a house fits (AaRuntime.houseFits; a home fact), else null; the food bar drains (not Peaceful). */
     public String basePlace;
     public boolean hungerDrains;
-    /**
-     * B6 (2.11): the owner's flat distance (-1 unknown), their activity from the companion report ("building", "idle"...;
-     * null no fresh report), the block they last placed (id, null none), monsters within 12 of them, their spot dark
-     * (light under 8), the owner's assist mode on. Not in the vector.
-     */
-    public int ownerDist = -1, ownerHostiles;
-    public String ownerAct, ownerPlaced;
-    public boolean ownerDark;
 
     public static final String[] NAMES = {
             "health", "food", "hurt", "danger", "air", "lavaFire", "freeSlots", "foodItems", "torches", "wood",
             "cobble", "coal", "iron", "wool", "pickTier", "pickPct", "bed", "table", "furnace", "baseChests", "base",
-            "shelter", "baseArea", "night", "thunder", "underGround", "nearOwner", "ownerOnline", "ownerOrder",
+            "baseArea", "night", "thunder", "underGround", "nearOwner", "ownerOnline", "ownerOrder",
             "menu", "parked", "otherJob"};
 
     /** The inputs as a fixed vector, 0..1 (counts capped at 64, iron at 32). */
@@ -157,7 +128,7 @@ public final class Inputs {
                 health / Math.max(1, maxHealth), food / 20f, b(hurtRecently), danger / 2f, air / 300f,  // game fact: feature scaling to 0..1: food 20, air 300 ticks, 36 inventory slots, 32 ingots, tier 4, 100 percent, a stack of 64
                 b(inLavaOrFire), freeSlots / 36f, cap(foodItems), cap(torches), cap(wood), cap(cobble), cap(coal),  // game fact: feature scaling to 0..1: food 20, air 300 ticks, 36 inventory slots, 32 ingots, tier 4, 100 percent, a stack of 64
                 Math.min(32, ironIngots) / 32f, cap(wool), pickTier / 4f, pickPct / 100f, b(bedKnown || bedInBag),  // game fact: feature scaling to 0..1: food 20, air 300 ticks, 36 inventory slots, 32 ingots, tier 4, 100 percent, a stack of 64
-                b(tableKnown), b(furnaceKnown), b(baseChests), b(baseKnown), b(shelterBuilt), b(nearestBase != null), b(night),
+                b(tableKnown), b(furnaceKnown), b(baseChests), b(baseKnown), b(nearestBase != null), b(night),
                 b(thunder), b(underGround), b(nearOwner), b(ownerOnline), b(ownerOrderPending),
                 b(menuOpen), b(parked), b(otherJob != null)};
     }
