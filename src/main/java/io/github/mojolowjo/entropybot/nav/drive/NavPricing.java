@@ -76,8 +76,11 @@ public final class NavPricing {
         if (mc.level != level) {
             level = mc.level;
             walks.clear();
+            bad.clear("another world");
             if (queue != null) queue.forget();
         }
+        if (blacklistOn()) bad.tick(Core.INSTANCE.tick(), keepTicks());
+        else bad.clear("nav.blacklist 0");
         if (queue == null) return;
         if (!on()) {
             queue.forget();
@@ -99,7 +102,8 @@ public final class NavPricing {
     public String status() {
         long[] c = queue == null ? new long[]{0, 0, 0, 0} : queue.searchCounts();
         return "nav pricing: segment searches " + c[0] + " started, " + c[1] + " landed, " + c[2] + " nodes, " + cpuNs.get() / 1_000_000
-                + " ms CPU; the priced path walked on " + offersTaken + " of " + offered + " route parts asked; " + walks.status();
+                + " ms CPU; the priced path walked on " + offersTaken + " of " + offered + " route parts asked; " + walks.status()
+                + (queue == null ? "" : "; " + queue.countdownStatus()) + "; " + bad.status();
     }
 
     /** A chunk arrived: "chunks not loaded" answers are asked again. */
@@ -110,7 +114,10 @@ public final class NavPricing {
 
     /** A block changed: a kept path that needed it is dropped. */
     public void blockChanged(BlockPos pos, BlockState now) {
-        if (queue == null || !world.onGameThread() || Minecraft.getInstance().player == null) return;
+        if (!world.onGameThread()) return;
+        PathMemory.Cell cell = io.github.mojolowjo.entropybot.nav.price.PathBuild.cell(pos);
+        if (!planned.contains(cell) && !plannedBefore.contains(cell)) bad.blockChanged(pos.getX(), pos.getY(), pos.getZ());
+        if (queue == null || Minecraft.getInstance().player == null) return;
         try { queue.blockChanged(BetterBlockPos.from(pos), now); } catch (RuntimeException e) { Quiet.warn("NavPricing.blockChanged failed, the kept paths are checked at the next ask", e); }
     }
 
@@ -121,6 +128,72 @@ public final class NavPricing {
         if (o.path() != null) offersTaken++;
         return o;
     }
+
+    /** todo 8: a trip searches its own way: what that search uses, to go with the route it finds (null: the count is off). */
+    PathMemory.Stamp stamp() {
+        return Tuning.i("nav.priceCountdown") == 0 ? null : queue().stampNow();
+    }
+
+    /** todo 8: a trip to {@code goal} goes this way, found by its own search: its price is that way's from now on. */
+    void walked(Goal goal, io.github.mojolowjo.entropybot.nav.search.Path route, double[] along, PathMemory.Stamp stamp) {
+        if (stamp != null && queue().walked(goal, route, along, stamp)) LOG.info("[entropybot] nav pricing: the walk to {} is priced by its own route now", goal);
+    }
+
+    /** todo 8: a move of the trip to {@code goal} failed: the way it was priced by is no price any more. */
+    void moveFailed(Goal goal, String why) {
+        if (queue != null && Tuning.i("nav.priceCountdown") != 0) queue.moveFailed(goal, why);
+    }
+
+    // ---- todo 7b: the stretches where a walk failed ----
+
+    private final RouteBlacklist bad = new RouteBlacklist(s -> LOG.info("[entropybot] nav: {}", s),
+            (goal, why) -> { if (queue != null) queue.badStretch(goal, why, !why.startsWith("gone")); });
+
+    private static boolean blacklistOn() { return Tuning.i("nav.blacklist") != 0; }
+
+    private static long keepTicks() { return Math.round(Tuning.get("nav.blacklistS") * 20); }   // structural: seconds to ticks
+
+    /**
+     * What the walked route and the one before it break or place themselves: no news about a bad stretch (review: a dig that
+     * failed took its own bad stretch off again at the next try, and was never not taken).
+     */
+    private java.util.Set<PathMemory.Cell> planned = java.util.Set.of(), plannedBefore = java.util.Set.of();
+
+    /** What a search to {@code goal} pays more for. */
+    void badOn(Goal goal, Favoring f) { bad.price(goal, f); }
+
+    /** The cells of a route as it starts to be walked, for {@link #routeFailed}; null: nav.blacklist 0. */
+    PathMemory.Path<io.github.mojolowjo.entropybot.nav.price.PathBuild.Seen> watch(io.github.mojolowjo.entropybot.nav.search.Path route) {
+        plannedBefore = planned;
+        planned = blacklistOn() ? queue().planned(route) : java.util.Set.of();
+        return blacklistOn() && !route.steps().isEmpty() ? queue().watch(route) : null;
+    }
+
+    /**
+     * The move at {@code index} of a route to {@code goal} failed. A block ahead that changed since the route was made is not
+     * the route's fault: said, no bad stretch. True: a bad stretch was made or is not taken any more.
+     */
+    boolean routeFailed(Goal goal, io.github.mojolowjo.entropybot.nav.search.Path route, PathMemory.Path<io.github.mojolowjo.entropybot.nav.price.PathBuild.Seen> cells, int index, String why) {
+        if (!blacklistOn() || cells == null) return false;
+        String changed = queue().changedAhead(cells, index);
+        if (changed != null) {
+            LOG.info("[entropybot] nav: no bad stretch on the way to {}: a block changed since the route was made ({}); {}", goal, changed, why);
+            return false;
+        }
+        return bad.failed(goal, route, index, why, new RouteBlacklist.Limits(Tuning.i("nav.blacklistAhead"), Tuning.get("nav.badStretchTicks"), keepTicks()), Core.INSTANCE.tick());
+    }
+
+    /** How a found route goes past the bad stretches of its goal, or null when it has none. */
+    String goes(Goal goal, io.github.mojolowjo.entropybot.nav.search.Path route) { return bad.goes(goal, route); }
+
+    /** A move is not taken any more on the way to {@code goal}. */
+    boolean blocks(Goal goal) { return bad.blocks(goal); }
+
+    /** Walks toward {@code goal} that failed by their route in this order. */
+    int failsToward(Goal goal) { return bad.fails(goal); }
+
+    /** A new order: what failed before is tried again. */
+    public void orderStarted() { bad.clear("a new order"); }
 
     /** A trip to {@code goal} arrived: its kept path is saved as a route. */
     void arrived(Goal goal) {
@@ -139,6 +212,7 @@ public final class NavPricing {
         BetterBlockPos from = start();
         if (p == null || from == null) return null;
         LiveRoute r = LiveRoute.of(p, Tuning.i("nav.parkour") != 0, true, true, false, 0);
+        r.avoid(goal);
         long ms = Tuning.i("nav.searchMs"), failMs = Tuning.i("nav.searchFailMs");
         return java.util.concurrent.CompletableFuture.supplyAsync(() -> {
             var a = r.plan(from, goal, ms, failMs);
@@ -229,7 +303,16 @@ public final class NavPricing {
 
         @Override public BlockRules rules() { return WalkRules.rules(parkour(), hands(), hands()); }
 
-        @Override public void favour(Favoring f) { WalkRules.hazards(f); }
+        @Override public void favour(Goal goal, Favoring f) {
+            WalkRules.hazards(f);
+            badOn(goal, f);
+        }
+
+        @Override public boolean ownWay(Goal goal) { return bad.has(goal); }
+
+        @Override public int offRouteBlocks() { return Tuning.i("nav.priceCountdown") == 0 ? 0 : Tuning.i("nav.offRouteBlocks"); }
+
+        @Override public int offRouteTicks() { return Tuning.i("nav.offRouteTicks"); }
 
         @Override public Executor executor() {
             return r -> pool.execute(() -> {

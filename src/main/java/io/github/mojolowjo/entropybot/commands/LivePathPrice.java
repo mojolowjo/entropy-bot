@@ -596,7 +596,7 @@ public final class LivePathPrice implements PathPrice {
         }
         double lava = lavaKept.lava(key, landing, PricedAnswers.cells(cells), () -> lavaCells(mc, cells));
         var dug = pickBreaks(mc, a.path);
-        return Answer.priced(new Walk(TickPrice.walkS(a.ticks), TickPrice.walkS(lava), count(dug), dug));
+        return Answer.priced(new Walk(TickPrice.walkS(a.ticks), TickPrice.walkS(lava), count(dug), dug)).on(landing);
     }
 
     /** todo 2: the answer the chain gets for a walk of ours, told to the "priced, then no route" counter. */

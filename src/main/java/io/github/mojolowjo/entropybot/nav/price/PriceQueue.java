@@ -106,14 +106,15 @@ public final class PriceQueue implements IPricedPath {
             return CompletableFuture.completedFuture(IPathCost.Answer.none(IPathCost.Answer.ERROR));
         }
         limits = lim;
-        if (!memory.hasKept(goal) && !memory.isRunning(goal) && !goal.isInGoal(start)) {
+        memory.countdown(world.offRouteBlocks(), world.offRouteTicks());
+        if (!memory.hasKept(goal) && !memory.isRunning(goal) && !goal.isInGoal(start) && !world.ownWay(goal)) {
             routes.fromRoute(goal, start, tick);                                // D11 build 2: a stored route becomes the kept path
         }
         if (!memory.hasKept(goal) && !memory.isRunning(goal) && !goal.isInGoal(start)) {
             // Entropy CPU item 3: a near goal's kept path the feet are on answers (SUFFIX); a near goal's running search is joined
             int radius = config.shareRadius();
-            if (radius > 0) {
-                java.util.function.BiPredicate<Goal, Goal> near = (a, b) -> near(a, b, radius);
+            if (radius > 0 && !world.ownWay(goal)) {
+                java.util.function.BiPredicate<Goal, Goal> near = (a, b) -> near(a, b, radius) && !world.ownWay(a) && !world.ownWay(b);
                 PathMemory.Share<Goal> s = memory.shareKept(goal, kept.now(goal, start, tick), lim, near);
                 if (s != null) {
                     answersShared++;
@@ -129,7 +130,21 @@ public final class PriceQueue implements IPricedPath {
             }
         }
         PathMemory.Decision<PriceRun> d = memory.ask(goal, kept.now(goal, start, tick), lim);
+        if (world.offRouteBlocks() > 0 && memory.isRunningGoal(goal) && (d.kind() == PathMemory.Kind.EXACT || d.kind() == PathMemory.Kind.SUFFIX)) {
+            String air = tick - airSaid < lim.researchMinTicks() ? null : airShort(goal, d.index());
+            if (air == null) {
+                countedDown++;
+            } else {
+                airSaid = tick;
+                memory.dropFor(goal, "air: " + air);
+                searchedAgain(goal, "air: " + air);
+                d = memory.ask(goal, kept.now(goal, start, tick), lim);
+            }
+        }
         if (d.dropped() != null) {
+            if (memory.isRunningGoal(goal)) {
+                searchedAgain(goal, d.dropped());
+            }
             world.debug("Entropy priced path: the kept answer to " + goal + " was dropped: " + d.dropped());
         }
         switch (d.kind()) {
@@ -160,6 +175,120 @@ public final class PriceQueue implements IPricedPath {
             return CompletableFuture.completedFuture(IPathCost.Answer.none(IPathCost.Answer.CHUNKS));
         }
         return fromFeet(r, goal, lim);
+    }
+
+    // ---- todo 8: the running walk's price counts down ----
+
+    /** Why the running walk was searched again: off its route, a block ahead changed, the air, a bad stretch, a move that failed, anything else. */
+    enum Cause { OFF_ROUTE, BLOCK, AIR, BAD_STRETCH, MOVE_FAILED, OTHER }
+
+    private final long[] again = new long[Cause.values().length];
+    private long countedDown, routesTaken;
+    private long airSaid = Long.MIN_VALUE / 2;
+
+    static Cause cause(String why) {
+        return why.startsWith("left the path") ? Cause.OFF_ROUTE : why.startsWith("block changed") ? Cause.BLOCK
+                : why.startsWith("air: ") ? Cause.AIR : why.startsWith("bad stretch") ? Cause.BAD_STRETCH
+                : why.startsWith("move failed") ? Cause.MOVE_FAILED : Cause.OTHER;
+    }
+
+    private void searchedAgain(Goal goal, String why) {
+        again[cause(why).ordinal()]++;
+        world.say("nav pricing: the running walk to " + goal + " is searched again: " + why);
+    }
+
+    /** "the running walk's price counted down 310 times, searched again 4 (off route 2, block 1, air 0, bad stretch 0, move failed 0, other 1), took the walk's own route 3". */
+    public String countdownStatus() {
+        long all = 0;
+        for (long n : again) all += n;
+        return "the running walk's price counted down " + countedDown + " times, searched again " + all + " (off route " + again[0] + ", block " + again[1]
+                + ", air " + again[2] + ", bad stretch " + again[3] + ", move failed " + again[4] + ", other " + again[5] + "), took the walk's own route " + routesTaken;
+    }
+
+    /** Times the running walk was searched again for {@code c}. */
+    long searchedAgain(Cause c) { return again[c.ordinal()]; }
+
+    /** todo 8: a move of the walk to {@code goal} failed: its kept way is no price any more. False: none was kept. Game thread. */
+    public boolean moveFailed(Goal goal, String why) {
+        gameThread("moveFailed");
+        if (goal == null || !memory.dropFor(goal, "move failed: " + why)) return false;
+        if (memory.isRunningGoal(goal)) searchedAgain(goal, "move failed: " + why);
+        return true;
+    }
+
+    /**
+     * todo 7b: the stretches that are bad on the way to {@code goal} changed: its kept price goes; with {@code worse} a search
+     * still running without the new one ends too (its askers ask again). Game thread.
+     */
+    public void badStretch(Goal goal, String why, boolean worse) {
+        gameThread("badStretch");
+        if (worse) cancel(goal);
+        if (memory.dropFor(goal, "bad stretch: " + why) && memory.isRunningGoal(goal)) searchedAgain(goal, "bad stretch: " + why);
+    }
+
+    /** todo 7b: a route as it is about to be walked, its cells read now ({@link #changedAhead}). Game thread. */
+    public PathMemory.Path<Seen> watch(Path route) {
+        return PathBuild.build(List.of(route), List.of(new double[route.positions().size()]), List.of(PathBuild.snapshot(route, kept::read))).path();
+    }
+
+    /** The cells {@code route}'s own moves have to break or place in as the world is now. Game thread. */
+    public java.util.Set<PathMemory.Cell> planned(Path route) {
+        java.util.Set<PathMemory.Cell> out = new java.util.HashSet<>();
+        for (var m : route.steps()) {
+            for (PathMemory.Cell c : PathBuild.breaks(m)) if ((kept.read(c).bits() & PathBuild.THROUGH) == 0) out.add(c);
+            PathMemory.Cell place = PathBuild.place(m);
+            if (place != null && (kept.read(place).bits() & PathBuild.ON) == 0) out.add(place);
+        }
+        return out;
+    }
+
+    /** What changed on {@code route} from move {@code index} on that the moves did not plan, or null (a cell not loaded is no change). Game thread. */
+    public String changedAhead(PathMemory.Path<Seen> route, int index) {
+        String c = route.changed(index, PathBuild.blocks(kept::read));
+        return c == null || c.startsWith(PathMemory.NOT_LOADED_MARK) ? null : c;
+    }
+
+    /** Off-baritone step 3: why the air of now does not cover the kept way from cell {@code index} on, or null. */
+    private String airShort(Goal goal, int index) {
+        List<Path> rest = memory.extra(goal) instanceof SegInfo s ? s.suffix(index) : List.of();
+        return rest.isEmpty() ? null : airShort(rest.get(0));
+    }
+
+    private String airShort(Path seg) {
+        BlockView v = world.view();
+        boolean dives = seg.positions().stream().anyMatch(c -> Breath.under(v, c.x, c.y, c.z));
+        return dives ? Breath.unfit(world.context().context(), seg, 0) : null;
+    }
+
+    /** What a walk's own search used, read when it was made: its stamp goes with the route it finds. */
+    public PathMemory.Stamp stampNow() {
+        return world.stampNow();
+    }
+
+    /**
+     * todo 8: the walk to {@code goal} found its own route ({@code along}: the search's cost at each of its cells) - it is the
+     * kept path from now on, so the price is the road that is walked. Only for the running step's goal or one priced lately,
+     * and only a route that ends in it. A price search still running for the goal ends with this answer. Game thread.
+     */
+    public boolean walked(Goal goal, Path route, double[] along, PathMemory.Stamp stamp) {
+        gameThread("walked");
+        if (goal == null || route == null || route.steps().isEmpty() || world.world() == null || !goal.isInGoal(route.getDest())
+                || !(memory.isRunningGoal(goal) || memory.hasKept(goal) || memory.isRunning(goal))) {
+            return false;
+        }
+        PathBuild.Built<Seen> b = PathBuild.build(List.of(route), List.of(along), List.of(PathBuild.snapshot(route, kept::read)));
+        IPathCost.Answer a = IPathCost.Answer.complete(b.path().total()).withPath(positions(b.cells()));
+        PriceRun r = memory.withdraw(goal, null);
+        memory.keep(goal, a, b.path(), PathBuild.cell(route.getSrc()), world.world(), stamp, tick, new SegInfo(List.of(route), b.segOf(), b.posOf(), null, false));
+        routesTaken++;
+        if (r != null) {
+            if (r.finder != null) {
+                r.finder.cancel();
+            }
+            segEnded++;
+            r.out.complete(a);                                               // its askers ask again from the feet (fromFeet)
+        }
+        return true;
     }
 
     /**
@@ -332,7 +461,7 @@ public final class PriceQueue implements IPricedPath {
      * (simplifyUnloadedYCoord), the previous segment favoured, the real start the feet when within one block on the same y.
      * The fork's Favoring also avoided mobs and spawners (settings avoidance, off by default): not here yet (no mob view).
      */
-    private AStarPathFinder createPathfinder(BetterBlockPos start, Goal goal, Path previous, SearchContext context) {
+    private AStarPathFinder createPathfinder(BetterBlockPos start, Goal goal, Goal asked, Path previous, SearchContext context) {
         Goal transformed = goal;
         if (config.simplifyUnloadedYCoord() && goal instanceof HasGoalPos rp) {
             BlockPos pos = rp.getGoalPos();
@@ -341,7 +470,7 @@ public final class PriceQueue implements IPricedPath {
             }
         }
         Favoring favoring = new Favoring(previous == null ? null : previous.positions(), context.config.search().backtrackCostFavoringCoefficient());
-        world.favour(favoring);
+        world.favour(asked, favoring);
         BetterBlockPos feet = world.feet();
         BetterBlockPos realStart = start;
         if (feet != null && feet.getY() == start.getY() && Math.abs(feet.getX() - start.getX()) <= 1 && Math.abs(feet.getZ() - start.getZ()) <= 1) {
@@ -362,7 +491,7 @@ public final class PriceQueue implements IPricedPath {
         r.context.startX = from.x;                 // todo 2: as LiveRoute.plan, no 4-air jump from where the body may be standing still
         r.context.startY = from.y;
         r.context.startZ = from.z;
-        AStarPathFinder finder = createPathfinder(from, searchGoal, previous, r.context);
+        AStarPathFinder finder = createPathfinder(from, searchGoal, r.goal, previous, r.context);
         finder.costQuery(r.join ? JOIN_NODES : Integer.MAX_VALUE, Double.POSITIVE_INFINITY); // no extra budget but a join's node cap
         boolean first = previous == null;
         // Entropy CPU item 2: price asks have their own limits; the walk's own searches keep NavConfig's timeouts
@@ -437,7 +566,12 @@ public final class PriceQueue implements IPricedPath {
 
     /** A block update at {@code pos} (the game's packet, its own new state): a kept path whose remaining move needs it goes. */
     public int blockChanged(BetterBlockPos pos, BlockState state) {
-        return kept.blockChanged(pos, state);
+        int n = kept.blockChanged(pos, state);
+        if (kept.runningDropped != null) {
+            searchedAgain(kept.runningDropped, "block changed at " + pos + " at the end of its path");
+            kept.runningDropped = null;
+        }
+        return n;
     }
 
     @Override
@@ -496,6 +630,7 @@ public final class PriceQueue implements IPricedPath {
         for (PriceRun r : landed) {
             land(r);
         }
+        if (tick % 5 == 0 && world.offRouteBlocks() > 0 && world.start() != null) memory.backBeside(PathBuild.cell(world.start()));
         pumpQueue();
     }
 
@@ -780,9 +915,7 @@ public final class PriceQueue implements IPricedPath {
         List<Path> rest = w.extra() instanceof SegInfo s ? s.suffix(w.index()) : List.of();
         if (!rest.isEmpty()) {
             // off-baritone step 3: the path was found with another breath; it is walked again only when the air of now covers it
-            BlockView v = world.view();
-            boolean dives = rest.get(0).positions().stream().anyMatch(c -> Breath.under(v, c.x, c.y, c.z));
-            String no = dives ? Breath.unfit(world.context().context(), rest.get(0), 0) : null;
+            String no = airShort(rest.get(0));
             if (no != null) {
                 return new Offer("the air left does not cover the kept path: " + no);
             }

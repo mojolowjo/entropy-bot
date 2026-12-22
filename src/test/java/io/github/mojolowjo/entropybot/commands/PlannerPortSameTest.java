@@ -60,6 +60,22 @@ class PlannerPortSameTest {
         assertFalse(PlannerPort.same(seen, kept.get(0), spot(1, 6.8, "minecraft:coal_ore", 17).covered(2, "minecraft:stone")), "a cover found");
     }
 
+    /** todo 8: a walk's price read twice from one kept path, 40 s left and then 31 s: the bot walked on, nothing else. */
+    @Test
+    void priceOfOneKeptPath_countingDown_agrees_anotherPathDoesNot() {
+        PlanNodes.Fact price = f("price");
+        var far = io.github.mojolowjo.entropybot.aa.PathPrice.Answer.priced(new io.github.mojolowjo.entropybot.aa.PathPrice.Walk(40, 0, 0, java.util.Map.of()));
+        var near = io.github.mojolowjo.entropybot.aa.PathPrice.Answer.priced(new io.github.mojolowjo.entropybot.aa.PathPrice.Walk(31, 0, 0, java.util.Map.of()));
+        assertTrue(PlannerPort.same(price, far.on(7), near.on(7)));
+        assertFalse(PlannerPort.same(price, far.on(7), near.on(8)), "another path: another price");
+        assertFalse(PlannerPort.same(price, far, near), "no path known: compared by value");
+        assertTrue(PlannerPort.same(price, far.on(7), far.on(8)), "the same seconds, as before");
+        assertFalse(PlannerPort.same(price, far.on(7), io.github.mojolowjo.entropybot.aa.PathPrice.Answer.unreachable("no way").on(7)), "a walk lost is a change");
+        io.github.mojolowjo.entropybot.aa.brain.Tuning.set("nav.priceCountdown", 0);
+        try { assertFalse(PlannerPort.same(price, far.on(7), near.on(7)), "nav.priceCountdown 0: as before"); }
+        finally { io.github.mojolowjo.entropybot.aa.brain.Tuning.reset(); }
+    }
+
     @Test
     void station_oneSpot_distanceOnly() {
         assertTrue(PlannerPort.same(new PlanNodes.Fact("station", "furnace"), spot(3, 4.0, "minecraft:furnace", 1), spot(3, 9.0, "minecraft:furnace", 1)));

@@ -22,7 +22,9 @@ package io.github.mojolowjo.entropybot.nav.search;
 import io.github.mojolowjo.entropybot.nav.util.BetterBlockPos;
 import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Cost factors per cell for one search: cells of the previous path cost {@code backtrackCostFavoringCoefficient} times
@@ -34,7 +36,11 @@ import java.util.List;
  */
 public final class Favoring {
 
+    private record Move(long from, long to) {}
+
     private final Long2DoubleOpenHashMap favorings;
+    private final Map<Long, Double> cells = new HashMap<>();
+    private final Map<Move, Double> moves = new HashMap<>();
 
     public Favoring(List<BetterBlockPos> previous, double coeff) { // create one just from previous path, no mob avoidances
         favorings = new Long2DoubleOpenHashMap();
@@ -54,8 +60,28 @@ public final class Favoring {
         favorings.put(hash, favorings.get(hash) * factor);
     }
 
+    /** todo 7b: ticks added to every move that ends in this cell. */
+    public void add(long hash, double ticks) {
+        cells.merge(hash, ticks, Double::sum);
+    }
+
+    /** todo 7b: ticks added to the move from one cell to another; infinite: the move is not taken. */
+    public void addMove(long from, long to, double ticks) {
+        moves.merge(new Move(from, to), ticks, Double::sum);
+    }
+
+    /** Some cell or move costs ticks more ({@link #extra}). */
+    public boolean adds() {
+        return !cells.isEmpty() || !moves.isEmpty();
+    }
+
+    /** The ticks added to the move from one cell to another; infinite: not taken. */
+    public double extra(long from, long to) {
+        return cells.getOrDefault(to, 0D) + moves.getOrDefault(new Move(from, to), 0D);
+    }
+
     public boolean isEmpty() {
-        return favorings.isEmpty();
+        return favorings.isEmpty() && !adds();
     }
 
     public double calculate(long hash) {

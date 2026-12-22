@@ -358,6 +358,8 @@ public final class PathMemory<K, R, S> {
         final Object extra;
         final long landing;
         int progress;
+        /** todo 8: the tick the running walk was first seen past the range its count goes on in (-1: it is within it). */
+        long offSince = -1;
         /** D11: the block hook found a changed cell of move m: the next ask re-joins from cell m + 1 (-1: none marked). */
         int repairFrom = -1;
 
@@ -411,6 +413,19 @@ public final class PathMemory<K, R, S> {
 
     /** Entropy z58: the running step's goal (null: none). */
     private K runningGoal;
+
+    /** todo 8: the running walk's price counts down within this many blocks of its path (0: only on it), and this many ticks past that. */
+    private int offBlocks, offTicks;
+
+    /**
+     * todo 8 (m0j 2026-12-16: once a walk is priced and walked, what matters is how much of that price is left): the running
+     * goal's kept path is counted down with the feet up to {@code blocks} beside it, and holds its last count for {@code ticks}
+     * past that; only then it is "left". 0 blocks: off, every step off the path is.
+     */
+    public void countdown(int blocks, int ticks) {
+        offBlocks = blocks;
+        offTicks = ticks;
+    }
 
     /**
      * Entropy z60 item 1 (run R 03:34:54-03:35:34: the order's first answers were asked in the chain's order, far and near
@@ -487,7 +502,8 @@ public final class PathMemory<K, R, S> {
         String dropped = null;
         Kept<S> k = kept.get(goal);
         if (k != null) {
-            String why = check(k, now, lim);
+            boolean counted = counted(goal, k);
+            String why = check(k, now, lim, counted, counted);
             if (why != null && why.startsWith(NOT_LOADED_MARK)) {
                 counts[NOT_LOADED]++;
                 waiting.remove(goal);
@@ -692,6 +708,11 @@ public final class PathMemory<K, R, S> {
     /** Entropy z58: the running step's goal (null: none). */
     public void runningGoal(K goal) {
         runningGoal = goal;
+    }
+
+    /** The running step's goal, null: none. */
+    public K runningGoal() {
+        return runningGoal;
     }
 
     /** Entropy z58: a new order - no goal is answered in it yet, and the queue is emptied (the order asks again). */
@@ -924,7 +945,7 @@ public final class PathMemory<K, R, S> {
             }
             int before = k.progress;
             DropKind drop = lastDrop;
-            if (check(k, now, lim) == null) {
+            if (check(k, now, lim, false, false) == null) {
                 int i = k.progress;
                 return new Share<>(other, i, IPathCost.Answer.complete(k.path.rest(i)), k.path.cells(i));
             }
@@ -1010,7 +1031,7 @@ public final class PathMemory<K, R, S> {
     public void sweep(Object world, long tick, IPricedPath.Limits lim) {
         List<Map.Entry<K, String>> out = new ArrayList<>();
         for (Map.Entry<K, Kept<S>> e : kept.entrySet()) {
-            String why = staleness(e.getValue(), world, tick, lim);
+            String why = staleness(e.getValue(), world, tick, lim, counted(e.getKey(), e.getValue()));
             if (why != null) {
                 out.add(Map.entry(e.getKey(), why));
             }
@@ -1032,7 +1053,7 @@ public final class PathMemory<K, R, S> {
         if (k.path == null) {
             return new Walk<>(null, -1, k.extra, "the price found no path (" + k.answer + ")");
         }
-        String why = check(k, now, lim);
+        String why = check(k, now, lim, false, counted(goal, k));
         if (why != null && why.startsWith(NOT_LOADED_MARK)) {
             return new Walk<>(null, -1, k.extra, "a cell of the kept path is not loaded (" + why.substring(NOT_LOADED_MARK.length()) + ")");
         }
@@ -1181,13 +1202,18 @@ public final class PathMemory<K, R, S> {
         drops.addLast("to " + goal + ": " + why);
     }
 
-    private static <S> String staleness(Kept<S> k, Object world, long tick, IPricedPath.Limits lim) {
+    /** todo 8: this kept path is the running walk's and counts down: its age does not end it. */
+    private boolean counted(K goal, Kept<S> k) {
+        return offBlocks > 0 && k.path != null && goal.equals(runningGoal);
+    }
+
+    private static <S> String staleness(Kept<S> k, Object world, long tick, IPricedPath.Limits lim, boolean ageless) {
         if (k.world != world) {
             return "the world or dimension changed";
         }
         long age = tick - k.atTick;
         int keep = k.path == null ? lim.noPathKeepTicks() : lim.keepTicks();
-        if (age > keep) {
+        if (age > keep && !ageless) {
             return (k.path == null ? "the no-path answer (" + k.answer + ")" : "the kept path") + " is " + age
                     + " ticks old, kept at most " + keep + (k.path == null ? " (pricedPath.keepTicks)" : " (pathCost.maxKeepS)");
         }
@@ -1195,11 +1221,72 @@ public final class PathMemory<K, R, S> {
     }
 
     /**
-     * Null: the kept answer stands for this ask (k.progress set to the feet's index); a not-loaded mark (kept, not known
-     * now); else why it is dropped.
+     * todo 8: the index the running walk's price is counted from: {@code on} (the feet are on the path) or the nearest cell,
+     * of the first stretch ahead that is within {@link #offBlocks} of the feet - never one behind, and never a later pass by
+     * the same place (up for air and back down, or the way back one row over); with no stretch in reach {@code on}; else, for
+     * {@link #offTicks} from when that began, the last count; -1 after.
      */
-    private String check(Kept<S> k, Now<S> now, IPricedPath.Limits lim) {
-        String stale = staleness(k, now.world(), now.tick(), lim);
+    private int beside(Kept<S> k, int on, Now<S> now) {
+        int near = -1;
+        double best = Double.POSITIVE_INFINITY;
+        for (int j = k.progress; j < k.path.size() && j != on; j++) {
+            double d = k.path.cells.get(j).dist(now.feet());
+            if (d > offBlocks) {
+                if (near >= 0) {
+                    on = near;                                               // the feet are on a later pass: this one counts
+                    break;
+                }
+                continue;
+            }
+            if (d < best) {
+                best = d;
+                near = j;
+            }
+        }
+        if (on < 0) on = near;
+        if (on >= 0) {
+            k.offSince = -1;
+            return on;
+        }
+        if (k.offSince < 0) k.offSince = now.tick();
+        return now.tick() - k.offSince < offTicks ? k.progress : -1;
+    }
+
+    /**
+     * todo 8: the feet each few ticks: back beside the running walk's path ends the time off it, also when no price is asked
+     * in between (the next time off it starts its own count).
+     */
+    void backBeside(Cell feet) {
+        Kept<S> k = runningGoal == null ? null : kept.get(runningGoal);
+        if (k == null || k.path == null || k.offSince < 0) return;
+        for (int j = k.progress; j < k.path.size(); j++) {
+            if (k.path.cells.get(j).dist(feet) <= offBlocks) {
+                k.offSince = -1;
+                return;
+            }
+        }
+    }
+
+    /** todo 8: the kept answer goes, with the reason, and its goal's next search is a re-search; false: none was kept. */
+    public boolean dropFor(K goal, String why) {
+        if (!kept.containsKey(goal)) return false;
+        drop(goal, why);
+        reSearch.add(goal);
+        return true;
+    }
+
+    /** todo 8: {@code goal} is the running step's. */
+    public boolean isRunningGoal(K goal) {
+        return goal != null && goal.equals(runningGoal);
+    }
+
+    /**
+     * Null: the kept answer stands for this ask (k.progress set to the feet's index); a not-loaded mark (kept, not known
+     * now); else why it is dropped. {@code walked}: the running walk's price, counted down beside its path too ({@link #countdown});
+     * {@code ageless}: the path does not get too old.
+     */
+    private String check(Kept<S> k, Now<S> now, IPricedPath.Limits lim, boolean walked, boolean ageless) {
+        String stale = staleness(k, now.world(), now.tick(), lim, ageless);
         if (stale != null) {
             lastDrop = DropKind.STALE;
             return stale;
@@ -1213,6 +1300,9 @@ public final class PathMemory<K, R, S> {
             return k.stamp == null ? null : k.stamp.diff(now.stamp().get(), true, true);
         }
         int i = k.path.indexOf(now.feet(), k.progress);
+        if (walked) {
+            i = beside(k, i, now);
+        }
         if (i < 0) {
             lastDrop = DropKind.MOVED;
             return "left the path at " + now.feet().text() + " (on no cell and no move position of it)";

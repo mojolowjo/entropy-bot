@@ -4005,6 +4005,7 @@ public final class AaRuntime implements JobPort {
         g.sourceReplans = 0;                          // 0.39.z62 item 1: and its new-source re-plans
         g.tries.clear();                              // 0.39.z76 sb4 review 2: and its tries
         LivePathPrice.INSTANCE.orderStarted();        // 0.39.z58: the fork's "not answered yet in this order" class starts again
+        io.github.mojolowjo.entropybot.nav.drive.NavPricing.INSTANCE.orderStarted();   // todo 7b: the bad stretches of the orders before
         lootCtx();
         long tAdd = System.nanoTime();
         // GC fix (runs FR 496, FS 482, FT 547, GC 478 ms: the one tick near or over 500 ms in every run is the first tick after

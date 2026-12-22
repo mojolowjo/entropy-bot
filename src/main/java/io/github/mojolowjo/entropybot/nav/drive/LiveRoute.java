@@ -120,6 +120,9 @@ final class LiveRoute {
         return f;
     }
 
+    /** todo 7b: the stretches where a walk to {@code goal} failed cost its searches more too (game thread, before the search). */
+    void avoid(Goal goal) { NavPricing.INSTANCE.badOn(goal, favoring); }
+
     private volatile AStarPathFinder finder;
     private volatile boolean cancelled;
 
@@ -146,6 +149,12 @@ final class LiveRoute {
         best = f.bestNode();
         airWhy = f.airWhy();
         return r;
+    }
+
+    /** The last search's cost at each cell of the path it found. */
+    double[] along(io.github.mojolowjo.entropybot.nav.search.Path p) {
+        AStarPathFinder f = finder;
+        return io.github.mojolowjo.entropybot.nav.price.PathBuild.along(f::nodeCost, p);
     }
 
     /** The best cell the last search reached (null: none). */

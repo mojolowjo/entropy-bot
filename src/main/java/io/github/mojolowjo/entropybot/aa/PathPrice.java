@@ -42,8 +42,23 @@ public interface PathPrice {
      */
     enum Kind { PRICED, COMPUTING, CHUNKS, UNREACHABLE, NONE, ESTIMATED }
 
+    /** todo 8: the kept path a price was read from, by its number. No part of what a price says: any two are equal. */
+    final class Way {
+        static final Way NONE = new Way(-1);                                  // structural: no kept path has a number under 0
+        final long path;
+        Way(long path) { this.path = path; }
+        @Override public boolean equals(Object o) { return o instanceof Way; }
+        @Override public int hashCode() { return 0; }
+    }
+
     /** One ask's answer: the walk (PRICED only) or the kind and Baritone's / the provider's words. */
-    record Answer(Walk walk, Kind kind, String reason) {
+    record Answer(Walk walk, Kind kind, String reason, Way way) {
+        public Answer(Walk walk, Kind kind, String reason) { this(walk, kind, reason, Way.NONE); }
+        /** todo 8: the same price with the number of the kept path it was read from. */
+        public Answer on(long path) { return new Answer(walk, kind, reason, path < 0 ? Way.NONE : new Way(path)); }
+        /** todo 8: both are read from one kept path: the bot walked on along it, nothing else moved. */
+        public boolean sameWay(Answer o) { return way.path >= 0 && way.path == o.way.path && kind == Kind.PRICED && o.kind == Kind.PRICED; }
+        @Override public String toString() { return "Answer[walk=" + walk + ", kind=" + kind + ", reason=" + reason + "]"; }
         public static Answer priced(Walk w) { return new Answer(w, Kind.PRICED, null); }
         public static Answer computing(String why) { return new Answer(null, Kind.COMPUTING, why); }
         public static Answer chunks(String why) { return new Answer(null, Kind.CHUNKS, why); }

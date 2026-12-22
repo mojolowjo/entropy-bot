@@ -46,6 +46,8 @@ final class KeptAnswers {
     private final PriceWorld world;
     /** Entropy z57 review 2 item 3: stamps built (an ask's compare or a search's start), for the load probe. */
     long stampBuilds;
+    /** todo 8: the running walk's goal when the last block update dropped its kept path (null: it did not). */
+    Goal runningDropped;
 
     KeptAnswers(PriceWorld world) {
         this.world = world;
@@ -146,7 +148,11 @@ final class KeptAnswers {
         PathBuild.CellFacts f = facts(world.rules(), bsi);
         PathMemory.Blocks<Seen> blocks = PathBuild.blocks(c -> seen(bsi, f, c, null));
         PathMemory.Cell c = PathBuild.cell(pos);
-        return memory.blockChanged(c, seen(bsi, f, c, state), PathBuild.cell(at), blocks);
+        Goal run = memory.runningGoal();
+        boolean had = run != null && memory.hasKept(run);
+        int n = memory.blockChanged(c, seen(bsi, f, c, state), PathBuild.cell(at), blocks);
+        if (had && !memory.hasKept(run)) runningDropped = run;
+        return n;
     }
 
     /**

@@ -961,6 +961,9 @@ public final class PlannerPort implements BatchWay.Planner {
         // -> (timed out 34 s ago)", the same walk and seconds): an estimated walk's words carry the hold's running clock
         // (NotKnownHold.words) - for the log only; the plan reads its walk and that it is an estimate
         if (a.kind() == io.github.mojolowjo.entropybot.aa.PathPrice.Kind.ESTIMATED && b.kind() == a.kind()) return Deep.equal(a.walk(), b.walk());
+        // todo 8 (review conflict 6: moving made the running walk a new question): two prices read from one kept path differ
+        // only by the part of it already walked
+        if (io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.priceCountdown") != 0 && a.sameWay(b)) return true;
         return Deep.equal(a, b);
     }
 

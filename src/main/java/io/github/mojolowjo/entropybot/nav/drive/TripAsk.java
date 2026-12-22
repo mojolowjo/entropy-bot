@@ -24,6 +24,9 @@ public record TripAsk(Goal goal, Goal stand, boolean breaks, boolean places, int
         return (name != null ? name + ": " : "") + "route to " + (to == null ? String.valueOf(goal) : to[0] + " " + to[1] + " " + to[2]) + (near > 0 ? " near " + near : "");
     }
 
+    /** Its search has the hands the pricing's searches have ({@code nav.hands}): only then is one's route the other's. */
+    boolean pricedWith(boolean hands) { return breaks == hands && places == hands; }
+
     /** The goal searched and priced first. */
     Goal first() { return stand == null ? goal : stand; }
 }
