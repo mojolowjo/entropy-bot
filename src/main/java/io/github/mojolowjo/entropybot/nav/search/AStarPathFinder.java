@@ -24,6 +24,7 @@ import io.github.mojolowjo.entropybot.nav.config.NavConfig;
 import io.github.mojolowjo.entropybot.nav.cost.ActionCosts;
 import io.github.mojolowjo.entropybot.nav.cost.MutableMoveResult;
 import io.github.mojolowjo.entropybot.nav.moves.MoveCatalog;
+import io.github.mojolowjo.entropybot.nav.rules.AirBudget;
 import io.github.mojolowjo.entropybot.nav.rules.SearchContext;
 import io.github.mojolowjo.entropybot.nav.search.goals.Goal;
 import io.github.mojolowjo.entropybot.nav.search.goals.GoalXZ;
@@ -101,9 +102,17 @@ public final class AStarPathFinder extends AbstractNodeCostSearch {
         startNode = getNodeAtPosition(startX, startY, startZ, BetterBlockPos.longHash(startX, startY, startZ));
         startNode.cost = 0;
         startNode.combinedCost = startNode.estimatedCostToGoal;
-        BinaryHeapOpenSet openSet = new BinaryHeapOpenSet();
+        AirBudget air = calcContext.air;
+        if (air != null) {
+            startNode = startWithBreath();
+            if (goalOutOfBreath()) {
+                stop = Stop.EXHAUSTED;
+                return Optional.empty();
+            }
+        }
+        openSet = new BinaryHeapOpenSet();
         openSet.insert(startNode);
-        double[] bestHeuristicSoFar = new double[COEFFICIENTS.length];// keep track of the best node by the metric of (estimatedCostToGoal + cost / COEFFICIENTS[i])
+        bestHeuristicSoFar = new double[COEFFICIENTS.length];// keep track of the best node by the metric of (estimatedCostToGoal + cost / COEFFICIENTS[i])
         for (int i = 0; i < bestHeuristicSoFar.length; i++) {
             bestHeuristicSoFar[i] = startNode.estimatedCostToGoal;
             bestSoFar[i] = startNode;
@@ -113,7 +122,6 @@ public final class AStarPathFinder extends AbstractNodeCostSearch {
         long startTime = System.currentTimeMillis();
         long primaryTimeoutTime = startTime + primaryTimeout;
         long failureTimeoutTime = startTime + failureTimeout;
-        boolean failing = true;
         int numNodes = 0;
         int numEmptyChunk = 0;
         boolean isFavoring = !favoring.isEmpty();
@@ -121,7 +129,7 @@ public final class AStarPathFinder extends AbstractNodeCostSearch {
         int timeCheckInterval = 1 << 6;
         NavConfig.Search s = calcContext.config.search();
         int pathingMaxChunkBorderFetch = s.pathingMaxChunkBorderFetch(); // grab all settings beforehand so that changing settings during pathing doesn't cause a crash or unpredictable behavior
-        double minimumImprovement = s.minimumImprovementRepropagation() ? MIN_IMPROVEMENT : 0;
+        minimumImprovement = s.minimumImprovementRepropagation() ? MIN_IMPROVEMENT : 0;
         MoveCatalog[] allMoves = MoveCatalog.values();
         double lavaCost = calcContext.config.moves().lavaCellCost();
         stop = Stop.EXHAUSTED;
@@ -144,7 +152,10 @@ public final class AStarPathFinder extends AbstractNodeCostSearch {
             PathNode currentNode = openSet.removeLowest();
             mostRecentConsidered = currentNode;
             numNodes++;
-            if (goal.isInGoal(currentNode.x, currentNode.y, currentNode.z)) {
+            if (goal.isInGoal(currentNode.x, currentNode.y, currentNode.z) && (air == null || !currentNode.under || breathesAfter(currentNode))) {
+                if (air != null) {
+                    rememberCosts(currentNode);
+                }
                 stop = Stop.GOAL;
                 lastNodes = numNodes;
                 lastEmptyChunk = numEmptyChunk;
@@ -207,25 +218,10 @@ public final class AStarPathFinder extends AbstractNodeCostSearch {
                 }
                 PathNode neighbor = getNodeAtPosition(res.x, res.y, res.z, hashCode);
                 double tentativeCost = currentNode.cost + actionCost;
-                if (neighbor.cost - tentativeCost > minimumImprovement) {
-                    neighbor.previous = currentNode;
-                    neighbor.cost = tentativeCost;
-                    neighbor.combinedCost = tentativeCost + neighbor.estimatedCostToGoal;
-                    if (neighbor.isOpen()) {
-                        openSet.update(neighbor);
-                    } else {
-                        openSet.insert(neighbor);//dont double count, dont insert into open set if it's already there
-                    }
-                    for (int i = 0; i < COEFFICIENTS.length; i++) {
-                        double heuristic = neighbor.estimatedCostToGoal + neighbor.cost / COEFFICIENTS[i];
-                        if (bestHeuristicSoFar[i] - heuristic > minimumImprovement) {
-                            bestHeuristicSoFar[i] = heuristic;
-                            bestSoFar[i] = neighbor;
-                            if (failing && getDistFromStartSq(neighbor) > MIN_DIST_PATH * MIN_DIST_PATH) {
-                                failing = false;
-                            }
-                        }
-                    }
+                if (air == null) {
+                    reach(neighbor, currentNode, tentativeCost);
+                } else {
+                    reachWithBreath(neighbor, currentNode, actionCost);
                 }
             }
         }
@@ -239,5 +235,189 @@ public final class AStarPathFinder extends AbstractNodeCostSearch {
             stop = Stop.CHUNKS;
         }
         return bestSoFar(numNodes);
+    }
+
+    private BinaryHeapOpenSet openSet;
+    private double[] bestHeuristicSoFar;
+    private boolean failing = true;
+    private double minimumImprovement;
+
+    /** A cheaper way to this node, if it is one: Baritone's relaxation. */
+    private void reach(PathNode neighbor, PathNode from, double tentativeCost) {
+        if (neighbor.cost - tentativeCost > minimumImprovement) {
+            neighbor.previous = from;
+            neighbor.cost = tentativeCost;
+            neighbor.combinedCost = tentativeCost + neighbor.estimatedCostToGoal;
+            if (neighbor.isOpen()) {
+                openSet.update(neighbor);
+            } else {
+                openSet.insert(neighbor);//dont double count, dont insert into open set if it's already there
+            }
+            for (int i = 0; i < COEFFICIENTS.length; i++) {
+                double heuristic = neighbor.estimatedCostToGoal + neighbor.cost / COEFFICIENTS[i];
+                if (bestHeuristicSoFar[i] - heuristic > minimumImprovement) {
+                    bestHeuristicSoFar[i] = heuristic;
+                    bestSoFar[i] = neighbor;
+                    if (failing && getDistFromStartSq(neighbor) > MIN_DIST_PATH * MIN_DIST_PATH) {
+                        failing = false;
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- off-baritone step 3: the search counts air (only with SearchContext.air; rules in Breath and AirBudget) ----
+
+    /** Under water a cell has one node per level of breath left ({@code nav.airBuckets}); with air over the head it is one node. */
+    private PathNode startWithBreath() {
+        PathNode start = getNodeAtPosition(startX, startY, startZ, BetterBlockPos.longHash(startX, startY, startZ));
+        look(start);
+        start.breath = Breath.atStart(calcContext, startX, startY, startZ);
+        start.noAirYet = start.under;
+        if (start.under) {
+            start.byBreath = new PathNode[calcContext.airLevels];
+            start.byBreath[level(start.breath)] = start;
+        }
+        return start;
+    }
+
+    private void look(PathNode n) {
+        if (!n.looked) {
+            n.looked = true;
+            n.under = Breath.under(calcContext.bsi, n.x, n.y, n.z);
+        }
+    }
+
+    private int level(double breath) {
+        double full = calcContext.air.full();
+        return full <= 0 ? 0 : Math.min(calcContext.airLevels - 1, (int) (breath / full * calcContext.airLevels));
+    }
+
+    /** The move to {@code cell}, as it comes and, before a dive, after filling up first (the wait is part of the price). */
+    private void reachWithBreath(PathNode cell, PathNode from, double ticks) {
+        AirBudget air = calcContext.air;
+        look(cell);
+        if (!cell.under && !from.under) {
+            if (cell.cost - (from.cost + ticks) > minimumImprovement) {
+                cell.breath = Math.min(air.full(), from.breath + air.gained(ticks));
+            }
+            reach(cell, from, from.cost + ticks);
+            return;
+        }
+        dive(cell, from, ticks, from.breath, 0);
+        if (!from.under && from.breath < air.full()) {
+            dive(cell, from, ticks, air.full(), air.fillTicks(air.full() - from.breath));
+        }
+    }
+
+    private void dive(PathNode cell, PathNode from, double ticks, double breath, double wait) {
+        double swim = Breath.ticks(calcContext, ticks), left = breath - swim, cost = from.cost + wait + ticks, dive = (from.under ? from.dive : 0) + swim;
+        if (left < 0) {
+            if (dive > longestDive) {
+                longestDive = dive;
+                longestBreath = breath + (from.under ? from.dive : 0);
+            }
+            return;
+        }
+        PathNode n = cell.under ? atBreath(cell, left, cost) : cell;
+        if (n == null) {
+            return;
+        }
+        if (n.cost - cost > minimumImprovement) {
+            n.breath = left;
+            n.dive = cell.under ? dive : 0;
+            n.noAirYet = cell.under && from.noAirYet;
+        }
+        reach(n, from, cost);
+    }
+
+    /** The cell's node for this much breath; null when it was reached before no dearer and with more breath. */
+    private PathNode atBreath(PathNode cell, double left, double cost) {
+        if (cell.byBreath == null) {
+            cell.byBreath = new PathNode[calcContext.airLevels];
+        }
+        int l = level(left);
+        for (int i = l + 1; i < cell.byBreath.length; i++) {
+            if (cell.byBreath[i] != null && cell.byBreath[i].cost <= cost) {
+                return null;
+            }
+        }
+        PathNode n = cell.byBreath[l];
+        // cells were already reached from this node with the breath it had: a cheaper way with less keeps out of their history
+        if (n == null || !n.isOpen() && left < n.breath && n.cost - cost > minimumImprovement) {
+            n = new PathNode(cell.x, cell.y, cell.z, goal);
+            n.looked = true;
+            n.under = true;
+            cell.byBreath[l] = n;
+        }
+        return n;
+    }
+
+    private double longestDive, longestBreath;
+    private String goalRefused;
+    private final java.util.Map<BetterBlockPos, Double> waysOut = new java.util.HashMap<>();
+    /** Goals under water whose nearest air is looked for in one search; past this only the way back they came by counts. */
+    private static final int GOALS_FLOODED = 64;                               // structural: a goal is a cell and its neighbours; a whole level under the sea stops here
+
+    /** A goal under water is one only when the breath left covers the work there and the way to air after it. */
+    private boolean breathesAfter(PathNode n) {
+        double back = n.noAirYet ? Double.POSITIVE_INFINITY : n.dive, work = calcContext.airWork;
+        if (work + back <= n.breath) {
+            return true;
+        }
+        BetterBlockPos at = new BetterBlockPos(n.x, n.y, n.z);
+        if (waysOut.size() < GOALS_FLOODED || waysOut.containsKey(at)) {
+            back = Math.min(back, waysOut.computeIfAbsent(at, k -> Breath.toAir(calcContext, k.x, k.y, k.z, calcContext.air.full())));
+        }
+        if (work + back <= n.breath) {
+            return true;
+        }
+        goalRefused = "at " + at + " the work and the way back to air need " + (Double.isInfinite(back) ? "more than a full breath" : AirBudget.s(work + back)) + ", "
+                + AirBudget.s(n.breath) + " is left on arrival";
+        return false;
+    }
+
+    /** Every cell of a one-block goal is open water too deep for one breath there and back: no search can find a route. */
+    private boolean goalOutOfBreath() {
+        if (!(goal instanceof io.github.mojolowjo.entropybot.nav.search.goals.HasGoalPos h)) {
+            return false;
+        }
+        int x = h.getGoalPos().getX(), y = h.getGoalPos().getY(), z = h.getGoalPos().getZ();
+        double full = calcContext.air.full(), least = Double.POSITIVE_INFINITY;
+        boolean any = false;
+        for (int dx = -2; dx <= 2; dx++) {                                     // structural: a cell, its neighbours and a ring that must not be goal
+            for (int dy = -3; dy <= 3; dy++) {
+                for (int dz = -2; dz <= 2; dz++) {
+                    if (!goal.isInGoal(x + dx, y + dy, z + dz)) {
+                        continue;
+                    }
+                    int cx = x + dx, cy = y + dy, cz = z + dz;
+                    if (Math.abs(dx) == 2 || Math.abs(dy) == 3 || Math.abs(dz) == 2 || !calcContext.isLoaded(cx, cz)
+                            || !calcContext.rules.canWalkThrough(calcContext.bsi, cx, cy, cz) || !Breath.under(calcContext.bsi, cx, cy, cz)) {
+                        return false;                                          // another way in may be dry or dug: the search says
+                    }
+                    any = true;
+                    least = Math.min(least, Breath.toAir(calcContext, cx, cy, cz, full));
+                }
+            }
+        }
+        if (!any || 2 * least + calcContext.airWork <= full) {                 // structural: down and up again
+            return false;
+        }
+        goalRefused = Double.isInfinite(least) ? "the goal is more than a full breath from air"
+                : "the goal needs " + AirBudget.s(2 * least + calcContext.airWork) + " of air (" + AirBudget.s(least) + " down, " + AirBudget.s(calcContext.airWork) + " there, the same up)";
+        return true;
+    }
+
+    /** The start of {@link #airWhy}: the planner's reason too. */
+    public static final String NO_AIR = "no route within the air budget";
+
+    /** Why there is no route when air is what stopped a search that saw every way; else null. */
+    public String airWhy() {
+        if (calcContext.air == null || stop != Stop.EXHAUSTED || goalRefused == null && longestDive == 0) {
+            return null;
+        }
+        return NO_AIR + ": " + (goalRefused != null ? goalRefused + ", budget " + AirBudget.s(calcContext.air.full())
+                : "over " + AirBudget.s(longestDive) + " under water without air, budget " + AirBudget.s(longestBreath));
     }
 }

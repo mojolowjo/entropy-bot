@@ -530,7 +530,8 @@ public final class DriveLive {
             }
             stop = r.stop();
             failed = r.getType().name().toLowerCase(java.util.Locale.ROOT) + (r.failure() == null ? "" : ", " + r.failure())
-                    + (stop == io.github.mojolowjo.entropybot.nav.search.Stop.CHUNKS ? ", chunks not loaded" : ", stop " + stop);
+                    + (stop == io.github.mojolowjo.entropybot.nav.search.Stop.CHUNKS ? ", chunks not loaded" : ", stop " + stop)
+                    + (dry.airWhy == null ? "" : ", " + dry.airWhy);
         }
         if (path != null && NavPricing.on()) path = WalkRules.endAt(path, goal);
         // water plugging (m0j 2026-11-29): plan again as if the holes feeding flowing water were plugged, and take that
@@ -644,6 +645,7 @@ public final class DriveLive {
             lastSteer = Pilot.Steer.OFF;
         }
         pilot.ghost(steer);
+        pilot.air(route.context.air == null ? null : new RouteAir(p, route.context));
         pilot.plugs(plugPlan == null ? List.of() : plugPlan.tasks);
         if (f.plugNote() != null) say(f.plugNote());
         if (first) pilot.book(book());

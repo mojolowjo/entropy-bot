@@ -68,6 +68,12 @@ public class SearchContext {
     public int parkourReach = 4;                                               // structural: the fork's farthest landing
     /** 4-block jumps review 2: the search's start cell (no 4-air jump from it: the bot may be standing); unset = none. */
     public int startX = Integer.MIN_VALUE, startY, startZ;
+    /** Off-baritone step 3: the body's breath, set by the caller after building; null: air is not counted. */
+    public AirBudget air;
+    /** Ticks of work at a goal under water, on the same breath (a dig there); 0 for a plain walk. */
+    public double airWork;
+    /** Levels of breath a search keeps apart for one cell under water (Tuning nav.airBuckets). */
+    public int airLevels = 1;
     /** Diagonal jumps (m0j 2026-11-29): 2 by 2 jumps over one corner cell, flat or up one (DiagJumpCost). Set by the caller. */
     public boolean diagJump;
 

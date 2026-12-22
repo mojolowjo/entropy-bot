@@ -179,7 +179,7 @@ public final class NavPricing {
         private Priced priced(BlockView v) {
             LocalPlayer p = Minecraft.getInstance().player;
             BodySnapshot b = LiveRoute.body(p);
-            SearchContext c = WalkRules.context(v, b, p.getHealth(), new CostAdvisorHook.Ours(), parkour(), hands(), hands());
+            SearchContext c = WalkRules.context(v, b, p.getHealth(), new CostAdvisorHook.Ours(), parkour(), hands(), hands(), io.github.mojolowjo.entropybot.commands.AirLive.budget(p));
             return new Priced(c, PriceStamp.of(c, b, WalkRules.stamp(c)));
         }
 

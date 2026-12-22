@@ -88,11 +88,15 @@ final class LiveRoute {
         io.github.mojolowjo.entropybot.nav.world.PlugView pv = plug
                 ? new io.github.mojolowjo.entropybot.nav.world.PlugView(view, Tuning.i("nav.plugSources"), Tuning.i("nav.plugCells")) : null;
         // front door F2: the guard's prices (keep-out and danger boxes, protected blocks, lava) in our search, as in Baritone's
-        SearchContext c = WalkRules.context(pv == null ? view : pv, body(p), p.getHealth(), new io.github.mojolowjo.entropybot.baritone.CostAdvisorHook.Ours(), parkour, breaks, places);
+        SearchContext c = WalkRules.context(pv == null ? view : pv, body(p), p.getHealth(), new io.github.mojolowjo.entropybot.baritone.CostAdvisorHook.Ours(), parkour, breaks, places,
+                io.github.mojolowjo.entropybot.commands.AirLive.budget(p));
         return new LiveRoute(view, c, pv);
     }
 
-    /** The body a search reads: the hotbar, food, effects and whether any full block is in the bag. */
+    /**
+     * The body a search reads: the hotbar, food, effects, how well it walks in water (0: the game's 2.2 blocks a second; Baritone
+     * took it for as fast as land, which halves the air a dive is priced at) and whether any full block is in the bag.
+     */
     static BodySnapshot body(LocalPlayer p) {
         List<ItemStack> bar = new ArrayList<>(9);
         for (int i = 0; i < 9; i++) {                                     // structural: the hotbar's 9 slots
@@ -101,7 +105,8 @@ final class LiveRoute {
         var haste = p.getEffect(MobEffects.DIG_SPEED);
         var fatigue = p.getEffect(MobEffects.DIG_SLOWDOWN);
         return new BodySnapshot(bar, p.getInventory().selected, haste == null ? -1 : haste.getAmplifier(),
-                fatigue == null ? -1 : fatigue.getAmplifier(), 0, 1f, p.getFoodData().getFoodLevel(), false, SpareBlocks.any(p),
+                fatigue == null ? -1 : fatigue.getAmplifier(), 0,
+                (float) p.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.WATER_MOVEMENT_EFFICIENCY), p.getFoodData().getFoodLevel(), false, SpareBlocks.any(p),
                 p.level().dimension() == Level.NETHER);
     }
 
@@ -137,11 +142,15 @@ final class LiveRoute {
         if (cancelled) f.cancel();
         PathCalculationResult r = f.calculate(searchMs, failMs);
         best = f.bestNode();
+        airWhy = f.airWhy();
         return r;
     }
 
     /** The best cell the last search reached (null: none). */
     volatile BetterBlockPos best;
+
+    /** Why air left the last search without a route (null: it did not). */
+    volatile String airWhy;
 
     /** The cell holds a body: a floor under it, or water in it. */
     boolean floor(BetterBlockPos c) { return context.rules.canWalkOn(view, c.x, c.y - 1, c.z) || BlockRules.isLiquid(view.get0(c.x, c.y, c.z)); }

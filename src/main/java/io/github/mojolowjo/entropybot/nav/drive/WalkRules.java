@@ -4,6 +4,7 @@ import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 import io.github.mojolowjo.entropybot.aa.judge.HazardCells;
 import io.github.mojolowjo.entropybot.aa.judge.HeartLoss;
 import io.github.mojolowjo.entropybot.nav.config.NavConfig;
+import io.github.mojolowjo.entropybot.nav.rules.AirBudget;
 import io.github.mojolowjo.entropybot.nav.rules.BlockRules;
 import io.github.mojolowjo.entropybot.nav.rules.BodySnapshot;
 import io.github.mojolowjo.entropybot.nav.rules.CostAdvisor;
@@ -50,7 +51,7 @@ final class WalkRules {
     static BlockRules rules(boolean parkour, boolean breaks, boolean places) { return RULESETS[index(parkour, breaks, places)]; }
 
     /** One search's context: a walk's (LiveRoute) and a price's (NavPricing) are both made here and nowhere else. */
-    static SearchContext context(BlockView view, BodySnapshot body, float health, CostAdvisor advisor, boolean parkour, boolean breaks, boolean places) {
+    static SearchContext context(BlockView view, BodySnapshot body, float health, CostAdvisor advisor, boolean parkour, boolean breaks, boolean places, AirBudget air) {
         int k = index(parkour, breaks, places);
         SearchContext c = new SearchContext(CONFIGS[k], RULESETS[k], view, body, advisor);
         // judgment step 4: no planned drop may leave under judge.keepHp (the task stack is the one brain, m0j 2026-12-16)
@@ -58,6 +59,8 @@ final class WalkRules {
         c.placeBlockCost(Tuning.get("walk.placePenalty"));                    // step 1e: what a placement costs a walk, as Baritone's walks had it
         if (parkour && Tuning.i("nav.longJump") != 0) c.parkourReach = 5;     // structural: 4-block jumps (m0j 2026-11-29): a 4-air gap
         if (parkour && Tuning.i("nav.diagJump") != 0) c.diagJump = true;      // diagonal jumps (m0j 2026-11-29)
+        c.air = air;                                                          // off-baritone step 3: the breath, the same for a price and its walk
+        c.airLevels = Math.max(1, Tuning.i("nav.airBuckets"));
         return c;
     }
 
@@ -83,6 +86,7 @@ final class WalkRules {
         m.put("parkourReach", c.parkourReach);
         m.put("diagJump", c.diagJump);
         m.put("under water", c.config.moves().pathUnderWater());
+        m.put("air", c.air == null ? "not counted" : c.air.fixed());          // not the air left: that moves every tick under water (offer looks at it)
         StringBuilder cells = new StringBuilder();
         for (var h : HazardCells.get()) cells.append(h.x()).append(' ').append(h.y()).append(' ').append(h.z()).append("; ");   // not until when: that moves with every hurt
         m.put("hazard cells", cells.isEmpty() ? "" : cells + "x" + Tuning.get("judge.hazardCost"));

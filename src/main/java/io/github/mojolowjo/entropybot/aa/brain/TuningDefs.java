@@ -157,6 +157,7 @@ final class TuningDefs {
         Tuning.def("judge.burnS", 8, "judgment step 4 (vanilla: fire from a fire block burns 8 s)", "seconds of burning the death line counts on after the bot leaves the fire");
         Tuning.def("judge.fallScan", 64, "judgment step 4 (m0j 2026-12-05)", "blocks the death line looks down for the ground while falling");
         Tuning.def("judge.outRadius", 4, "judgment step 4 (m0j 2026-12-05)", "blocks around the feet the death line looks for a cell out of lava or fire");
+        Tuning.def("judge.airReserveS", 3, "off-baritone step 3 (m0j 2026-12-16, to-do 10)", "seconds of air a route never spends, and the lead a step that nobody plans gets to go for air");
         Tuning.def("judge.safeMaxS", 20, "judgment step 4 (m0j 2026-12-05)", "seconds the death line's way out may take before it fails (then the next try)");
         Tuning.def("judge.safeTries", 3, "judgment step 4 review (Sonnet 2026-12-06: a way out that keeps failing cut the order every few seconds)", "ways out the death line tries while one danger lasts; then it says so and the order runs on until the danger ends");
         Tuning.def("judge.safeStallS", 5, "judgment step 4 review (Sonnet 2026-12-06)", "seconds without progress before the death line's way out fails (it is in lava or out of air: no long wait)");
@@ -938,6 +939,8 @@ final class TuningDefs {
         Tuning.def("ghost.msPerTick", 2, "dry-run plan (m0j 2026-11-26: under 2 ms per game tick on average)", "milliseconds of ghost work one game tick may spend; it stops at the first step past it");
         Tuning.def("ghost.deadlineTicks", 40, "dry-run package 3, a guess (2 s: a part is usually still being walked)", "game ticks a part may wait for the ghost's verdict before it is marked unchecked (never pass)");
         // ghost steering S1 (plan to-do/nav-steer.md, m0j 2026-11-27: "do what you think makes sense"); first guesses, set by the S4 water course
+        Tuning.def("nav.airBudget", 1, "off-baritone step 3 (m0j 2026-12-16, to-do 10: the diamonds game stuck on the sea floor)", "1: a route is one only when every stretch under water fits a breath; 0: water is slow ground");
+        Tuning.def("nav.airBuckets", 4, "off-baritone step 3 (to-do 10, a guess: a quarter of a breath apart)", "levels of breath a search keeps apart for one cell under water");
         Tuning.def("nav.price", 1, "todo 2 (m0j 2026-12-21: go for the pricing switch; games 2026-12-16: our nav 'no route' 32, 106, 130 times on walks Baritone had priced)", "1: a walk to stand by a cell is priced by our own nav, with the rules that walk it, and a trip to a station or to within some blocks walks the priced path (one to an exact cell searches its own way); 0: Baritone prices every walk");
         Tuning.def("nav.searchMs", 1000, "off-baritone step 1d (the walk's own search ran on the game thread with 200 ms; the price's has 1000)", "milliseconds a walk's own route search runs before it takes the part it has (off the game thread; the price search's own limit)");
         Tuning.def("nav.searchFailMs", 2000, "off-baritone step 1d (was 1000 ms on the game thread)", "milliseconds a walk's own route search runs when it has no part of a way yet (the price search's own limit)");

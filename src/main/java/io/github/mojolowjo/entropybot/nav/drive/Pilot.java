@@ -25,6 +25,7 @@
 package io.github.mojolowjo.entropybot.nav.drive;
 
 import io.github.mojolowjo.entropybot.nav.moves.MoveShape;
+import io.github.mojolowjo.entropybot.nav.rules.AirBudget;
 import io.github.mojolowjo.entropybot.nav.search.Path;
 import io.github.mojolowjo.entropybot.nav.search.Step;
 import io.github.mojolowjo.entropybot.nav.util.BetterBlockPos;
@@ -225,7 +226,7 @@ public final class Pilot {
         if (frame >= fs.size()) {                                              // played to the end: the route's goal, or the next part
             BetterBlockPos feet = b.feet();
             if (path.getGoal().isInGoal(feet.x, feet.y, feet.z)) {                // cloud swim: in the goal cell but bobbing, not on ground
-                return end("arrived in " + ticks + " ticks, " + moves + " moves", true);
+                return end("arrived in " + ticks + " ticks, " + moves + " moves" + breathWords(), true);
             }
             index = path.steps().size();
             Act a = new Act(none, null, null, false, true);
@@ -315,16 +316,81 @@ public final class Pilot {
         index = 0;
         moveTicks = 0;
         ticksAway = 0;
+        airFor = -1;
+        airWaited = 0;
         driver = null;
         steer = Steer.OFF;
         valid = new ArrayList<>();
         for (Step s : path.steps()) valid.add(MoveShape.of(s.move(), s.src(), s.dest()).valid());
     }
 
+    // ---- off-baritone step 3: air. Before each move the breath of now is held against the rest of its stretch under
+    // water: too little with the head in air: the bot stays there until there is enough; too little under water: the
+    // route is given up and planned again ----
+    /** The live side of the breath. */
+    public interface Air {
+        /** Ticks under water from the move at {@code index} to the next air; 0: none. */
+        double stretch(Path p, int index);
+        /** The route has the head in air where the move at {@code index} starts. */
+        boolean fromAir(Path p, int index);
+        /** Ticks the air of now gives, down to the reserve; and until none is left. */
+        double now();
+        double toNone();
+        boolean full();
+        /** Ticks in air a full breath takes from here. */
+        double fillTicks();
+        boolean inWater();
+    }
+
+    private Air air;
+    /** The move the breath was found enough for; ticks waited in this cell for more. */
+    private int airFor = -1;
+    private int airWaited;
+    private double airLimit;
+    /** Waits for a breath this trip, and their ticks. */
+    private int breaths, breathTicks;
+
+    /** Sets where the breath is read (null: air is not counted). */
+    public void air(Air a) { this.air = a; }
+
+    /** "3 breaths (120 ticks)" for the trip's line, or "". */
+    String breathWords() { return breaths == 0 ? "" : ", " + breaths + (breaths == 1 ? " breath" : " breaths") + " taken on the way (" + breathTicks + " ticks)"; }
+
+    /** The start of the end line of a route the air of now does not cover. */
+    static final String AIR = "air: ";
+    private static final int FILL_LATE = 40;                                   // structural: two seconds for the head to come up before a breath counts as missed
+
+    /** Null: the move may start; else this tick's act: waiting for air, or the end. */
+    private Act breathe() {
+        if (air == null || airFor == index) return null;
+        double need = air.stretch(path, index), now = air.now();
+        if (need > now) {
+            if (air.fromAir(path, index)) {
+                if (!air.full()) {
+                    if (airWaited == 0) {
+                        breaths++;
+                        airLimit = air.fillTicks() + FILL_LATE;
+                    }
+                    if (airWaited++ > airLimit) return end(AIR + "no breath in " + airWaited + " ticks at move " + (index + 1) + ", where the route has air", false);
+                    breathTicks++;
+                    return new Act(air.inWater() ? EnumSet.of(Keys.Key.JUMP) : EnumSet.noneOf(Keys.Key.class), null, null, false, false);
+                }
+                if (need > air.toNone()) return end(AIR + "the way under water from move " + (index + 1) + " needs " + AirBudget.s(need) + ", a full breath gives " + AirBudget.s(now), false);
+            } else if (need > air.toNone()) {
+                return end(AIR + "the next air is " + AirBudget.s(need) + " away at move " + (index + 1) + ", " + AirBudget.s(air.toNone()) + " left", false);
+            }
+        }
+        airFor = index;
+        airWaited = 0;
+        return null;
+    }
+
     /** Resets the counts for a new trip. */
     public void resetCounts() {
         ticks = 0;
         moves = 0;
+        breaths = 0;
+        breathTicks = 0;
     }
 
     public boolean driving() { return path != null; }
@@ -380,13 +446,13 @@ public final class Pilot {
         ticks++;
         BetterBlockPos feet = b.feet();
         if (path.getGoal().isInGoal(feet.x, feet.y, feet.z) && (b.onGround() || index >= path.steps().size())) {
-            return end("arrived in " + ticks + " ticks, " + moves + " moves", true);
+            return end("arrived in " + ticks + " ticks, " + moves + " moves" + breathWords(), true);
         }
         if (steerOnly) return steerOnlyTick(b);
         for (int round = 0; round < 2; round++) {                              // a move that ends hands over in the same tick
             if (index >= path.steps().size()) {
                 if (path.getGoal().isInGoal(feet.x, feet.y, feet.z)) {            // the last move ended in the goal (a dig down lands mid-air)
-                    return end("arrived in " + ticks + " ticks, " + moves + " moves", true);
+                    return end("arrived in " + ticks + " ticks, " + moves + " moves" + breathWords(), true);
                 }
                 Act a = new Act(EnumSet.noneOf(Keys.Key.class), null, null, false, true);
                 path = null;                                                   // DriveLive plans the next part
@@ -398,6 +464,8 @@ public final class Pilot {
             }
             sync(feet);
             if (driver == null) {
+                Act a = breathe();
+                if (a != null) return a;
                 Step s = path.steps().get(index);
                 driver = MoveDriver.of(s);
                 String why = impossible.apply(s);
@@ -459,7 +527,7 @@ public final class Pilot {
         if (valid.get(index).contains(feet)) {
             return;
         }
-        for (int j = 0; j < index; j++) {
+        for (int j = index - 1; j >= 0; j--) {                                   // the nearest one back: a way up for air passes the same cell twice
             if (valid.get(j).contains(feet)) {
                 index = j;
                 driver = null;
@@ -523,11 +591,11 @@ public final class Pilot {
         }
     }
 
-    /** In water: the move's end cell, or any cell of the next move. Aimed at the end cell's centre, on its floor. */
+    /** In water: the move's end cell, or any cell of the next move but the one this move starts in (up for air and back down). Aimed at the end cell's centre, on its floor. */
     private Target waterTarget(Step s) {
         List<Target.Cell> cells = new ArrayList<>();
         cells.add(new Target.Cell(s.dest().x, s.dest().y, s.dest().z));
-        if (index + 1 < valid.size()) for (BetterBlockPos c : valid.get(index + 1)) cells.add(new Target.Cell(c.x, c.y, c.z));
+        if (index + 1 < valid.size()) for (BetterBlockPos c : valid.get(index + 1)) if (!c.equals(s.src())) cells.add(new Target.Cell(c.x, c.y, c.z));
         return new Target(cells, s.dest().x + 0.5, s.dest().y, s.dest().z + 0.5);
     }
 

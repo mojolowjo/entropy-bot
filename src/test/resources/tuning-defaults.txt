@@ -31,6 +31,11 @@ aaRuntime.treeEveryMs	60000.0
 aaRuntime.waterNear	12.0
 aaRuntime.writeErrorMs	60000.0
 actionTable.budget	30000.0
+air.askBlocks	2.0
+air.blindShare	0.5
+air.checkTicks	10.0
+air.loopBlocks	3.0
+air.loopS	10.0
 areaFacts.awayWeight	0.5
 band.caveReachM	64.0
 band.caveSpanY	8.0
@@ -397,6 +402,7 @@ jobPort.timeoutMs	1200000.0
 jobs.followFixMs	1500.0
 jobs.homeDistSq	64.0
 jobs.stepGapTicks	40.0
+judge.airReserveS	3.0
 judge.backMaxS	300.0
 judge.bagRestS	300.0
 judge.burnS	8.0
@@ -478,6 +484,8 @@ moves.calcFails	20.0
 moves.climbS	30.0
 moves.ownerStaleS	2.0
 moves.pillarS	15.0
+nav.airBuckets	4.0
+nav.airBudget	1.0
 nav.diagJump	1.0
 nav.diagLetGo	1.0
 nav.hands	1.0
