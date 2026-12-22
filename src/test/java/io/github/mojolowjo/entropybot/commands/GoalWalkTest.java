@@ -33,6 +33,7 @@ class GoalWalkTest {
         @Override public void stop(String why) { stopped++; set(Trip.State.FAILED, Trip.Stage.STOPPED, why); }
         String held;
         @Override public String held() { return held; }
+        @Override public java.util.List<int[]> route() { return java.util.List.of(new int[]{0, 63, 0}); }
         @Override public long ms() { return ms; }
         @Override public int[] feet() { return feet; }
 

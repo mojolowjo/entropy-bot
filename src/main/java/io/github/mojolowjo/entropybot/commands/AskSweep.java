@@ -21,9 +21,6 @@ public final class AskSweep {
     /** The prefix of an ask whose feet end anywhere on a level ("lvl:16"), off-baritone step 1g. */
     public static final String LEVEL = "lvl:";
 
-    /** The prefix of the tunnel's own ask into a cell: Baritone prices and walks it until step 2 moves the tunnel. */
-    public static final String TUNNEL = "tun:";
-
     /** An ask's goal key - "x,y,z" (stand by the block), "in:x,y,z" (the feet in the cell), "lvl:y" (the feet on the level); the running walk uses the same. */
     public static String key(int x, int y, int z, io.github.mojolowjo.entropybot.aa.PathPrice.End end) {
         return switch (end) {

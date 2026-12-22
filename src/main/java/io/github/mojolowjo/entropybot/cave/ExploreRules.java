@@ -292,27 +292,6 @@ public final class ExploreRules {
     }
 
     /**
-     * J6b item 5: the fork's no-break walk ended without a path ({@code ICustomGoalProcess.lastEnd()} "no path (no-break
-     * walk)": nothing reachable without breaking or placing). Pure.
-     */
-    public static boolean noBreakNoPath(String lastEnd) { return lastEnd != null && lastEnd.startsWith("no path") && lastEnd.contains("no-break"); }
-
-    /** 569bb820 review: what a no-break walk's end means for the explore target. */
-    public enum NoBreakEnd { NONE, NO_PATH, NOT_KNOWN }
-
-    /**
-     * 569bb820 review (rule 15; job-vein a2d4e1c8): the no-break walk ended "no path" ({@link #noBreakNoPath} on the fork's
-     * lastEnd: that it ended so) - a NO_PATH for the target only when the fork's last calc of that walk was a no-break one
-     * that EXHAUSTED the graph ({@code noBreak} / {@code exhausted}: ICustomGoalProcess.WalkCalc; null: no calc kept); a
-     * budget stop, another stop or no calc: NOT_KNOWN (the target is walked again or the next one taken, said). Not such an
-     * end: NONE. Pure.
-     */
-    public static NoBreakEnd noBreakEnd(String lastEnd, Boolean noBreak, Boolean exhausted) {
-        if (!noBreakNoPath(lastEnd)) return NoBreakEnd.NONE;
-        return Boolean.TRUE.equals(noBreak) && Boolean.TRUE.equals(exhausted) ? NoBreakEnd.NO_PATH : NoBreakEnd.NOT_KNOWN;
-    }
-
-    /**
      * Run EH (2): the no-break walks in a row from the same feet that found no path, at which the bot counts as boxed in:
      * three targets, each its own chunk - a hill hides one or two of them, never every way out.
      */
@@ -372,20 +351,6 @@ public final class ExploreRules {
             else kept.add(o);
         }
         return new Lips(kept, out);
-    }
-
-    /**
-     * Run EI (2): the "probe nobreak:" line of one failed no-break walk (debug.walkProbe): the feet, the goal, the fork's
-     * lastEnd, and its calc detail from lastNoBreakCalc ({@code calc} null: the fork kept none; {@code nodes} -1: not
-     * Baritone's A*; {@code best} null: not known - each said so).
-     * Pure.
-     */
-    public static String noBreakLine(int[] feet, String goal, String lastEnd, String calc, Integer nodes, String best) {
-        String none = "none (the fork kept no no-break calc)";
-        return "probe nobreak: feet " + (feet == null ? "-" : feet[0] + " " + feet[1] + " " + feet[2]) + " | goal " + goal + " | lastEnd " + lastEnd
-                + " | calc " + (calc == null ? none : calc)
-                + " | nodes opened " + (nodes == null ? "-" : nodes < 0 ? "unknown (not Baritone's A*)" : nodes)
-                + " | best node " + (best == null ? "unknown" : best);
     }
 
     /** game fact: the survival block interaction range - a player at the opening could touch it. */
@@ -476,10 +441,9 @@ public final class ExploreRules {
         public enum State { HELD, REACHED, FAILED }
 
         /**
-         * The held target {@code x z}: held since {@code since} (ticks), its best distance and when, Baritone's failed-search
-         * count at that best, the failed searches since it, the state and why.
+         * The held target {@code x z}: held since {@code since} (ticks), its best distance and when, the state and why.
          */
-        public record Held(int x, int z, long since, double best, long bestAt, long calcAtBest, int noPathFails, State state, String why) {
+        public record Held(int x, int z, long since, double best, long bestAt, State state, String why) {
             public Target target() { return new Target(x, z); }
 
             /**
@@ -496,84 +460,45 @@ public final class ExploreRules {
             }
         }
 
-        /** Baritone's failed searches since a target's last new best before it fails (Tuning monitor.noPathFails). */
-        public static int noPathFailsV() { return Math.max(1, Tuning.i("monitor.noPathFails")); }
-
         /** Ticks with no new best before a target fails (Tuning monitor.stallS x 20 ticks a second, a game fact). */
         public static long stallTicks() { return Math.round(20 * Tuning.get("monitor.stallS")); }
 
-        /**
-         * Run HB site1 (2026-11-01): a failed search found no way - the graph exhausted (run ET), or a budget stop whose best
-         * node stayed at the start feet (by Baritone's own weighting nothing it opened was nearer than where it stood: a drop,
-         * a cliff, a floor it never stands on between). Run HE (round 16, 2026-11-02 00:33-00:35, a park): a budget stop that
-         * REPEATS the one before it - the same start feet, the same goal, the same best node ({@code repeat}) - says nothing
-         * new: the search is deterministic from one spot over one world, so its second and third run from the same feet find
-         * the same best (15 of them in 30 s, best 3 m off, before "no new best for 30 s" ended each branch; five branches,
-         * stuck 40 s, parked). A budget stop whose best moved and that repeats nothing is not known. Pure; the holds' one
-         * no-path fact (StepSignalsLive.noWay reads the fork's WalkCalc into it).
-         */
-        public static boolean noWay(boolean exhausted, boolean budget, boolean bestAtStart, boolean repeat) {
-            return exhausted || (budget && (bestAtStart || repeat));
-        }
-
         /** J6b item 5: the held target fails now ({@code why}: the no-break walk found no path); a REACHED or FAILED hold stays. */
         public static Held failNow(Held h, String why) {
-            return h == null || h.state() != State.HELD ? h : with(h, h.best(), h.bestAt(), h.calcAtBest(), h.noPathFails(), State.FAILED, why);
+            return h == null || h.state() != State.HELD ? h : with(h, h.best(), h.bestAt(), State.FAILED, why);
         }
 
-        /** The target chosen at {@code now} from {@code feet} (null: not known), Baritone's failed-search count then. */
-        public static Held start(Target t, long now, int[] feet, long calcFailed) {
-            return new Held(t.x(), t.z(), now, dist(feet, t.x(), t.z()), now, calcFailed, 0, State.HELD, "held");
-        }
-
-        /**
-         * One look at {@code now} from {@code feet}: the hold's next state. A REACHED or FAILED hold stays as it is.
-         * 0.39.z72 review 2: as the step monitor, the failed searches fail the target only while Baritone executes nothing
-         * ({@code executing}: it follows a path - a failure of the global count on another goal is not this target's).
-         */
-        public static Held look(Held h, long now, int[] feet, long calcFailed, boolean executing) {
-            return look(h, now, feet, calcFailed, executing, null);
+        /** The target chosen at {@code now} from {@code feet} (null: not known). */
+        public static Held start(Target t, long now, int[] feet) {
+            return new Held(t.x(), t.z(), now, dist(feet, t.x(), t.z()), now, State.HELD, "held");
         }
 
         /**
-         * Run ED: as {@link #look(Held, long, int[], long, boolean)}; a cave opening's target ({@code cell} not null) is
-         * REACHED only within reach of that cell ({@link #withinReach}), never by the chunk target's 24 blocks; it ends
-         * otherwise only FAILED, on Baritone's no progress (no path, or no new best for monitor.stallS).
+         * One look at {@code now} from {@code feet}: the hold's next state. A REACHED or FAILED hold stays as it is. Run ED: a
+         * cave opening's target ({@code cell} not null) is REACHED only within reach of that cell ({@link #withinReach}), never
+         * by the chunk target's 24 blocks (run EN: cell == NEVER_REACHED - the hold only fails or holds; its walk's goal decides
+         * arrival). It ends otherwise only FAILED: no new best for monitor.stallS. What the walk's own end says about the target
+         * is the caller's (off-baritone step 2: GoalWalk's kinds, {@link #failNow}).
          */
-        public static Held look(Held h, long now, int[] feet, long calcFailed, boolean executing, int[] cell) {
-            return look(h, now, feet, calcFailed, executing, cell, Boolean.TRUE);
-        }
-
-        /**
-         * 0.39.z78 J6c run ET (rule 23 (2), one reader with the step monitor and item 14): as above; the failed searches fail
-         * the target only when the fork's last calc found NO WAY ({@code exhausted}: StepSignalsLive.noWay - the graph
-         * exhausted, or, run HB site1 2026-11-01, a budget stop whose best node stayed at the start feet; false: a CHUNKS or
-         * other stop, a budget stop whose best moved; null: no calc kept) - otherwise not known, the target stays held (the
-         * stall bound, monitor.stallS, still ends it).
-         */
-        public static Held look(Held h, long now, int[] feet, long calcFailed, boolean executing, int[] cell, Boolean exhausted) {
-            // (run EN: cell == NEVER_REACHED - withinReach reads no cell - the hold only fails or holds; its walk's goal decides arrival)
+        public static Held look(Held h, long now, int[] feet, int[] cell) {
             if (h == null || h.state() != State.HELD) return h;
-            if (feet != null && (cell != null ? withinReach(feet, cell) : arrived(feet[0], feet[2], h.target()))) return with(h, h.best(), h.bestAt(), h.calcAtBest(), 0, State.REACHED, "reached");
+            if (feet != null && (cell != null ? withinReach(feet, cell) : arrived(feet[0], feet[2], h.target()))) return with(h, h.best(), h.bestAt(), State.REACHED, "reached");
             double d = dist(feet, h.x(), h.z());
             double best = h.best();
-            long bestAt = h.bestAt(), calcAt = h.calcAtBest();
+            long bestAt = h.bestAt();
             if (!Double.isNaN(d) && (Double.isNaN(best) || d <= best - 1)) {        // structural: one block nearer
                 best = d;
                 bestAt = now;
-                calcAt = calcFailed;
             }
-            int fails = (int) Math.max(0, calcFailed - calcAt);
             String from = feet == null ? "an unknown cell" : feet[0] + " " + feet[1] + " " + feet[2];
-            if (fails >= noPathFailsV() && !executing && Boolean.TRUE.equals(exhausted)) return with(h, best, bestAt, calcAt, fails, State.FAILED, "Baritone found no path " + fails + " times from " + from);
             if (now - bestAt >= stallTicks())
-                return with(h, best, bestAt, calcAt, fails, State.FAILED, "no new best for " + (now - bestAt) / 20 + " s from " + from    // game fact: 20 ticks a second
+                return with(h, best, bestAt, State.FAILED, "no new best for " + (now - bestAt) / 20 + " s from " + from    // game fact: 20 ticks a second
                         + (Double.isNaN(best) ? "" : " (best " + Math.round(best) + " m)"));
-            return with(h, best, bestAt, calcAt, fails, State.HELD, "held");
+            return with(h, best, bestAt, State.HELD, "held");
         }
 
-        private static Held with(Held h, double best, long bestAt, long calcAt, int fails, State s, String why) {
-            return new Held(h.x(), h.z(), h.since(), best, bestAt, calcAt, fails, s, why);
+        private static Held with(Held h, double best, long bestAt, State s, String why) {
+            return new Held(h.x(), h.z(), h.since(), best, bestAt, s, why);
         }
 
         /** The feet's horizontal distance to x z, NaN: no feet. */

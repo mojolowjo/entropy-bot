@@ -94,16 +94,6 @@ class J6bEhTest {
         assertFalse(SurfaceHeight.legNeeded(pitFeet, pit, null), "no target: no leg");
     }
 
-    /** Run EI (2): the probe nobreak line with the fork's calc detail (lastNoBreakCalc); none kept, or not Baritone's A*, said so. */
-    @Test
-    void theProbeNobreakLine() {
-        String l = ExploreRules.noBreakLine(new int[]{9, 65, 4}, "the surface cell of -56 88", "no path (no-break walk)", null, null, null);
-        assertEquals("probe nobreak: feet 9 65 4 | goal the surface cell of -56 88 | lastEnd no path (no-break walk) | calc none (the fork kept no no-break calc)"
-                + " | nodes opened - | best node unknown", l);
-        assertTrue(ExploreRules.noBreakLine(null, "g", "e", "FAILURE", 12, "9 66 4").endsWith("calc FAILURE | nodes opened 12 | best node 9 66 4"));
-        assertTrue(ExploreRules.noBreakLine(null, "g", "e", "unknown", -1, null).endsWith("nodes opened unknown (not Baritone's A*) | best node unknown"));
-    }
-
     static NeedChain.World iron(NeedChain.Surface over, Map<String, String> held) {
         ScenariosTest.world("wooden", "stone");
         var w = ScenariosTest.w(Map.of("minecraft:stone_pickaxe", 1), false, false, Map.of())

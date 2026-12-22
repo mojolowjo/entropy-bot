@@ -175,7 +175,7 @@ public final class DriveLive {
                 : "steer trip: playing tick " + k + " of " + n, at);
     }
 
-    /** Step 9a: parts of one trip planned at most this many times (a part ends where the search's budget ran out). */
+    /** Step 9a: parts of one trip in a row that end no nearer to the goal, at most (a part ends where the search's budget ran out; a long way over loaded edges has many good ones). */
     static final int MAX_PARTS = 20;                                         // structural: a test verb's guard against a loop
 
     /** aa nav go x y z: plan with our planner and drive with the pilot. */
@@ -244,6 +244,12 @@ public final class DriveLive {
     private long tripNo;
 
     public long tripNo() { return tripNo; }
+
+    /** The cells the feet go through on the part driven now; empty while its way is searched. */
+    public List<int[]> routeCells() {
+        LiveRoute r = route;
+        return !pilot.driving() || r == null ? List.of() : pilot.cells();
+    }
 
     /** How many parts the running or last trip was planned in. */
     public int parts() { return parts; }
@@ -434,11 +440,26 @@ public final class DriveLive {
         trip = Trip.running(name, here(p), ask.to(), ask.near());
         tripStart = mc.level.getGameTime();
         parts = 0;
+        idleParts = 0;
+        nearest = Double.POSITIVE_INFINITY;
         retries = 0;
         this.parkour = parkour;
         pilot.resetCounts();
         plugOff = false;
         return "nav " + plan(p, true, false);
+    }
+
+    private int idleParts;
+    /** The goal's own estimate from the nearest place a part of this trip ended at. */
+    private double nearest;
+
+    /** A part was walked to its end: did it bring the feet nearer to the goal than any before? */
+    private void partEnded(BetterBlockPos feet) {
+        double h = feet == null ? Double.POSITIVE_INFINITY : goal.heuristic(feet.x, feet.y, feet.z);
+        if (h < nearest) {
+            nearest = h;
+            idleParts = 0;
+        } else idleParts++;
     }
 
     /** One search's answer: the route it was made on and its path, or why there is none. */
@@ -985,11 +1006,12 @@ public final class DriveLive {
         if (act.replan()) {
             check.realEnded(io.github.mojolowjo.entropybot.nav.check.CheckBook.Real.PART_DONE, "");
             keys.releaseAll();                                                 // nothing held while the next part is searched
-            if (parts >= MAX_PARTS) {
+            partEnded(NavPricing.INSTANCE.start());
+            if (idleParts >= MAX_PARTS) {
                 letGo(mc);
-                tripEnded(false, Trip.Stage.GAVE_UP, "gave up after " + parts + " parts, the goal not reached");
+                tripEnded(false, Trip.Stage.GAVE_UP, "gave up after " + parts + " parts, the last " + idleParts + " no nearer to the goal");
                 pilot.stop("gave up");
-                say(pilot.name() + ": gave up after " + parts + " parts, the goal not reached [failed]");
+                say(pilot.name() + ": gave up after " + parts + " parts, the last " + idleParts + " no nearer to the goal [failed]");
                 return;
             }
             plan(p, false, false);
@@ -1018,7 +1040,7 @@ public final class DriveLive {
             p.setYRot(n.yaw());
             p.setXRot(n.pitch());
         }
-        if (act.ended() != null && !act.ok() && !Pilot.letGo(act.ended()) && retries < io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.retries") && parts < MAX_PARTS) {
+        if (act.ended() != null && !act.ok() && !Pilot.letGo(act.ended()) && retries < io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.retries") && idleParts < MAX_PARTS) {
             // no Baritone (m0j 2026-11-29): a failed move plans again from where the body stands, as Baritone recalculates
             // (cloud lane 11: a route priced two places with one block in the bag failed at the second place)
             retries++;

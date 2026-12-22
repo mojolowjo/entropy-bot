@@ -118,18 +118,14 @@ class J6bCaveStepTest {
     }
 
     /**
-     * Item 5, the owner's "when exploring it should not break blocks": a target behind a hill that the fork's no-break walk
-     * cannot reach ("no path (no-break walk)") fails at once and is passed over; the next target is picked.
+     * Item 5, the owner's "when exploring it should not break blocks": a target behind a hill that a walk without
+     * breaking cannot reach fails at once and is passed over; the next target is picked.
      */
     @Test
     void anUnreachableNoBreakTargetIsDropped_theNextOnePicked() {
-        assertTrue(ExploreRules.noBreakNoPath("no path (no-break walk)"));
-        assertFalse(ExploreRules.noBreakNoPath("no path"), "a plain walk's no path is not the no-break one");
-        assertFalse(ExploreRules.noBreakNoPath("arrived"));
-        assertFalse(ExploreRules.noBreakNoPath(""));
         int[] feet = {0, 64, 0};
         var hill = new ExploreRules.Target(40, 0);
-        var h = ExploreRules.TargetHold.start(hill, 0, feet, 0);
+        var h = ExploreRules.TargetHold.start(hill, 0, feet);
         h = ExploreRules.TargetHold.failNow(h, "no path without breaking or placing (the no-break walk)");
         assertEquals(ExploreRules.TargetHold.State.FAILED, h.state());
         var failed = List.of(new ExploreRules.TargetHold.Failed(hill.x(), hill.z(), feet, h.why()));
@@ -137,7 +133,7 @@ class J6bCaveStepTest {
         List<int[]> openings = List.of(new int[]{40, 64, 0}, new int[]{-30, 66, 5});
         assertArrayEquals(new int[]{-30, 66, 5}, ExploreRules.toward(openings, c -> ExploreRules.TargetHold.skipCell(failed, c[0], c[2], feet, 32)), "the next one");
         assertEquals(ExploreRules.TargetHold.State.REACHED, ExploreRules.TargetHold.failNow(
-                ExploreRules.TargetHold.look(ExploreRules.TargetHold.start(hill, 0, new int[]{40, 64, 0}, 0), 1, new int[]{40, 64, 0}, 0, true), "x").state(), "a reached hold stays reached");
+                ExploreRules.TargetHold.look(ExploreRules.TargetHold.start(hill, 0, new int[]{40, 64, 0}), 1, new int[]{40, 64, 0}, null), "x").state(), "a reached hold stays reached");
     }
 
     /**

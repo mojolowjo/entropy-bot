@@ -1,6 +1,5 @@
 package io.github.mojolowjo.entropybot.cave;
 
-import io.github.mojolowjo.entropybot.aa.moves.BandLeg;
 import io.github.mojolowjo.entropybot.aa.moves.BandLegCount;
 import io.github.mojolowjo.entropybot.aa.moves.FactChange;
 import io.github.mojolowjo.entropybot.guard.BreakPolicy;
@@ -18,10 +17,9 @@ class JobTunnel2Test {
 
     @Test
     void theTunnelsLeaseAllowsBreaksAsTheDigLegs() {
-        assertEquals(BreakPolicy.Intent.TRAVEL, BandLeg.INTENT, "the tunnel walks under the dig leg's intent");
         var snap = BreakPolicy.Snapshot.of(Policy.parse("{\"areas\":[]}"), false);
         var under = new BreakPolicy.Where(false, 0);
-        var v = BreakPolicy.judge(snap, new BreakPolicy.Ask(BreakPolicy.Action.BREAK, BandLeg.INTENT, "minecraft:overworld", -108, 16, -20,
+        var v = BreakPolicy.judge(snap, new BreakPolicy.Ask(BreakPolicy.Action.BREAK, BreakPolicy.Intent.TRAVEL, "minecraft:overworld", -108, 16, -20,
                 BreakPolicy.BlockFacts.STONE.withDepth(30), under));
         assertTrue(v.allowed(), v.reason());
         assertTrue(Double.isFinite(v.multiplier()) && v.multiplier() > 0, "a finite break price: " + v.multiplier());

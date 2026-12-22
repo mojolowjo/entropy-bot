@@ -751,7 +751,8 @@ final class Mining {
         /** fc cause 2: the leased first walk's goal was set (said once). */
         boolean leasedSaid;
         /** 569bb820 review: the not-known no-break end said already (the fork's calc of it; one line per end). */
-        Object noBreakSaid;
+        /** The walk to the target (off-baritone 2b). */
+        GoalWalk walk;
 
         /**
          * 0.39.z76 send-back 1 (run AN 23:29:43-23:30:07: a gather on the way to cave candidate 117 13 213 dropped the target
@@ -794,19 +795,19 @@ final class Mining {
     }
 
     /**
-     * 0.39.z77 J2 E2: the explore target's Baritone goal - a cell goal near the cave cell (its own Y, Baritone's GoalNear) for
-     * an under-ground target, else the column (GoalXZ) as before. Loader notes: Baritone's GoalNear / GoalXZ, vanilla BlockPos.
+     * 0.39.z77 J2 E2: the explore target's goal - a cell goal near the cave cell (its own Y, GoalNear) for
+     * an under-ground target, else the column (GoalXZ) as before. Loader notes: vanilla BlockPos.
      */
-    private static baritone.api.pathing.goals.Goal exploreGoal(ExRun ex) {
-        if (ex.aimY != null) return new baritone.api.pathing.goals.GoalNear(new BlockPos(ex.target.x(), ex.aimY, ex.target.z()), 2);   // structural: within 2 blocks of the cell
+    private static io.github.mojolowjo.entropybot.nav.search.goals.Goal exploreGoal(ExRun ex) {
+        if (ex.aimY != null) return new io.github.mojolowjo.entropybot.nav.search.goals.GoalNear(new BlockPos(ex.target.x(), ex.aimY, ex.target.z()), 2);   // structural: within 2 blocks of the cell
         // 0.39.z78 J6b item 5 (a) (the owner): a chunk target is a SURFACE goal - its column's leaf-free surface cell (the
-        // index's ground), so the walk does not dig down for it; Baritone still picks the path (rule 2). The column not
+        // index's ground), so the walk does not dig down for it. The column not
         // loaded yet: the column goal (GoalXZ) until it loads (the held walk sets the surface goal then)
         var lv = Minecraft.getInstance().level;
         int[] cell = ExploreRules.surfaceCell(ex.target.x(), ex.target.z(), lv == null ? io.github.mojolowjo.entropybot.world.SurfaceHeight.NOT_KNOWN : Jobs.surfaceNoLeaves(lv, ex.target.x(), ex.target.z()));
         ex.surfaceGoal = cell != null;
-        if (cell != null) return new baritone.api.pathing.goals.GoalNear(new BlockPos(cell[0], cell[1], cell[2]), 2);   // structural: within 2 blocks of the cell
-        return new GoalXZ(ex.target.x(), ex.target.z());
+        if (cell != null) return new io.github.mojolowjo.entropybot.nav.search.goals.GoalNear(new BlockPos(cell[0], cell[1], cell[2]), 2);   // structural: within 2 blocks of the cell
+        return new io.github.mojolowjo.entropybot.nav.search.goals.GoalXZ(ex.target.x(), ex.target.z());
     }
 
     /** J6b item 5: the explore aims at cave openings (the same test as the pick's: a band target, or an ore need not on the surface). */
@@ -881,10 +882,6 @@ final class Mining {
         // block the loot data names) - so a source of those ends the explore (the order is priced again on it, as for any find)
         ex.untilSource = io.github.mojolowjo.entropybot.cave.ExploreRules.throughSmelts(untilSource, io.github.mojolowjo.entropybot.cave.ExploreRules::smeltInputs);
         if (untilSource != null && !untilSource.equals(ex.untilSource)) LOG.info("[entropybot] explore: until {} - read as {} (what smelts into it too)", untilSource, ex.untilSource);
-        // 0.39.z76 send-back 3 (rule 22: no placing inside an explore; run AU's placements came from the gathers' mine runs,
-        // VeinMine mineWith allowPlace): the explore's walks price a placement out (the fork's walk lease, COST_INF) - the
-        // next step's start puts walk.placePenalty back (StepHands.reserve -> RunThrowaway.walkPenalty)
-        io.github.mojolowjo.entropybot.engine.RunThrowaway.noPlacing();
         int[] me = Jobs.here(p);
         ex.sx = me[0] >> 4;
         ex.sz = me[2] >> 4;
@@ -1101,16 +1098,6 @@ final class Mining {
         return "explore target " + ex.target.x() + " " + ex.target.z() + " " + Math.round(d) + " m from the feet (" + (ex.targetWhy == null ? "why not said" : ex.targetWhy) + ")";
     }
 
-    /**
-     * 0.39.z76 J3-mod item 0: the running explore walks toward a held target now (it gives Baritone that goal again once a
-     * second while Baritone is idle) - the step's car should have a goal; false: no running explore, a gather, between
-     * targets, or the explore did not step within the last second.
-     */
-    static boolean exploreWalking() {
-        ExRun ex = lastExplore;
-        return ex != null && ex.target != null && ex.hold != null && Core.INSTANCE.tick() - lastExploreTick <= 20;   // structural: one second in ticks
-    }
-
     /** The explore run that stepped last (its target is the one a monitor's cancel froze). */
     private static volatile ExRun lastExplore;
 
@@ -1270,62 +1257,55 @@ final class Mining {
             }
         }
         if (done == null && ex.target != null && ex.hold != null) {
-            ex.hold = ExploreRules.TargetHold.look(ex.hold, now(), me, io.github.mojolowjo.entropybot.baritone.BaritoneHook.calcFailed(), b != null && b.getPathingBehavior().getCurrent() != null,
-                    ex.aimed != null ? ex.aimCell : null, b == null ? null : StepSignalsLive.noWay(b));   // run ED: an opening is reached within reach of its cell; J6c run ET / run HB site1: an exhausted search, or a budget stop whose best stayed at the feet
-            // J6b item 5 (the owner: "when exploring it should not break blocks"): the walk is the fork's no-break walk; its
-            // "no path (no-break walk)" fails the target at once - the explore picks the next one (said once, the failed line)
-            // 569bb820 review (rule 15; job-vein a2d4e1c8): only an EXHAUSTED no-break search fails the target; a budget stop
-            // or another stop is not known - the hold walks it again (its own stall bound), said once per end
-            ExploreRules.NoBreakEnd nbEnd = ExploreRules.NoBreakEnd.NONE;
-            baritone.api.process.ICustomGoalProcess.WalkCalc nbCalc = null;
-            if (ex.hold.state() == ExploreRules.TargetHold.State.HELD && b != null) {
-                try {
-                    nbCalc = b.getCustomGoalProcess().lastCalc();
-                } catch (LinkageError e) {
-                    nbCalc = null;                       // an older fork: the stop is not known
+            ex.hold = ExploreRules.TargetHold.look(ex.hold, now(), me, ex.aimed != null ? ex.aimCell : null);   // run ED: an opening is reached within reach of its cell
+            // J6b item 5 (the owner: "when exploring it should not break blocks"): the walk may not break or place; off-baritone
+            // 2b: its own end is read - no way (or not allowed) fails the target at once and the next one is picked; any other
+            // end is not known (rule 15): walked again after a second, the target held under its own stall bound
+            if (ex.hold.state() == ExploreRules.TargetHold.State.HELD) {
+                boolean surfaceNow = ex.aimY == null && !ex.surfaceGoal && io.github.mojolowjo.entropybot.world.SurfaceHeight.known(Jobs.surfaceNoLeaves(p.level(), ex.target.x(), ex.target.z()));
+                String waits = null;
+                if (surfaceNow) {
+                    setExploreGoal(p, ex);
+                    LOG.info("[entropybot] explore: the target column {} {} loaded: the walk's goal is its surface cell now", ex.target.x(), ex.target.z());
+                } else if (ex.walk == null) setExploreGoal(p, ex);
+                else if (ex.walk.state() != GoalWalk.State.RUNNING) {
+                    GoalWalk.End end = ex.walk.end();
+                    switch (ex.walk.again()) {
+                        case WAIT -> waits = ex.walk.waitText();
+                        case START -> setExploreGoal(p, ex);
+                        case OVER -> ex.hold = ExploreRules.TargetHold.failNow(ex.hold, "the walk was " + end.text());
+                        case NOT_STOPPED -> {
+                            if (end != null && WalkTries.overForGood(end.kind())) {
+                                ex.hold = ExploreRules.TargetHold.failNow(ex.hold, end.text() + (ex.walk.ask().breaks() ? "" : ", without breaking or placing"));
+                                // run EH (2): several no-break walks in a row find no path from these same feet - the bot is boxed in here: the
+                                // explore ends at once with that fact (the next plan prices the way out first), not 20 tries and a freeze
+                                if (end.kind() == GoalWalk.Kind.NO_WAY && !ex.walk.ask().breaks()) {
+                                    ex.noBreakFails = java.util.Arrays.equals(ex.noBreakFrom, me) ? ex.noBreakFails + 1 : 1;
+                                    ex.noBreakFrom = me.clone();
+                                    if (ExploreRules.boxedIn(ex.noBreakFails)) {
+                                        String why = "boxed in at " + Jobs.fmt(me) + ": " + ex.noBreakFails + " no-break walks in a row found no path from here (no way out without breaking or placing)";
+                                        io.github.mojolowjo.entropybot.aa.moves.FactChange.boxedIn(me, why);
+                                        // fc cause 2 (rule 7): what the next plan does is said by the plan - a walk up, a climb, or an explore whose first
+                                        // walk may break and place (was: "prices the way out first", false in run FC where nothing was priced)
+                                        LOG.info("[entropybot] explore: {} - the explore ends with that fact; the next plan prices a walk up, a climb, or an explore whose first walk may break and place", why);
+                                        notes().flush();
+                                        return why;
+                                    }
+                                }
+                            } else if (now() - ex.targetAt >= 20) {                   // structural: once a second in ticks
+                                LOG.info("[entropybot] explore: the walk to {} {} {} - not known (rule 15): walked again, the target held", ex.target.x(), ex.target.z(),
+                                        end == null ? "ended beside it" : "ended: " + end.text());
+                                setExploreGoal(p, ex);
+                            }
+                        }
+                    }
                 }
-                nbEnd = ExploreRules.noBreakEnd(b.getCustomGoalProcess().lastEnd(), nbCalc == null ? null : nbCalc.noBreak(), nbCalc == null ? null : nbCalc.exhausted());
-            }
-            Object nbKey = nbCalc == null ? (Object) "no calc kept" : nbCalc;
-            if (nbEnd == ExploreRules.NoBreakEnd.NOT_KNOWN && ex.noBreakSaid != nbKey) {
-                ex.noBreakSaid = nbKey;
-                LOG.info("[entropybot] explore: the no-break walk to {} {} ended without an exhausted search ({}) - not known (rule 15): walked again, the target held",
-                        ex.target.x(), ex.target.z(), nbCalc == null ? "no calc kept" : nbCalc.line());
-            }
-            if (nbEnd == ExploreRules.NoBreakEnd.NO_PATH) {
-                ex.hold = ExploreRules.TargetHold.failNow(ex.hold, "no path without breaking or placing (the no-break walk) from " + Jobs.fmt(me));
-                // run EI (2): the probe line of the failed no-break walk (debug.walkProbe), with the fork's calc detail
-                // (ICustomGoalProcess.lastNoBreakCalc, job-vein 5ca5424c: null before the first no-break "no path" end)
-                if (Tuning.get("debug.walkProbe") >= 1) {
-                    var calc = b.getCustomGoalProcess().lastNoBreakCalc();
-                    LOG.info("[entropybot] {}", ExploreRules.noBreakLine(me, ex.aimY != null ? "near " + ex.target.x() + " " + ex.aimY + " " + ex.target.z() + " (opening)"
-                            : (ex.surfaceGoal ? "the surface cell of " : "the column ") + ex.target.x() + " " + ex.target.z(), b.getCustomGoalProcess().lastEnd(),
-                            calc == null ? null : calc.type(), calc == null ? null : calc.nodesOpened(),
-                            calc == null || calc.best() == null ? null : calc.best().getX() + " " + calc.best().getY() + " " + calc.best().getZ()));
-                    if (calc != null) LOG.info("[entropybot] probe nobreak: fork says {}", calc.line());
-                }
-                // run EH (2): several no-break walks in a row find no path from these same feet - the bot is boxed in here: the
-                // explore ends at once with that fact (the next plan prices the way out first), not 20 tries and a freeze
-                ex.noBreakFails = java.util.Arrays.equals(ex.noBreakFrom, me) ? ex.noBreakFails + 1 : 1;
-                ex.noBreakFrom = me.clone();
-                if (ExploreRules.boxedIn(ex.noBreakFails)) {
-                    String why = "boxed in at " + Jobs.fmt(me) + ": " + ex.noBreakFails + " no-break walks in a row found no path from here (no way out without breaking or placing)";
-                    io.github.mojolowjo.entropybot.aa.moves.FactChange.boxedIn(me, why);
-                    // fc cause 2 (rule 7): what the next plan does is said by the plan - a walk up, a climb, or an explore whose first
-                    // walk may break and place (was: "prices the way out first", false in run FC where nothing was priced)
-                    LOG.info("[entropybot] explore: {} - the explore ends with that fact; the next plan prices a walk up, a climb, or an explore whose first walk may break and place", why);
-                    Jobs.cancel(b);
-                    notes().flush();
-                    return why;
+                if (waits != null) {
+                    s.setStatus(s.label + " - " + waits);
+                    return "wait";
                 }
             }
             if (ex.hold.state() == ExploreRules.TargetHold.State.HELD) {
-                boolean surfaceNow = ex.aimY == null && !ex.surfaceGoal && io.github.mojolowjo.entropybot.world.SurfaceHeight.known(Jobs.surfaceNoLeaves(p.level(), ex.target.x(), ex.target.z()));
-                if (b != null && (Jobs.idle(b) || surfaceNow) && now() - ex.targetAt >= 20) {     // structural: once a second in ticks
-                    setExploreGoal(b, ex);   // J6b item 5: never breaking, never placing; fc cause 2: the leased first walk may
-                    if (surfaceNow) LOG.info("[entropybot] explore: the target column {} {} loaded: the walk's goal is its surface cell now", ex.target.x(), ex.target.z());
-                    ex.targetAt = now();
-                }
                 s.setStatus(s.label + " - walking to " + ex.target.x() + " " + ex.target.z() + " (" + ex.chunks + " chunks so far)");
                 return "wait";
             }
@@ -1481,6 +1461,7 @@ final class Mining {
             List<ExploreRules.Poi> fresh = new ArrayList<>();
             for (ExploreRules.Poi q : pois()) if (!ex.poiIds.contains(q.id())) fresh.add(q);
             s.note = ExploreRules.note(ex.chunks, now() - ex.start, done != null ? done : "nothing left to explore in reach", fresh, ex.from, Jobs.here(p));
+            if (ex.walk != null) ex.walk.cancel("the explore is over");
             if (ex.find != null) s.note = "no " + ex.find.what().replaceFirst("^minecraft:", "") + " found (" + (done != null ? done : "nothing left in reach") + "); " + s.note;
             s.note += tookText(ex.took);
             // 0.39.z47 (run H): a chain's explore that ends with no new source is not a find: the order's next explore waits
@@ -1505,30 +1486,23 @@ final class Mining {
             notes().flush();
             return "next";
         }
-        if (b != null) {
-            setExploreGoal(b, ex);      // J6b item 5: never breaking, never placing; fc cause 2: the leased first walk may
-        }
-        ex.targetAt = now();
-        ex.hold = ExploreRules.TargetHold.start(ex.target, now(), me, io.github.mojolowjo.entropybot.baritone.BaritoneHook.calcFailed());   // 0.39.z72
+        setExploreGoal(p, ex);          // J6b item 5: never breaking, never placing; fc cause 2: the leased first walk may
+        ex.hold = ExploreRules.TargetHold.start(ex.target, now(), me);   // 0.39.z72
         return "wait";
     }
 
     /**
-     * The explore's walk goal: the no-break walk (J6b item 5: an explore never breaks nor places), except fc cause 2 - the
-     * explore's FIRST walk of a run the plan marked leased (Step.Explore#leased: boxed in here with no walk up and no climb)
-     * runs under the ordinary lease: Baritone may break and place its way to the explore's own next target (walk.placePenalty).
-     * Said once. Loader notes: the fork's ICustomGoalProcess setGoalAndPath / setGoalAndPathNoBreak.
+     * Starts the explore's walk to its target: it may not break or place (J6b item 5), except fc cause 2 - the explore's FIRST
+     * walk of a run the plan marked leased (Step.Explore#leased: boxed in here with no walk up and no climb) may do both. Said once.
      */
-    private void setExploreGoal(IBaritone b, ExRun ex) {
-        if (ex.leasedFirst) {
-            if (!ex.leasedSaid) {
-                LOG.info("[entropybot] explore: boxed in here - the first walk to {} {} runs under the ordinary lease (Baritone may break and place); the no-break explore goes on from where it ends", ex.target.x(), ex.target.z());
-                ex.leasedSaid = true;
-            }
-            b.getCustomGoalProcess().setGoalAndPath(exploreGoal(ex));
-            return;
+    private void setExploreGoal(LocalPlayer p, ExRun ex) {
+        if (ex.leasedFirst && !ex.leasedSaid) {
+            LOG.info("[entropybot] explore: boxed in here - the first walk to {} {} may break and place; the no-break explore goes on from where it ends", ex.target.x(), ex.target.z());
+            ex.leasedSaid = true;
         }
-        b.getCustomGoalProcess().setGoalAndPathNoBreak(exploreGoal(ex));
+        io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.guard.BreakPolicy.Intent.TRAVEL, "explore");
+        ex.walk = GoalWalk.start(p, GoalWalk.Ask.to(exploreGoal(ex)).hands(ex.leasedFirst, ex.leasedFirst), "explore");
+        ex.targetAt = now();
     }
 
     // ==== mine <block> [n] [dig]: the per-ore steps, or Baritone's mine (no index, or not an ore) ====

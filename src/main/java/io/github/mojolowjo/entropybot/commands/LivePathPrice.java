@@ -76,9 +76,6 @@ public final class LivePathPrice implements PathPrice {
     @Override
     public Answer priceLevel(int y, double dist) { return ask(AskSweep.key(0, y, 0, End.LEVEL)); }
 
-    /** The tunnel's walk into its cell: Baritone walks it (until off-baritone step 2), so Baritone prices it. */
-    Answer priceTunnel(int x, int y, int z) { return ask(AskSweep.TUNNEL + x + "," + y + "," + z); }
-
     /**
      * 0.39.z76 send-back 3 (rule 18 amended, rule 22): every ask, then its first-answer clock - a walk still COMPUTING after
      * pathCost.firstAnswerWaitS of asks from the same start (within failures.moved) is answered by Baritone's estimate
@@ -185,8 +182,8 @@ public final class LivePathPrice implements PathPrice {
     /** Our nav's pricing, spoken to as the fork's. */
     private static final NavPricedPath NAV = new NavPricedPath(() -> io.github.mojolowjo.entropybot.nav.drive.NavPricing.INSTANCE.queue());
 
-    /** Our nav prices this ask: every one but the tunnel's, which Baritone walks until off-baritone step 2 (and none with {@code nav.price} 0). */
-    static boolean ours(String key) { return io.github.mojolowjo.entropybot.nav.drive.NavPricing.on() && !key.startsWith(AskSweep.TUNNEL); }
+    /** Our nav prices this ask: every one (none with {@code nav.price} 0). */
+    static boolean ours(String key) { return io.github.mojolowjo.entropybot.nav.drive.NavPricing.on(); }
 
     private static baritone.api.pathing.calc.IPricedPath priced(IBaritone b, String key) { return ours(key) ? NAV : b.getPricedPath(); }
 
@@ -630,11 +627,8 @@ public final class LivePathPrice implements PathPrice {
 
     static baritone.api.pathing.goals.Goal goalOf(String key) {
         if (key.startsWith(AskSweep.LEVEL)) return new baritone.api.pathing.goals.GoalYLevel(posOf(key).getY());
-        return key.startsWith(AskSweep.INTO) || key.startsWith(AskSweep.TUNNEL) ? into(posOf(key)) : goal(posOf(key));
+        return key.startsWith(AskSweep.INTO) ? into(posOf(key)) : goal(posOf(key));
     }
-
-    /** The tunnel's walk into its cell on Baritone's priced path. */
-    static boolean walkTunnel(IBaritone b, BlockPos pos) { return walk(b, pos, into(pos)); }
 
     /**
      * 0.39.z46: walk to stand by the block at pos: the fork's priced path walks the path its price kept (one search) when

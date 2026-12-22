@@ -10,6 +10,7 @@ import io.github.mojolowjo.entropybot.nav.search.goals.GoalComposite;
 import io.github.mojolowjo.entropybot.nav.search.goals.GoalGetToBlock;
 import io.github.mojolowjo.entropybot.nav.search.goals.GoalLevel;
 import io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky;
+import io.github.mojolowjo.entropybot.nav.search.goals.HasGoalPos;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -68,6 +69,9 @@ public final class GoalWalk {
             return new Ask(new GoalComposite(g), null, null, true, true);
         }
 
+        /** Any other goal; the walk is priced and searched to it. */
+        public static Ask to(Goal g) { return new Ask(g, null, g instanceof HasGoalPos h ? cell(h.getGoalPos()) : null, true, true); }
+
         /** The feet end under open sky. */
         public static Ask underSky(GoalUnderSky g) { return new Ask(g, null, null, true, true); }
 
@@ -90,6 +94,8 @@ public final class GoalWalk {
         Trip trip();
         int parts();
         void stop(String why);
+        /** The cells the feet go through on the route driven now; empty while it is searched. */
+        List<int[]> route();
         /** What holds the body now (another walk, a reflex or danger move, a Baritone job), or null: free to start. */
         String held();
         long ms();
@@ -101,6 +107,8 @@ public final class GoalWalk {
     public enum Again { NOT_STOPPED, WAIT, START, OVER }
 
     private static GoalWalk current;
+    /** The waits for Baritone to let go this session; they go with Baritone (off-baritone 2e, step 9). */
+    private static long waits, waitMs, waitMax;
 
     private final Car car;
     private final Ask ask;
@@ -185,6 +193,9 @@ public final class GoalWalk {
         ended(Kind.STOPPED, why);
     }
 
+    /** The cells the feet go through on this walk's route; empty while it is searched, waits or is over. */
+    public List<int[]> routeCells() { return state() == State.RUNNING && tripNo >= 0 ? car.route() : List.of(); }
+
     /** "walk dig down: our nav, 2 parts". */
     public String status() {
         return "walk " + label + ": " + (state == State.RUNNING ? waiting() ? "waiting for Baritone to let go" : "our nav, part " + car.parts()
@@ -204,7 +215,13 @@ public final class GoalWalk {
                 }
                 return;
             }
-            if (saidWait) LOG.info("[entropybot] walk {}: Baritone let go after {} ms", label, car.ms() - since);
+            if (saidWait) {
+                long ms = car.ms() - since;
+                waits++;
+                waitMs += ms;
+                waitMax = Math.max(waitMax, ms);
+                LOG.info("[entropybot] walk {}: Baritone let go after {} ms (hand-over waits: {}, {} ms in all, longest {} ms)", label, ms, waits, waitMs, waitMax);
+            }
             car.start(new TripAsk(ask.goal(), ask.first(), ask.breaks(), ask.places(), ask.to(), 0, label));
             tripNo = car.tripNo();                                             // a refusal is the trip's own failure, read below
         }
@@ -268,6 +285,7 @@ public final class GoalWalk {
         @Override public Trip trip() { return DriveLive.INSTANCE.trip(); }
         @Override public int parts() { return DriveLive.INSTANCE.parts(); }
         @Override public void stop(String why) { DriveLive.INSTANCE.stopTrip(why); }
+        @Override public List<int[]> route() { return DriveLive.INSTANCE.routeCells(); }
         @Override public String held() {
             if (DriveLive.INSTANCE.driving()) return "another walk drives";
             if (io.github.mojolowjo.entropybot.Core.INSTANCE.reflexes.hold()) return "a danger move holds the bot";

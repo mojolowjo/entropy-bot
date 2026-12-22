@@ -176,8 +176,7 @@ public final class StepHands implements Steps.Hands {
     }
 
     /**
-     * 0.39.z76 J3-mod item 0: the running step drives Baritone now - a walk whose travel job runs, an explore walking to its
-     * held target (Mining.exploreWalking), a collect / cut while its mine process is on. Not: a hunt (its strike and pick-up have their own cadence), placements, strips, mines at a cell, item jobs.
+     * 0.39.z76 J3-mod item 0: the running step drives Baritone now - a walk whose travel job runs, a collect / cut while its mine process is on. Not: a hunt (its strike and pick-up have their own cadence), placements, strips, mines at a cell, item jobs.
      */
     private boolean drivesCar(Step s) {
         // F3 review 2: a walk on our nav does not drive Baritone (its idle is no reason to fail); after a fallback it does
@@ -185,9 +184,7 @@ public final class StepHands implements Steps.Hands {
         return switch (s) {
             case Step.Walk w -> travel;
             case Step.ToStation t -> travel;
-            case Step.ToCave t -> travel;
             case Step.ToSurface t -> travel;
-            case Step.Explore k -> Mining.exploreWalking();
             case Step.Collect k -> mining && !veinWalking;      // its first walk is a goal walk
             case Step.ChopTree t -> mining;
             case Step.KelpCut k -> mining;
@@ -266,6 +263,28 @@ public final class StepHands implements Steps.Hands {
                 yield Car.Status.running(text + ": its walk starts again (it was stopped from outside)");
             }
         };
+    }
+
+    /**
+     * Off-baritone step 2: the step's walk to a place it chose itself. Null: it runs, waits, or was started once more; else
+     * why the place is given up ({@link WalkTries}).
+     */
+    private String walkGivenUp(LocalPlayer p, WalkTries tries) {
+        if (goalWalk == null) return "no walk runs";
+        if (goalWalk.state() == GoalWalk.State.RUNNING) return null;
+        GoalWalk.End end = goalWalk.end();
+        switch (goalWalk.again()) {
+            case WAIT -> { return null; }
+            case OVER -> { return end.text(); }
+            case START -> { }
+            case NOT_STOPPED -> {
+                String why = end == null ? "it arrived, yet the goal does not hold the feet " + Jobs.fmt(Jobs.here(p)) : end.text();
+                if (tries.ended(end == null ? GoalWalk.Kind.NOT_KNOWN : end.kind(), Jobs.here(p)) == WalkTries.Act.DROP) return why;
+                LOG.info("[entropybot] steps: the walk {} ended: {} - asked once more", goalWalk.label(), why);
+            }
+        }
+        goalWalk(p, goalWalk.ask(), goalWalk.label());
+        return null;
     }
 
     @Override public int[] standStart() {
@@ -575,9 +594,7 @@ public final class StepHands implements Steps.Hands {
             }
             if (step instanceof Step.Tunnel) TunnelStep.cancel(why);   // job-tunnel
             if (step instanceof Step.ToCave && lip != null) {
-                lip = null;
-                IBaritone b = Jobs.baritone();
-                if (b != null) Jobs.cancel(b);
+                lip = null;                                                      // its walk is the goal walk, over above
             }
             if ((req != null && !req.finished) || walkJob != null) {
                 if (c.jobs.running()) c.jobs.finish("stopped: " + why);
@@ -829,30 +846,28 @@ public final class StepHands implements Steps.Hands {
 
     // ---- 0.39.z78 J6b run EF: the walk to a known cave's lip - its entry within reach, never a goto into the opening ----
 
-    /** The running lip walk's hold (null: none). */
+    /** The running lip walk's hold (null: none) and its tries. */
+    private WalkTries lipTries;
     private io.github.mojolowjo.entropybot.cave.ExploreRules.TargetHold.Held lip;
     /** Run EL: the lip step's goal - the fork's reach goal on the entry (null: its cube's chunks not all loaded yet). */
-    private baritone.api.pathing.goals.GoalReachBlock lipGoal;
+    private io.github.mojolowjo.entropybot.nav.search.goals.GoalReachBlock lipGoal;
     /** Run EL: the lip step's named fact found at its start (said by the first status). */
     private String lipFail;
     private long lipGoalAt;
 
     /**
-     * The lip walk's start. Run EL (rules 2, 23 (2)): the step's ONE "arrived" reader is its goal - the fork's
-     * GoalReachBlock on the entry cell (a standable cell, not the entry nor the cell over it, the entry's centre within
+     * The lip walk's start. Run EL (rules 2, 23 (2)): the step's ONE "arrived" reader is its goal - the reach
+     * goal (GoalReachBlock) on the entry cell (a standable cell, not the entry nor the cell over it, the entry's centre within
      * reach of the eye, a face of it seen), built on the game thread from the loaded world; the step is done exactly when
      * the goal holds the feet ({@link io.github.mojolowjo.entropybot.cave.ExploreRules#lip}). The reach goal's cube not
      * loaded yet: an approach toward the entry's column (GoalXZ), never done; loaded and empty: the named fact
      * ("no standable cell within reach and sight of the entry") as the opening's source fact for the order and the world
      * (run EY, FactChange.lipFailed), so the plan prices the cave's next opening or the next cave. The same lip test
      * ({@link LipGoals}) is asked by the cave-way snapshot before any walk (run EY: the price had asked a stand-by goal).
-     * The cave way's lease (breaking and placing as priced). Loader notes: the fork's GoalReachBlock / GoalXZ (api),
-     * Baritone's custom goal process; vanilla Level#clip, Level#isLoaded, BlockState#getCollisionShape.
+     * The walk is our nav's and may break and place, as priced. Loader notes: vanilla Level#clip, Level#isLoaded, BlockState#getCollisionShape.
      */
     private String toCave(LocalPlayer p, Step.ToCave t) {
         int[] me = Jobs.here(p), at = {t.x(), t.y(), t.z()};
-        IBaritone b = Jobs.baritone();
-        if (b == null) return "error: " + t.text() + ": baritone not loaded";
         lipFail = null;
         lipGoal = reachGoal(p, at);
         lipGoalAt = Core.INSTANCE.tick();
@@ -861,58 +876,62 @@ public final class StepHands implements Steps.Hands {
             case NO_CELL -> { lipFail = io.github.mojolowjo.entropybot.cave.ExploreRules.noLipCell(at); return null; }
             default -> { }
         }
-        b.getCustomGoalProcess().setGoalAndPath(lipGoal != null ? lipGoal : new baritone.api.pathing.goals.GoalXZ(at[0], at[2]));
-        lip = io.github.mojolowjo.entropybot.cave.ExploreRules.TargetHold.start(new io.github.mojolowjo.entropybot.cave.ExploreRules.Target(t.x(), t.z()), Core.INSTANCE.tick(), me,
-                io.github.mojolowjo.entropybot.baritone.BaritoneHook.calcFailed());
+        lipTries = new WalkTries();
+        lipWalk(p, at);
+        lip = io.github.mojolowjo.entropybot.cave.ExploreRules.TargetHold.start(new io.github.mojolowjo.entropybot.cave.ExploreRules.Target(t.x(), t.z()), Core.INSTANCE.tick(), me);
         LOG.info("[entropybot] cave: to the lip of the known cave at {} ({})", Jobs.fmt(at), lipGoal != null
                 ? "the reach goal: " + lipGoal.size() + " standable cells its entry is in reach and in sight from"
                 : "toward its column until the reach goal's cells are loaded (an approach: never done)");
         return null;
     }
 
-    /** Run EL / run EY: the fork's reach goal on the entry, the ONE lip test ({@link LipGoals}); null while its cube is not loaded. */
-    private static baritone.api.pathing.goals.GoalReachBlock reachGoal(LocalPlayer p, int[] at) { return LipGoals.reachGoal(p, at); }
+    /** The walk to the lip: into its reach goal, or toward the entry's column while the goal's cells are not loaded. */
+    private void lipWalk(LocalPlayer p, int[] at) {
+        goalWalk(p, GoalWalk.Ask.to(lipGoal != null ? lipGoal : new io.github.mojolowjo.entropybot.nav.search.goals.GoalXZ(at[0], at[2])), "to the cave's lip at " + Jobs.fmt(at));
+    }
+
+    /** Run EL / run EY: the reach goal on the entry, the ONE lip test ({@link LipGoals}); null while its cube is not loaded. */
+    private static io.github.mojolowjo.entropybot.nav.search.goals.GoalReachBlock reachGoal(LocalPlayer p, int[] at) { return LipGoals.reachGoal(p, at); }
 
     /** The reach goal as the pure lip rule reads it (null: none yet). */
-    private static io.github.mojolowjo.entropybot.cave.ExploreRules.LipGoal lipGoalOf(baritone.api.pathing.goals.GoalReachBlock g) { return LipGoals.lipGoalOf(g); }
+    private static io.github.mojolowjo.entropybot.cave.ExploreRules.LipGoal lipGoalOf(io.github.mojolowjo.entropybot.nav.search.goals.GoalReachBlock g) { return LipGoals.lipGoalOf(g); }
 
     /** A cell a player can stand in (the one test, {@link LipGoals#standable}; the branch gotos' reach goals use it too). */
     private static boolean standable(net.minecraft.world.level.Level lv, int x, int y, int z) { return LipGoals.standable(lv, x, y, z); }
 
     /**
      * Run EL: done exactly when the reach goal holds the feet (its one arrived reader); its cells loaded and none: the
-     * named fact; Baritone's no progress: the walk's fact - both FactChange.walkShort on the ENTRY, so the planner tries
-     * the cave's next opening. The goal is built again once a second while Baritone idles (the world may have changed).
+     * named fact; the walk given up, or no progress: the walk's fact - both FactChange.lipFailed on the ENTRY, so the planner tries
+     * the cave's next opening. The goal is built when the entry's cells load, and again before each new walk (the world may have changed).
      */
     private Car.Status toCaveStatus(LocalPlayer p, Step.ToCave t) {
         if (instant != null) return Car.Status.done(instant);
         int[] me = Jobs.here(p), at = {t.x(), t.y(), t.z()};
-        if (lipFail != null) return lipNoCell(at, me, Jobs.baritone());
-        IBaritone b = Jobs.baritone();
-        if (b == null || lip == null) return Car.Status.failed(t.text() + ": no walk state");
-        boolean due = Core.INSTANCE.tick() - lipGoalAt >= 20;                   // structural: once a second in ticks
-        if (due && (lipGoal == null || Jobs.idle(b))) {
+        if (lipFail != null) return lipNoCell(at, me);
+        if (lip == null || goalWalk == null) return Car.Status.failed(t.text() + ": no walk state");
+        if (lipGoal == null && Core.INSTANCE.tick() - lipGoalAt >= 20) {        // structural: once a second in ticks
             lipGoal = reachGoal(p, at);
             lipGoalAt = Core.INSTANCE.tick();
-            if (lipGoal != null && !lipGoal.isEmpty() && !lipGoal.isInGoal(me[0], me[1], me[2])) b.getCustomGoalProcess().setGoalAndPath(lipGoal);
-            else if (lipGoal == null && Jobs.idle(b)) b.getCustomGoalProcess().setGoalAndPath(new baritone.api.pathing.goals.GoalXZ(at[0], at[2]));
+            if (lipGoal != null && !lipGoal.isEmpty() && !lipGoal.isInGoal(me[0], me[1], me[2])) lipWalk(p, at);
         }
         switch (io.github.mojolowjo.entropybot.cave.ExploreRules.lip(lipGoalOf(lipGoal), me)) {
             case ARRIVED -> {
-                Jobs.cancel(b);
+                goalWalk.cancel("at the cave's lip");
                 lip = null;
                 LOG.info("[entropybot] cave: at the lip of the known cave at {} (feet {}, in the reach goal: its entry in reach and in sight)", Jobs.fmt(at), Jobs.fmt(me));
                 return Car.Status.done("ok: at the cave's lip at " + Jobs.fmt(me) + ", its entry " + Jobs.fmt(at) + " in reach and in sight");
             }
-            case NO_CELL -> { return lipNoCell(at, me, b); }
+            case NO_CELL -> { return lipNoCell(at, me); }
             default -> { }
         }
-        lip = io.github.mojolowjo.entropybot.cave.ExploreRules.TargetHold.look(lip, Core.INSTANCE.tick(), me, io.github.mojolowjo.entropybot.baritone.BaritoneHook.calcFailed(),
-                b.getPathingBehavior().getCurrent() != null, at, StepSignalsLive.noWay(b));   // J6c run ET / run HB site1: an exhausted search, or a budget stop whose best stayed at the feet
-        if (lip.state() == io.github.mojolowjo.entropybot.cave.ExploreRules.TargetHold.State.FAILED) {
-            String why = "the walk to the cave's lip at " + Jobs.fmt(at) + ": " + lip.why();
+        lip = io.github.mojolowjo.entropybot.cave.ExploreRules.TargetHold.look(lip, Core.INSTANCE.tick(), me, at);
+        String gone = lip.state() == io.github.mojolowjo.entropybot.cave.ExploreRules.TargetHold.State.FAILED ? lip.why() : null;
+        if (gone == null && goalWalk.state() == GoalWalk.State.ARRIVED && lipGoal == null) return Car.Status.running("at the column of the cave's lip at " + Jobs.fmt(at) + ": its cells are not loaded yet");
+        if (gone == null) gone = walkGivenUp(p, lipTries);
+        if (gone != null) {
+            String why = "the walk to the cave's lip at " + Jobs.fmt(at) + ": " + gone;
             lip = null;
-            Jobs.cancel(b);
+            goalWalk.cancel(why);
             // run EY (rule 23 (1)): the opening's own source fact - held for the order and, as a world fact, for every order
             // (was walkShort: the running order's walk-short fact under a key the cave way never read, run EF (3)'s claim false)
             io.github.mojolowjo.entropybot.aa.moves.FactChange.lipFailed(at, me, why);
@@ -927,12 +946,12 @@ public final class StepHands implements Steps.Hands {
      * opening or the next cave (was: a walk-short fact of the running order alone, and this line's "the next opening is tried"
      * was false - five orders ran the same lip twice each).
      */
-    private Car.Status lipNoCell(int[] at, int[] me, IBaritone b) {
-        String why = io.github.mojolowjo.entropybot.cave.ExploreRules.noLipCell(at) + " (the fork's reach goal, its cells loaded)";
+    private Car.Status lipNoCell(int[] at, int[] me) {
+        String why = io.github.mojolowjo.entropybot.cave.ExploreRules.noLipCell(at) + " (the reach goal, its cells loaded)";
         lipFail = null;
         lip = null;
         lipGoal = null;
-        if (b != null) Jobs.cancel(b);
+        if (goalWalk != null) goalWalk.cancel(why);
         LOG.info("[entropybot] cave: {} - held for every order; the next opening or the next cave is priced", why);
         io.github.mojolowjo.entropybot.aa.moves.FactChange.lipFailed(at, me, why);
         return Car.Status.failed(why);
@@ -950,14 +969,13 @@ public final class StepHands implements Steps.Hands {
         String goalWhy;
         io.github.mojolowjo.entropybot.cave.ExploreRules.TargetHold.Held hold;
         /** Run EN: the walk's reach goal (its one arrived reader), the cells it is over, its drop key, when last set. */
-        baritone.api.pathing.goals.Goal reach;
+        io.github.mojolowjo.entropybot.nav.search.goals.Goal reach;
+        /** The walk's tries to it (off-baritone 2c). */
+        WalkTries tries;
         List<int[]> reachCells = List.of();
         /** d0682da0 review: each part of the goal (its own reach goal), the same index as reachCells. */
         List<io.github.mojolowjo.entropybot.cave.ExploreRules.LipGoal> reachParts = List.of();
         long goalKey;
-        long goalAt;
-        /** The stall site probe (runs GZ / HB): the tick this goto was set (goalAt moves with each re-set), the last site dump. */
-        long holdSince, siteAt = -1;
         /** Run EO: the record's seen cells when the goal was set (an arrival that adds none drops the goto). */
         int seenAtGoal;
         /** Run EN: the gotos dropped in this step (an empty reach goal, no path) and their reasons, said at the end. */
@@ -1096,7 +1114,7 @@ public final class StepHands implements Steps.Hands {
             // next move mines it; the passage is picked again after, by its price. Pass three: the mine's sight
             // (Step.Collect.MINE_SIGHT; the fork's mineWith walks to it), not the arm's reach
             LOG.info("[entropybot] cave: a seen {} ore is in reach on the walk to {} - mined first", cv.fam, cv.goalWhy);
-            Jobs.cancel(b);
+            if (goalWalk != null) goalWalk.cancel("a seen ore is in reach");
             clearGoal(cv);
         }
         caveTargetDist = cv.reach != null && cv.goal != null ? Math.sqrt(sq(cv.goal[0] - me[0]) + sq(cv.goal[1] - me[1]) + sq(cv.goal[2] - me[2])) : Double.NaN;
@@ -1106,24 +1124,12 @@ public final class StepHands implements Steps.Hands {
             if (cv.reach.isInGoal(me[0], me[1], me[2])) {
                 arrived(sg, cv, k, me);
             } else {
-                cv.hold = io.github.mojolowjo.entropybot.cave.ExploreRules.TargetHold.look(cv.hold, Core.INSTANCE.tick(), me, io.github.mojolowjo.entropybot.baritone.BaritoneHook.calcFailed(),
-                        b.getPathingBehavior().getCurrent() != null, io.github.mojolowjo.entropybot.cave.ExploreRules.NEVER_REACHED, StepSignalsLive.noWay(b));   // J6c run ET / run HB site1: an exhausted search, or a budget stop whose best stayed at the feet
-                if (cv.hold.state() == io.github.mojolowjo.entropybot.cave.ExploreRules.TargetHold.State.FAILED) {
-                    dropGoto(cv, cv.goalKey, cv.goalWhy, "the walk to it: " + cv.hold.why());
-                    Jobs.cancel(b);
+                cv.hold = io.github.mojolowjo.entropybot.cave.ExploreRules.TargetHold.look(cv.hold, Core.INSTANCE.tick(), me, io.github.mojolowjo.entropybot.cave.ExploreRules.NEVER_REACHED);
+                String gone = cv.hold.state() == io.github.mojolowjo.entropybot.cave.ExploreRules.TargetHold.State.FAILED ? cv.hold.why() : walkGivenUp(p, cv.tries);
+                if (gone != null) {
+                    if (goalWalk != null) goalWalk.cancel(gone);
+                    dropGoto(cv, cv.goalKey, cv.goalWhy, "the walk to it: " + gone);
                 } else {
-                    if (Jobs.idle(b) && Core.INSTANCE.tick() - cv.goalAt >= 20) {           // structural: once a second in ticks
-                        if (StepProbe.on()) {
-                            LOG.info("[entropybot] probe cave: {}", caveHoldLine(b, cv, me));   // the stall probe (to-do/cave-walk-probe.md): Baritone's state before each re-set
-                            long t = Core.INSTANCE.tick();
-                            if (t - cv.holdSince >= SITE_AFTER_TICKS && (cv.siteAt < 0 || t - cv.siteAt >= SITE_EVERY_TICKS)) {   // runs GZ / HB: the site, 5 s into a hold
-                                for (String line : caveSiteLines(p, b, cv, me)) LOG.info("[entropybot] probe cave site: {}", line);
-                                cv.siteAt = t;
-                            }
-                        }
-                        b.getCustomGoalProcess().setGoalAndPath(cv.reach);
-                        cv.goalAt = Core.INSTANCE.tick();
-                    }
                     return Car.Status.running("caving: walking to " + cv.goalWhy + " (" + cv.mined + " of " + k.n() + " ore)");
                 }
             }
@@ -1216,7 +1222,7 @@ public final class StepHands implements Steps.Hands {
             }
             case io.github.mojolowjo.entropybot.cave.CaveWalk.Goto g when g.isDescent() -> {
                 // D15 pass four (rule 2): the record's unseen cell past the pocket's drop or climb - a GoalNear round it under
-                // the ordinary cave lease; Baritone paths down with the falls it prices itself, or says no path (the hold drops it)
+                // the ordinary cave rules; our nav paths down with the falls it prices itself, or says there is no way (the goto is dropped)
                 cv.goal = g.cell().clone();
                 cv.goalWhy = g.why();
                 cv.goalKey = g.key();
@@ -1226,24 +1232,21 @@ public final class StepHands implements Steps.Hands {
                 cv.reachCells = List.of();
                 cv.reachParts = List.of();
                 cv.seenAtGoal = f == null ? 0 : f.cellCount() - f.unseen();
-                cv.reach = new GoalNear(new BlockPos(g.cell()[0], g.cell()[1], g.cell()[2]), Tuning.i("cave.passageNear"));
+                cv.reach = new io.github.mojolowjo.entropybot.nav.search.goals.GoalNear(new BlockPos(g.cell()[0], g.cell()[1], g.cell()[2]), Tuning.i("cave.passageNear"));
                 if (cv.reach.isInGoal(me[0], me[1], me[2])) {
                     arrived(sg, cv, k, me);
                     return null;
                 }
                 cv.hold = io.github.mojolowjo.entropybot.cave.ExploreRules.TargetHold.start(new io.github.mojolowjo.entropybot.cave.ExploreRules.Target(g.cell()[0], g.cell()[2]),
-                        Core.INSTANCE.tick(), me, io.github.mojolowjo.entropybot.baritone.BaritoneHook.calcFailed());
-                b.getCustomGoalProcess().setGoalAndPath(cv.reach);
-                cv.goalAt = Core.INSTANCE.tick();
-                cv.holdSince = cv.goalAt;
-                cv.siteAt = -1;
+                        Core.INSTANCE.tick(), me);
+                caveWalk(p, cv);
                 LOG.info("[entropybot] cave: {} - GoalNear {} round it (the record: {} open passage(s) from its entries, {} cell(s) tried of {})", g.why(), Tuning.i("cave.passageNear"),
                         promise.open(), cv.dropped.size(), Tuning.i("cave.pocketTries"));
                 return Car.Status.running("caving: " + g.why());
             }
             case io.github.mojolowjo.entropybot.cave.CaveWalk.Goto g when g.isPassage() -> {
                 // D15 (rule 2): a passage's far end is a walkable cell of the flood; the goal is a GoalNear round it
-                // (cave.passageNear) - Baritone picks the stand and the path; the arrival sees the passage's cells
+                // (cave.passageNear) - our nav picks the stand and the path; the arrival sees the passage's cells
                 cv.goal = g.cell().clone();
                 cv.goalWhy = g.why();
                 cv.goalKey = g.key();
@@ -1252,25 +1255,22 @@ public final class StepHands implements Steps.Hands {
                 cv.reachCells = List.of();
                 cv.reachParts = List.of();
                 cv.seenAtGoal = f == null ? 0 : f.cellCount() - f.unseen();
-                cv.reach = new GoalNear(new BlockPos(g.cell()[0], g.cell()[1], g.cell()[2]), Tuning.i("cave.passageNear"));
+                cv.reach = new io.github.mojolowjo.entropybot.nav.search.goals.GoalNear(new BlockPos(g.cell()[0], g.cell()[1], g.cell()[2]), Tuning.i("cave.passageNear"));
                 if (cv.reach.isInGoal(me[0], me[1], me[2])) {
                     LOG.info("[entropybot] cave: {} - at its far end already, the next move is picked now", g.why());
                     arrived(sg, cv, k, me);
                     return null;
                 }
                 cv.hold = io.github.mojolowjo.entropybot.cave.ExploreRules.TargetHold.start(new io.github.mojolowjo.entropybot.cave.ExploreRules.Target(g.cell()[0], g.cell()[2]),
-                        Core.INSTANCE.tick(), me, io.github.mojolowjo.entropybot.baritone.BaritoneHook.calcFailed());
-                b.getCustomGoalProcess().setGoalAndPath(cv.reach);
-                cv.goalAt = Core.INSTANCE.tick();
-                cv.holdSince = cv.goalAt;
-                cv.siteAt = -1;
+                        Core.INSTANCE.tick(), me);
+                caveWalk(p, cv);
                 LOG.info("[entropybot] cave: to {} - GoalNear {} round its far end ({} of {} ore mined, {} open passage(s))", g.why(), Tuning.i("cave.passageNear"), cv.mined, k.n(), cv.passagesLeft);
                 return Car.Status.running("caving: walking " + g.why());
             }
             case io.github.mojolowjo.entropybot.cave.CaveWalk.Goto g -> {
-                // run EN (rule 2): the goal is a stand Baritone picks - a reach goal (the fork's GoalReachBlock) over each
+                // run EN (rule 2): the goal is a stand Baritone picks - a reach goal (GoalReachBlock) over each
                 // of the goto's cells, one goal for all (GoalComposite); never the cell itself (EN: a mid-air frontier cell)
-                List<baritone.api.pathing.goals.Goal> parts = new ArrayList<>();
+                List<io.github.mojolowjo.entropybot.nav.search.goals.Goal> parts = new ArrayList<>();
                 List<int[]> partCells = new ArrayList<>();
                 List<io.github.mojolowjo.entropybot.cave.ExploreRules.LipGoal> partGoals = new ArrayList<>();
                 int stands = 0, tried = 0;
@@ -1279,7 +1279,7 @@ public final class StepHands implements Steps.Hands {
                 for (int[] c : candidates) {
                     if (parts.size() >= io.github.mojolowjo.entropybot.cave.CaveWalk.REACH_CELLS || tried >= io.github.mojolowjo.entropybot.cave.CaveWalk.REACH_TRIES) break;
                     tried++;
-                    var r = new baritone.api.pathing.goals.GoalReachBlock(new BlockPos(c[0], c[1], c[2]), io.github.mojolowjo.entropybot.cave.ExploreRules.OPENING_REACH, 1.62,   // game fact: eye height 1.62
+                    var r = new io.github.mojolowjo.entropybot.nav.search.goals.GoalReachBlock(new BlockPos(c[0], c[1], c[2]), io.github.mojolowjo.entropybot.cave.ExploreRules.OPENING_REACH, 1.62,   // game fact: eye height 1.62
                             (x, y, z) -> standable(p.level(), x, y, z), (x, y, z) -> seesCell(p, x, y, z, c));
                     if (r.isEmpty()) continue;
                     parts.add(r);
@@ -1300,27 +1300,24 @@ public final class StepHands implements Steps.Hands {
                 cv.reachCells = partCells;
                 cv.reachParts = partGoals;
                 cv.seenAtGoal = f == null ? 0 : f.cellCount() - f.unseen();
-                cv.reach = parts.size() == 1 ? parts.get(0) : new baritone.api.pathing.goals.GoalComposite(parts.toArray(new baritone.api.pathing.goals.Goal[0]));
+                cv.reach = parts.size() == 1 ? parts.get(0) : new io.github.mojolowjo.entropybot.nav.search.goals.GoalComposite(parts.toArray(new io.github.mojolowjo.entropybot.nav.search.goals.Goal[0]));
                 if (cv.reach.isInGoal(me[0], me[1], me[2])) {                            // in reach and sight already: seen, the next move this tick (J6d)
                     LOG.info("[entropybot] cave: {} is in reach and sight from here - the next move is picked now", g.why());
                     arrived(sg, cv, k, me);
                     return null;
                 }
                 cv.hold = io.github.mojolowjo.entropybot.cave.ExploreRules.TargetHold.start(new io.github.mojolowjo.entropybot.cave.ExploreRules.Target(g.cell()[0], g.cell()[2]),
-                        Core.INSTANCE.tick(), me, io.github.mojolowjo.entropybot.baritone.BaritoneHook.calcFailed());
+                        Core.INSTANCE.tick(), me);
                 if (StepProbe.on()) {
                     // the stall probe (to-do/cave-walk-probe.md, the peer's line): the goto's first cell, how many cells it has, the
-                    // parts kept with the stands each, the feet, Baritone's state before this goal is set - so a drop or a stall
+                    // parts kept with the stands each, the feet, the walk before this goal is set - so a drop or a stall
                     // reads as geometry (few stands) or as pathing (stands, yet no calc)
                     StringBuilder per = new StringBuilder();
-                    for (int i = 0; i < parts.size(); i++) per.append(i == 0 ? "" : ", ").append(Jobs.fmt(partCells.get(i))).append(" x").append(((baritone.api.pathing.goals.GoalReachBlock) parts.get(i)).size());
+                    for (int i = 0; i < parts.size(); i++) per.append(i == 0 ? "" : ", ").append(Jobs.fmt(partCells.get(i))).append(" x").append(((io.github.mojolowjo.entropybot.nav.search.goals.GoalReachBlock) parts.get(i)).size());
                     LOG.info("[entropybot] probe cave: t={} feet {} | goto {} at {} ({} cells) | parts {} of {} tried kept: {} | before the goal: {}",
-                            Core.INSTANCE.tick(), Jobs.fmt(me), g.why(), Jobs.fmt(g.cell()), g.cells().size(), parts.size(), tried, per, caveHoldLine(b, cv, me));
+                            Core.INSTANCE.tick(), Jobs.fmt(me), g.why(), Jobs.fmt(g.cell()), g.cells().size(), parts.size(), tried, per, goalWalk == null ? "no walk" : goalWalk.status());
                 }
-                b.getCustomGoalProcess().setGoalAndPath(cv.reach);
-                cv.goalAt = Core.INSTANCE.tick();
-                cv.holdSince = cv.goalAt;
-                cv.siteAt = -1;
+                caveWalk(p, cv);
                 LOG.info("[entropybot] cave: to {} - the reach goal over {} cell(s) of {} tried: {} standable cells in reach and sight ({} of {} ore mined){}", g.why(), parts.size(), tried, stands, cv.mined, k.n(), carNo);
                 return Car.Status.running("caving: walking to " + g.why());
             }
@@ -1333,156 +1330,13 @@ public final class StepHands implements Steps.Hands {
      * was set) drops that goto "arrived, nothing new" - the same list as the no-path drop - and the next one is walked.
      * J6d (run EV): branch and unseen-cell gotos only; a walk to a seen ore arrives in its reach, and the next move mines it.
      */
-    /**
-     * The stall probe (to-do/cave-walk-probe.md; runs GD/GJ: the feet still for 30-40 s with a reach goal 5 blocks away set and
-     * "calc none"): Baritone's state as the caving step sees it - who is in control, the custom goal process active or not, a
-     * path executing or not, a calc in progress or not, the fork's last calc (ICustomGoalProcess.lastCalc), the last CALC_FAILED
-     * tick, the hold's state, the ticks since the goal was last set. Read-only; behind debug.stepProbe. Rule 15: a part this fork
-     * cannot give is said so, not guessed.
-     */
-    private static String caveHoldLine(IBaritone b, Caving cv, int[] me) {
-        var pb = b.getPathingBehavior();
-        String control = b.getPathingControlManager().mostRecentInControl().map(pr -> pr.displayName()).orElse("none");
-        String calc;
-        try {
-            var wc = b.getCustomGoalProcess().lastCalc();
-            calc = wc == null ? "none" : wc.line();
-        } catch (LinkageError e) {
-            calc = "not readable from this fork: " + e;
-        }
-        String event = io.github.mojolowjo.entropybot.baritone.BaritoneHook.lastCalc();
-        long t = Core.INSTANCE.tick();
-        return "t=" + t + " feet " + Jobs.fmt(me) + " | goal " + cv.goalWhy + " set " + (t - cv.goalAt) + " ticks ago | in control " + control
-                + " | custom goal active " + b.getCustomGoalProcess().isActive() + " | goal in process " + pb.getGoal()
-                + " | path " + (pb.getCurrent() != null ? "executing" : "none") + " | calc " + (pb.getInProgress().isPresent() ? "in progress" : "none")
-                + " | fork last calc " + calc + " | last path event " + (event == null ? "none since the hook was wired" : event)
-                + " | CALC_FAILED count " + io.github.mojolowjo.entropybot.baritone.BaritoneHook.calcFailed()
-                + " | hold " + (cv.hold == null ? "-" : cv.hold.state() + " " + cv.hold.why());
-    }
-
-    /** structural: the site lines 5 s into a hold (ticks), then every 10 s; the stands said per part; the deepest drop counted */
-    private static final int SITE_AFTER_TICKS = 100, SITE_EVERY_TICKS = 200, SITE_STANDS = 4, SITE_DROP_MAX = 8;
-
-    /**
-     * The stall site probe (runs GZ / HB, 2026-11-01: the feet still 30-60 s, Baritone's search "stop TIME, best = the
-     * feet" every 2 s while the mod's goal had 7-20 standable cells 8-10 blocks away): what surrounds the feet, Baritone's
-     * break setting and tool strengths as its own CalculationContext reads them, and per goal part the cell, its stands
-     * (the same tests the goal was built from) with the block under each and lava or water beside, and the blocks on the
-     * eye's line to the cell. Read-only; behind debug.stepProbe. Rule 15: a part this fork cannot give is said so.
-     * Loader notes: Baritone's CalculationContext and ToolSet (the main jar, read-only), vanilla Level reads.
-     */
-    private static List<String> caveSiteLines(LocalPlayer p, IBaritone b, Caving cv, int[] me) {
-        List<String> out = new ArrayList<>();
-        var lv = p.level();
-        long t = Core.INSTANCE.tick();
-        StringBuilder around = new StringBuilder();
-        for (int dy = -1; dy <= 2; dy++) for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
-            String n = blockAt(lv, me[0] + dx, me[1] + dy, me[2] + dz);
-            if (n.equals("air")) continue;
-            if (around.length() > 0) around.append(", ");
-            around.append(dx).append(' ').append(dy).append(' ').append(dz).append(' ').append(n);
-        }
-        String lease;
-        try {
-            var cx = new baritone.pathing.movement.CalculationContext(b);
-            lease = "Baritone's context: allowBreak " + cx.allowBreak + ", breakBlockAdditionalCost " + cx.breakBlockAdditionalCost + " | fork lease " + baritone.process.RunLease.describe();
-        } catch (RuntimeException | LinkageError e) {
-            lease = "Baritone's context not readable from this fork: " + e;
-        }
-        StringBuilder drops = new StringBuilder();                                  // run HB site1: the feet stood at an edge each time - the drop at each side
-        for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-            int k = 0;
-            while (k < SITE_DROP_MAX && blockAt(lv, me[0] + d[0], me[1] - 1 - k, me[2] + d[1]).equals("air")) k++;
-            if (drops.length() > 0) drops.append(' ');
-            drops.append(k >= SITE_DROP_MAX ? SITE_DROP_MAX + "+" : String.valueOf(k));
-        }
-        out.add("t=" + t + " feet " + Jobs.fmt(me) + " | held " + (t - cv.holdSince) / 20 + " s | around the feet (dx dy dz, not air): "   // game fact: 20 ticks a second
-                + (around.length() == 0 ? "all air" : around) + " | drop beside the feet (+x -x +z -z): " + drops + " | " + lease);
-        List<baritone.api.pathing.goals.Goal> parts = cv.reach instanceof baritone.api.pathing.goals.GoalComposite gc ? List.of(gc.goals()) : cv.reach == null ? List.of() : List.of(cv.reach);
-        java.util.Set<String> kinds = new java.util.TreeSet<>();
-        int i = 0;
-        for (var g : parts) {
-            if (!(g instanceof baritone.api.pathing.goals.GoalReachBlock r)) continue;
-            int[] c = {r.x, r.y, r.z};
-            double d = Math.sqrt(sq(c[0] - me[0]) + sq(c[1] - me[1]) + sq(c[2] - me[2]));
-            List<String> ray = new ArrayList<>();                                   // the eye's line to the cell: the blocks it crosses
-            double fx = me[0] + 0.5, fy = me[1] + 1.62, fz = me[2] + 0.5, tx = c[0] + 0.5, ty = c[1] + 0.5, tz = c[2] + 0.5;   // game fact: eye height 1.62
-            int steps = (int) Math.ceil(d * 4) + 1;                                 // structural: 4 samples a block along the line
-            int lx = Integer.MIN_VALUE, ly = 0, lz = 0;
-            for (int s = 0; s <= steps; s++) {
-                double f = (double) s / steps;
-                int bx = (int) Math.floor(fx + (tx - fx) * f), by = (int) Math.floor(fy + (ty - fy) * f), bz = (int) Math.floor(fz + (tz - fz) * f);
-                if (bx == lx && by == ly && bz == lz) continue;
-                lx = bx; ly = by; lz = bz;
-                String n = blockAt(lv, bx, by, bz);
-                ray.add(n);
-                kinds.add(n);
-            }
-            StringBuilder st = new StringBuilder();
-            int stands = 0;
-            int rr = (int) Math.ceil(r.reach) + 1;
-            for (int dx = -rr; dx <= rr; dx++) for (int dz = -rr; dz <= rr; dz++) for (int dy = -rr - 3; dy <= rr; dy++) {   // structural: the goal's own cell box (eye height 1.62 rounds to 3 more below)
-                int sx = c[0] + dx, sy = c[1] + dy, sz = c[2] + dz;
-                if (!r.isInGoal(sx, sy, sz)) continue;
-                stands++;
-                if (stands <= SITE_STANDS) {
-                    if (st.length() > 0) st.append("; ");
-                    st.append(sx).append(' ').append(sy).append(' ').append(sz).append(" on ").append(blockAt(lv, sx, sy - 1, sz));
-                    String beside = fluidBeside(lv, sx, sy, sz);
-                    if (beside != null) st.append(" (").append(beside).append(")");
-                }
-            }
-            out.add("part " + i + ": cell " + Jobs.fmt(c) + " (" + Math.round(d) + " blocks away, chunk " + (lv.isLoaded(new BlockPos(c[0], c[1], c[2])) ? "loaded" : "NOT loaded")
-                    + ") | stands " + stands + (stands > SITE_STANDS ? " (first " + SITE_STANDS + ")" : "") + ": " + st + " | the eye's line to it: " + ProbeLines.runs(ray));
-            i++;
-        }
-        StringBuilder tools = new StringBuilder();                                 // Baritone's own tool strength per block kind on the lines
-        try {
-            var cx = new baritone.pathing.movement.CalculationContext(b);
-            for (String k : kinds) {
-                if (k.equals("air") || k.equals("unloaded") || k.contains(" (")) continue;
-                var block = BuiltInRegistries.BLOCK.get(net.minecraft.resources.ResourceLocation.withDefaultNamespace(k));
-                var state = block.defaultBlockState();
-                int slot = cx.toolSet.getBestSlot(block, false);
-                var item = p.getInventory().getItem(slot);
-                if (tools.length() > 0) tools.append(", ");
-                tools.append(k).append(": hardness ").append(state.getDestroySpeed(lv, BlockPos.ZERO)).append(", strength ").append(String.format(java.util.Locale.ROOT, "%.2f", cx.toolSet.getStrVsBlock(state)))
-                        .append(" with ").append(item.isEmpty() ? "the hand" : BuiltInRegistries.ITEM.getKey(item.getItem()).getPath()).append(" (hotbar ").append(slot + 1).append(")");
-            }
-        } catch (RuntimeException | LinkageError e) {
-            tools.append("not readable from this fork: ").append(e);
-        }
-        out.add("tools as Baritone's ToolSet reads them: " + (tools.length() == 0 ? "none (no block kind on the lines)" : tools));
-        return out;
+    /** The caving step's walk to its goal, breaking and placing as priced. */
+    private void caveWalk(LocalPlayer p, Caving cv) {
+        cv.tries = new WalkTries();
+        goalWalk(p, GoalWalk.Ask.to(cv.reach), "cave");
     }
 
     private static double sq(double v) { return v * v; }
-
-    /** The block's short name at a cell, " (lava)" / " (water)" added for a fluid in a non-fluid block; "unloaded" when the chunk is not here. */
-    private static String blockAt(net.minecraft.world.level.Level lv, int x, int y, int z) {
-        BlockPos q = new BlockPos(x, y, z);
-        if (!lv.isLoaded(q)) return "unloaded";
-        String n = BuiltInRegistries.BLOCK.getKey(lv.getBlockState(q).getBlock()).getPath();
-        var fl = lv.getFluidState(q);
-        if (!fl.isEmpty() && !n.equals("water") && !n.equals("lava")) {
-            n = n + (BuiltInRegistries.FLUID.getKey(fl.getType()).getPath().contains("lava") ? " (lava)" : " (water)");
-        }
-        return n;
-    }
-
-    /** "lava beside" / "water beside": a fluid in one of the four horizontal neighbours, or under them, or under the cell; null when none. */
-    private static String fluidBeside(net.minecraft.world.level.Level lv, int x, int y, int z) {
-        String found = null;
-        for (int[] d : new int[][]{{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {1, -1, 0}, {-1, -1, 0}, {0, -1, 1}, {0, -1, -1}}) {
-            BlockPos q = new BlockPos(x + d[0], y + d[1], z + d[2]);
-            if (!lv.isLoaded(q)) continue;
-            var fl = lv.getFluidState(q);
-            if (fl.isEmpty()) continue;
-            if (BuiltInRegistries.FLUID.getKey(fl.getType()).getPath().contains("lava")) return "lava beside";
-            found = "water beside";
-        }
-        return found;
-    }
 
     private static void arrived(io.github.mojolowjo.entropybot.sense.Sightings sg, Caving cv, Step.Cave k, int[] me) {
         long key = cv.goalKey;

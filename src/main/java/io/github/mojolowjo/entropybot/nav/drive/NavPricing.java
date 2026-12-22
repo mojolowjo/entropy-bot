@@ -133,6 +133,9 @@ public final class NavPricing {
     /** Where a search starts now (Baritone's pathStart), or null with no player. */
     public BetterBlockPos start() { return world.start(); }
 
+    /** Our walks may end with the feet in x y z: something they walk on under it, room for the body (the game thread; off-baritone 2c). */
+    public boolean stands(int x, int y, int z) { return world.stands(x, y, z); }
+
     /** The live game as the pricing reads it. */
     private final class Live implements PriceWorld {
         private final ThreadMXBean threads = ManagementFactory.getThreadMXBean();
@@ -158,6 +161,12 @@ public final class NavPricing {
         @Override public BetterBlockPos start() {
             LocalPlayer p = Minecraft.getInstance().player;
             return p == null || Minecraft.getInstance().level == null ? null : WalkRules.start(rules(), view(), body(p));
+        }
+
+        boolean stands(int x, int y, int z) {
+            BlockRules r = rules();
+            BlockView v = view();
+            return v != null && r.canWalkOn(v, x, y - 1, z) && r.canWalkThrough(v, x, y, z) && r.canWalkThrough(v, x, y + 1, z);
         }
 
         @Override public BetterBlockPos feet() {

@@ -3,7 +3,6 @@ package io.github.mojolowjo.entropybot.aa;
 import io.github.mojolowjo.entropybot.aa.moves.BandDry;
 import io.github.mojolowjo.entropybot.aa.moves.BandEnd;
 import io.github.mojolowjo.entropybot.aa.moves.BandHold;
-import io.github.mojolowjo.entropybot.aa.moves.BandLeg;
 import io.github.mojolowjo.entropybot.guard.BreakPolicy;
 import org.junit.jupiter.api.Test;
 
@@ -55,7 +54,6 @@ class Dig3Test {
 
     @Test
     void theDigLeasesBreaks() {
-        assertEquals(BreakPolicy.Intent.TRAVEL, BandLeg.INTENT, "the same lease the priced walk dug 46 levels with (run JAT)");
         assertNotEquals(BreakPolicy.Natural.NEVER, BreakPolicy.RuleSet.BASE.breakNatural(), "TRAVEL breaks are priced, not refused");
     }
 }

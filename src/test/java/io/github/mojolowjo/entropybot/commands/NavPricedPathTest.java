@@ -113,7 +113,4 @@ class NavPricedPathTest {
         assertNull(NavPricedPath.goal(null));
     }
 
-    @Test void theSettingAndTheKeyDecideWhoPrices() {
-        assertFalse(LivePathPrice.ours("tun:1,2,3"), "the tunnel's walk is Baritone's until it moves, whatever the setting");
-    }
 }

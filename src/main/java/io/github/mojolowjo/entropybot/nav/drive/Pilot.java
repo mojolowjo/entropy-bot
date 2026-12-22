@@ -329,6 +329,13 @@ public final class Pilot {
 
     public boolean driving() { return path != null; }
 
+    /** The cells of the path driven now, x y z each. */
+    List<int[]> cells() {
+        List<int[]> out = new ArrayList<>();
+        if (path != null) for (var c : path.positions()) out.add(new int[]{c.x, c.y, c.z});
+        return out;
+    }
+
     public String name() { return name; }
 
     /** The current move's index and step, for the status line. */
