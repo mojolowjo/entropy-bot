@@ -42,7 +42,7 @@ class MoveDriverTest {
         assertEquals(MoveDriver.Status.RUNNING, a.status(), "9b: a block in the way is broken first");
         assertEquals(new MoveDriver.Hand(false, c(0, 65, 1), true), a.hand(), "no face in sight: aim at the centre and hit (the fork)");
         FakeMoveWorld hole = new FakeMoveWorld().hole(0, 1);
-        assertEquals("needs a block placed at 0 63 1 and the bag has no full block", d(MoveCatalog.TRAVERSE_SOUTH, c(0, 64, 0), c(0, 64, 1)).tick(at(0.5, 64, 0.5), hole).why());
+        assertEquals("needs a block placed at 0 63 1: the bag has no full block", d(MoveCatalog.TRAVERSE_SOUTH, c(0, 64, 0), c(0, 64, 1)).tick(at(0.5, 64, 0.5), hole).why());
     }
 
     @Test

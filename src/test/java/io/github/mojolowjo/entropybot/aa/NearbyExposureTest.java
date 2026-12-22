@@ -70,7 +70,7 @@ class NearbyExposureTest {
         Nearby.Source s = Nearby.source(w, ME, Set.of(RAW), () -> null);
         assertNotNull(s.spot());
         assertEquals(-85, s.spot().z());
-        assertEquals("baritone", s.from());
+        assertEquals("scan", s.from());
         assertTrue(s.line().endsWith("seen (exposed)"), s.line());
     }
 
