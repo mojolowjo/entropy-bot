@@ -83,6 +83,19 @@ public final class Pilot {
         return ended != null && ended.contains(": " + LET_GO);
     }
 
+    /** todo 7b: the move the last route failed on. */
+    public record Failed(Path path, int index) {}
+
+    private Failed failed;
+
+    /** The move the last route failed on when that was the route's fault, else null. */
+    public Failed failed() { return failed; }
+
+    /** Not: ended from outside, plugging, the breath, a move whose cells changed, no block in the bag. */
+    static boolean routesFault(String why) {
+        return !(why.startsWith(LET_GO) || why.startsWith(PLUG) || why.startsWith(AIR) || why.contains(" became impossible: ") || why.contains("needs a block placed at "));
+    }
+
     private Path path;
     private int index, moveTicks, ticks, moves, ticksAway;
     private MoveDriver driver;
@@ -663,6 +676,7 @@ public final class Pilot {
 
     private Act end(String why, boolean ok) {
         String line = name + ": " + why;
+        failed = ok || path == null || steerOnly || index >= path.steps().size() || !routesFault(why) ? null : new Failed(path, index);
         path = null;
         driver = null;
         steer = Steer.OFF;

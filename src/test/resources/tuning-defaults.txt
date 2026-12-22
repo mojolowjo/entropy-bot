@@ -876,3 +876,7 @@ worth.weaponK	0.09
 nav.priceCountdown	1.0
 nav.offRouteBlocks	3.0
 nav.offRouteTicks	20.0
+nav.blacklist	1.0
+nav.blacklistAhead	4.0
+nav.badStretchTicks	200.0
+nav.blacklistS	300.0

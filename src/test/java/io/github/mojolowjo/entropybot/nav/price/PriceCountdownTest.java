@@ -251,7 +251,7 @@ class PriceCountdownTest {
 
     @Test void airThatNoLongerCoversTheRestIsAFreshSearch() {
         // a dive of 15 cells; the air left covers it at first, then not
-        GridView g = new GridView(Blocks.BEDROCK.defaultBlockState(), 80, 100);
+        GridView g = GridView.flat().fill(-5, 60, -3, 22, 70, 3, Blocks.BEDROCK.defaultBlockState());
         g.fill(-3, 64, 0, 0, 65, 0, Blocks.AIR.defaultBlockState());
         g.fill(1, 64, 0, 15, 65, 0, Blocks.WATER.defaultBlockState());
         g.fill(16, 64, 0, 20, 65, 0, Blocks.AIR.defaultBlockState());

@@ -984,5 +984,9 @@ final class TuningDefs {
         Tuning.def("nav.priceCountdown", 1, "todo 8 (m0j 2026-12-16: once a walk is priced and walked, what matters is how much of that price is left; coal game: 13 re-plans to stand)", "1: the running walk's price is what is left of its route, and a walk that finds its own way is priced by that way; 0: a step beside the path is a new search");
         Tuning.def("nav.offRouteBlocks", 3, "todo 8 design (the pilot gives a walk up past 3 blocks: MAX_MAX_DIST_FROM_PATH)", "blocks beside its route within which the running walk's price goes on counting down");
         Tuning.def("nav.offRouteTicks", 20, "todo 8 design, a guess (a second to get back)", "ticks past nav.offRouteBlocks before the running walk is searched again");
+        Tuning.def("nav.blacklist", 1, "todo 7b (m0j 2026-12-16: blame the stretch, not the target)", "1: where a planned move failed costs more for the next searches to the same goal, a second failure of the same move is not taken any more; 0: searched again as if nothing failed");
+        Tuning.def("nav.blacklistAhead", 4, "todo 7b design, a guess", "cells of the failed route from the failed move on that cost more");
+        Tuning.def("nav.badStretchTicks", 200, "todo 7b, Review 1 2026-12-22, a guess (10 s: a way round of some 40 cells is taken first)", "ticks the failed move costs more, and as much again shared by the cells ahead");
+        Tuning.def("nav.blacklistS", 300, "todo 7b design, a guess", "seconds a bad stretch and the count of failed walks toward a goal are kept");
     }
 }

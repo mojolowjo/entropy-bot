@@ -25,7 +25,7 @@ public final class FakePriceWorld implements PriceWorld {
     java.nio.file.Path routesDir;
     public boolean hold;
     final ArrayDeque<Runnable> held = new ArrayDeque<>();
-    final List<String> debug = new ArrayList<>(), said = new ArrayList<>();
+    public final List<String> debug = new ArrayList<>(), said = new ArrayList<>();
     int contexts;
     /** todo 8: the running walk's count, off unless a test sets it. */
     public int offBlocks, offTicks;
@@ -45,7 +45,11 @@ public final class FakePriceWorld implements PriceWorld {
     @Override public Object world() { return world; }
     @Override public BlockView view() { return view; }
     @Override public BlockRules rules() { return made != null ? made : new BlockRules(config); }
-    @Override public void favour(io.github.mojolowjo.entropybot.nav.search.Favoring f) { favour.accept(f); }
+    @Override public void favour(io.github.mojolowjo.entropybot.nav.search.goals.Goal goal, io.github.mojolowjo.entropybot.nav.search.Favoring f) { favour.accept(f); bad.accept(goal, f); }
+    @Override public boolean ownWay(io.github.mojolowjo.entropybot.nav.search.goals.Goal goal) { return own.test(goal); }
+    /** todo 7b: what each goal's searches pay more for, and which goals have a way of their own. */
+    public java.util.function.BiConsumer<io.github.mojolowjo.entropybot.nav.search.goals.Goal, io.github.mojolowjo.entropybot.nav.search.Favoring> bad = (g, f) -> {};
+    public java.util.function.Predicate<io.github.mojolowjo.entropybot.nav.search.goals.Goal> own = g -> false;
     @Override public int offRouteBlocks() { return offBlocks; }
     @Override public int offRouteTicks() { return offTicks; }
     @Override public java.nio.file.Path routesDir() { return routesDir; }

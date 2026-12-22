@@ -120,6 +120,9 @@ final class LiveRoute {
         return f;
     }
 
+    /** todo 7b: the stretches where a walk to {@code goal} failed cost its searches more too (game thread, before the search). */
+    void avoid(Goal goal) { NavPricing.INSTANCE.badOn(goal, favoring); }
+
     private volatile AStarPathFinder finder;
     private volatile boolean cancelled;
 

@@ -65,8 +65,11 @@ public interface PriceWorld {
     /** The block rules a fresh context would get (the cells are classified with them). */
     BlockRules rules();
 
-    /** todo 2: the cells every search of this world pays more for (the walk's hazard cells), added to {@code f}; none by default. */
-    default void favour(io.github.mojolowjo.entropybot.nav.search.Favoring f) {}
+    /** todo 2 and 7b: what a search to {@code goal} pays more for (the walk's hazard cells, where a walk to it failed), added to {@code f}; none by default. */
+    default void favour(io.github.mojolowjo.entropybot.nav.search.goals.Goal goal, io.github.mojolowjo.entropybot.nav.search.Favoring f) {}
+
+    /** todo 7b: {@code goal} has a way of its own (a walk to it failed somewhere): no other goal's path and no stored route is its. */
+    default boolean ownWay(io.github.mojolowjo.entropybot.nav.search.goals.Goal goal) { return false; }
 
     /** todo 8: blocks beside its path within which the running walk's price goes on counting down (0: only on the path). */
     default int offRouteBlocks() { return 0; }

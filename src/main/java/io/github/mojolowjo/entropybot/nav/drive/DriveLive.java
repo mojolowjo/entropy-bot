@@ -535,6 +535,8 @@ public final class DriveLive {
         String how = kept != null ? "the priced path" : offer == null ? "" : "its own search: " + offer.why();
         long searchMs = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.searchMs"), failMs = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.searchFailMs");
         double plugReach = io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugReach"), plugTicks = io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugTicks") + io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugCost");
+        dry.avoid(ask.first());
+        if (plugged != null) plugged.avoid(ask.first());
         var g = goal;
         var st = ask.stand();
         var stamp = priced(ask) && !steerTrip ? NavPricing.INSTANCE.stamp() : null;    // the same hands as the price's search, or none
@@ -650,8 +652,9 @@ public final class DriveLive {
         var path = f.path();
         trip = trip.searched(f.stop(), f.best() == null ? null : new int[]{f.best().x, f.best().y, f.best().z});
         if (path == null || path.steps().isEmpty()) {
+            boolean noWayRound = NavPricing.INSTANCE.blocks(ask.first());
             Trip.Stage stage = Trip.noWay(f.stop(), f.floor());
-            String line = name + ": " + Trip.text(stage) + " (" + f.failed() + (f.floor() ? "" : ", the start cell holds no body")
+            String line = name + ": " + Trip.text(stage) + (noWayRound ? ", no way round the stretch that failed" : "") + " (" + f.failed() + (f.floor() ? "" : ", the start cell holds no body")
                     + (route.context.advisorFailure() == null ? "" : ", the guard's prices failed: " + route.context.advisorFailure())
                     + (f.best() == null ? "" : ", got as far as " + f.best()) + ", " + f.ms() + " ms) [failed]";
             String priced = NavPricing.INSTANCE.walks.noRoute(ask.first(), Minecraft.getInstance().level == null ? 0 : Minecraft.getInstance().level.getGameTime());
@@ -661,6 +664,9 @@ public final class DriveLive {
             say(line);
             return line;
         }
+        walkedCells = NavPricing.INSTANCE.watch(path);
+        String goes = NavPricing.INSTANCE.goes(ask.first(), path);
+        if (goes != null) say(name + ": " + goes);
         PlugPlan plugPlan = f.plug();
         if (f.own() != null) NavPricing.INSTANCE.walked(ask.first(), f.own().path(), f.own().along(), f.own().stamp());
         if (first && steerTrip) {
@@ -1095,7 +1101,7 @@ public final class DriveLive {
             letGo(mc);                                                         // review: the old hand wish, sprint and break end too
             LOG.info("[entropybot] nav failure (move failed, planning again {} of {}): {} - {}", retries, io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.retries"), trip.name(), why);
             say(act.ended() + " - planning again from here (" + retries + " of " + io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.retries") + ")");
-            if (priced(ask)) NavPricing.INSTANCE.moveFailed(ask.first(), why);
+            if (!badStretch(why) && priced(ask)) NavPricing.INSTANCE.moveFailed(ask.first(), why);
             plan(p, true, false);
             if (!pilot.driving()) {
                 letGo(mc);
@@ -1103,8 +1109,9 @@ public final class DriveLive {
             return;
         }
         if (act.ended() != null) {
-            if (!act.ok() && !Pilot.letGo(act.ended()) && priced(ask)) {
-                NavPricing.INSTANCE.moveFailed(ask.first(), act.ended().substring(Math.max(0, act.ended().indexOf(": ") + 2)));
+            if (!act.ok() && !Pilot.letGo(act.ended())) {
+                String why = act.ended().substring(Math.max(0, act.ended().indexOf(": ") + 2));
+                if (!badStretch(why) && priced(ask)) NavPricing.INSTANCE.moveFailed(ask.first(), why);
             }
             check.realEnded(act.ok() ? io.github.mojolowjo.entropybot.nav.check.CheckBook.Real.ARRIVED
                             : Pilot.letGo(act.ended()) ? io.github.mojolowjo.entropybot.nav.check.CheckBook.Real.UNKNOWN   // PR 6 review: not the route's fault
@@ -1117,6 +1124,15 @@ public final class DriveLive {
             return;
         }
         hands(mc, p, act.hand());
+    }
+
+    /** todo 7b: the route walked now, its cells read when it started (null: not kept). */
+    private io.github.mojolowjo.entropybot.nav.price.PathMemory.Path<io.github.mojolowjo.entropybot.nav.price.PathBuild.Seen> walkedCells;
+
+    /** todo 7b: the move that failed makes its stretch bad for this goal, when it was the route's fault. */
+    private boolean badStretch(String why) {
+        Pilot.Failed f = pilot.failed();
+        return f != null && NavPricing.INSTANCE.routeFailed(ask.first(), f.path(), walkedCells, f.index(), why);
     }
 
     private MoveDriver.Hand wish;

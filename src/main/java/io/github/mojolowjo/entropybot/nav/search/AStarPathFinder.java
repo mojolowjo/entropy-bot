@@ -125,6 +125,7 @@ public final class AStarPathFinder extends AbstractNodeCostSearch {
         int numNodes = 0;
         int numEmptyChunk = 0;
         boolean isFavoring = !favoring.isEmpty();
+        boolean adds = favoring.adds();
         boolean hasAdvisor = calcContext.advisor != null && calcContext.pricesMoves;
         int timeCheckInterval = 1 << 6;
         NavConfig.Search s = calcContext.config.search();
@@ -210,6 +211,13 @@ public final class AStarPathFinder extends AbstractNodeCostSearch {
                     if (actionCost >= ActionCosts.COST_INF) {
                         continue;
                     }
+                }
+                if (adds) { // todo 7b: a stretch where a walk to this goal failed
+                    double extra = favoring.extra(BetterBlockPos.longHash(currentNode.x, currentNode.y, currentNode.z), hashCode);
+                    if (extra == Double.POSITIVE_INFINITY) {
+                        continue;
+                    }
+                    actionCost += extra;
                 }
                 if (lavaCost > 0) { // fork (LavaWade): each lava cell the body ends in costs lavaCellCost
                     actionCost = MoveCost.lavaCharge(actionCost, lavaCost,

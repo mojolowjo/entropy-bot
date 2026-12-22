@@ -107,14 +107,14 @@ public final class PriceQueue implements IPricedPath {
         }
         limits = lim;
         memory.countdown(world.offRouteBlocks(), world.offRouteTicks());
-        if (!memory.hasKept(goal) && !memory.isRunning(goal) && !goal.isInGoal(start)) {
+        if (!memory.hasKept(goal) && !memory.isRunning(goal) && !goal.isInGoal(start) && !world.ownWay(goal)) {
             routes.fromRoute(goal, start, tick);                                // D11 build 2: a stored route becomes the kept path
         }
         if (!memory.hasKept(goal) && !memory.isRunning(goal) && !goal.isInGoal(start)) {
             // Entropy CPU item 3: a near goal's kept path the feet are on answers (SUFFIX); a near goal's running search is joined
             int radius = config.shareRadius();
-            if (radius > 0) {
-                java.util.function.BiPredicate<Goal, Goal> near = (a, b) -> near(a, b, radius);
+            if (radius > 0 && !world.ownWay(goal)) {
+                java.util.function.BiPredicate<Goal, Goal> near = (a, b) -> near(a, b, radius) && !world.ownWay(a) && !world.ownWay(b);
                 PathMemory.Share<Goal> s = memory.shareKept(goal, kept.now(goal, start, tick), lim, near);
                 if (s != null) {
                     answersShared++;
@@ -214,6 +214,27 @@ public final class PriceQueue implements IPricedPath {
         if (goal == null || !memory.dropFor(goal, "move failed: " + why)) return false;
         if (memory.isRunningGoal(goal)) searchedAgain(goal, "move failed: " + why);
         return true;
+    }
+
+    /**
+     * todo 7b: the stretches that are bad on the way to {@code goal} changed: its kept price goes; with {@code worse} a search
+     * still running without the new one ends too (its askers ask again). Game thread.
+     */
+    public void badStretch(Goal goal, String why, boolean worse) {
+        gameThread("badStretch");
+        if (worse) cancel(goal);
+        if (memory.dropFor(goal, "bad stretch: " + why) && memory.isRunningGoal(goal)) searchedAgain(goal, "bad stretch: " + why);
+    }
+
+    /** todo 7b: a route as it is about to be walked, its cells read now ({@link #changedAhead}). Game thread. */
+    public PathMemory.Path<Seen> watch(Path route) {
+        return PathBuild.build(List.of(route), List.of(new double[route.positions().size()]), List.of(PathBuild.snapshot(route, kept::read))).path();
+    }
+
+    /** What changed on {@code route} from move {@code index} on that the moves did not plan, or null (a cell not loaded is no change). Game thread. */
+    public String changedAhead(PathMemory.Path<Seen> route, int index) {
+        String c = route.changed(index, PathBuild.blocks(kept::read));
+        return c == null || c.startsWith(PathMemory.NOT_LOADED_MARK) ? null : c;
     }
 
     /** Off-baritone step 3: why the air of now does not cover the kept way from cell {@code index} on, or null. */
@@ -429,7 +450,7 @@ public final class PriceQueue implements IPricedPath {
      * (simplifyUnloadedYCoord), the previous segment favoured, the real start the feet when within one block on the same y.
      * The fork's Favoring also avoided mobs and spawners (settings avoidance, off by default): not here yet (no mob view).
      */
-    private AStarPathFinder createPathfinder(BetterBlockPos start, Goal goal, Path previous, SearchContext context) {
+    private AStarPathFinder createPathfinder(BetterBlockPos start, Goal goal, Goal asked, Path previous, SearchContext context) {
         Goal transformed = goal;
         if (config.simplifyUnloadedYCoord() && goal instanceof HasGoalPos rp) {
             BlockPos pos = rp.getGoalPos();
@@ -438,7 +459,7 @@ public final class PriceQueue implements IPricedPath {
             }
         }
         Favoring favoring = new Favoring(previous == null ? null : previous.positions(), context.config.search().backtrackCostFavoringCoefficient());
-        world.favour(favoring);
+        world.favour(asked, favoring);
         BetterBlockPos feet = world.feet();
         BetterBlockPos realStart = start;
         if (feet != null && feet.getY() == start.getY() && Math.abs(feet.getX() - start.getX()) <= 1 && Math.abs(feet.getZ() - start.getZ()) <= 1) {
@@ -459,7 +480,7 @@ public final class PriceQueue implements IPricedPath {
         r.context.startX = from.x;                 // todo 2: as LiveRoute.plan, no 4-air jump from where the body may be standing still
         r.context.startY = from.y;
         r.context.startZ = from.z;
-        AStarPathFinder finder = createPathfinder(from, searchGoal, previous, r.context);
+        AStarPathFinder finder = createPathfinder(from, searchGoal, r.goal, previous, r.context);
         finder.costQuery(r.join ? JOIN_NODES : Integer.MAX_VALUE, Double.POSITIVE_INFINITY); // no extra budget but a join's node cap
         boolean first = previous == null;
         // Entropy CPU item 2: price asks have their own limits; the walk's own searches keep NavConfig's timeouts
