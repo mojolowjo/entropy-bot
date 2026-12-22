@@ -40,6 +40,7 @@ class ForkPhotoFileTest {
     @Test void aDeadLineOrOneWithNoReasonFails() {
         assertTrue(assertThrows(AssertionError.class, () -> compare(List.of("d at 0 cost\t9\tr"), A, D)).getMessage().contains("take it out"));
         assertThrows(AssertionError.class, () -> ForkPhoto.changes(List.of("d at 0 cost\t9")));
+        assertThrows(AssertionError.class, () -> ForkPhoto.changes(List.of("d at 0 cost\t9\t(the fork: 3.0)")), "a printed difference pasted as it is");
     }
 
     @Test void moreOrFewerCasesFail() {

@@ -43,6 +43,9 @@ public final class ForkPhoto {
 
     static final Path RESOURCES = Path.of("src/test/resources/fork-photo");
 
+    /** Stands where the reason goes in a printed difference; never a reason itself. */
+    private static final String FORK_WAS = "(the fork:";
+
     /** Takes one row of answers after the other. */
     public interface Rows { void row(String key, List<String> answers) throws Exception; }
 
@@ -97,7 +100,7 @@ public final class ForkPhoto {
         for (String l : lines) {
             if (l.isBlank() || l.startsWith("#")) continue;
             String[] p = l.split("\t");
-            assertTrue(p.length == 3 && !p[2].isBlank(), "a changes line is where<TAB>our answer<TAB>reason: " + l);
+            assertTrue(p.length == 3 && !p[2].isBlank() && !p[2].startsWith(FORK_WAS), "a changes line is where<TAB>our answer<TAB>your reason: " + l);
             out.add(new Change(l, glob(p[0]), glob(p[1]), new boolean[1]));
         }
         return out;
@@ -163,7 +166,7 @@ public final class ForkPhoto {
                 continue;
             }
             n[2]++;
-            if (diffs.size() < 25) diffs.add(at + "\t" + cut(y, x) + "\t(the fork: " + cut(x, y) + ")");
+            if (diffs.size() < 25) diffs.add(at + "\t" + cut(y, x) + "\t" + FORK_WAS + " " + cut(x, y) + ")");
         }
     }
 
