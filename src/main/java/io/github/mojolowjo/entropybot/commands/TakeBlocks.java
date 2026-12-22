@@ -35,9 +35,11 @@ import org.slf4j.Logger;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
@@ -81,6 +83,9 @@ public final class TakeBlocks {
     private static final int DROP_WAIT = 20;                                   // game fact, about: a broken block's item is there and has fallen a block within a second
     private static final int PICK_TICKS = 12;                                  // game fact: an item can be picked up 10 ticks after it fell out
 
+    private static final double GO_R = 2.5, PICK_R = 1.5;                       // structural: a drop this near is fetched on the way; nearer, the game picks it up by itself
+    private static final int GAME_BREAK = 30;                                  // game fact: hardness times 30 over the tool's speed is a break in ticks
+
     private static TakeBlocks current;
 
     private final Job job;
@@ -93,6 +98,11 @@ public final class TakeBlocks {
     private final MineRules.VeinWatch watch = new MineRules.VeinWatch();
     private final Map<Long, Integer> tries = new HashMap<>();
     private final List<int[]> brokenAt = new ArrayList<>();
+    /** The drops it could not get: they count for nothing and are not tried again in this job. */
+    private final Set<Integer> leftDrops = new HashSet<>();
+    /** The cells the running walk was searched for with every place in sight of them. */
+    private List<int[]> sighted = List.of();
+    private boolean onTheWay;
     private State state = State.PICK;
     private End end;
     private String why;
@@ -177,7 +187,7 @@ public final class TakeBlocks {
         BlockPos q = new BlockPos(x, y, z);
         if (!level.isLoaded(q)) return null;
         if (!job.set().test(level.getBlockState(q))) return false;
-        return TakeFails.LIVE.why(dim, x, y, z) == null && allowed.test(new int[]{x, y, z});
+        return (job.mode() == TakePlan.Mode.TOP_DOWN || TakeFails.LIVE.why(dim, x, y, z) == null) && allowed.test(new int[]{x, y, z});   // a dig was asked for by its cells
     }
 
     /** The kinds of tools in the bag. */
@@ -200,7 +210,8 @@ public final class TakeBlocks {
         if (state != State.OVER) {
             try {
                 if (p.level() != level) finish(End.WORLD_GONE, "the world changed");
-                else if (!Core.INSTANCE.reflexes.hold()) tick(p, Core.INSTANCE.tick());
+                else if (Core.INSTANCE.reflexes.hold()) held();
+                else tick(p, Core.INSTANCE.tick());
             } catch (RuntimeException e) {
                 LOG.warn("[entropybot] take: {} failed", job.label(), e);
                 letGo("error");
@@ -209,6 +220,16 @@ public final class TakeBlocks {
         }
         if (state != State.OVER) return Car.Status.running(job.label() + ": " + status(p));
         return end == End.DONE ? Car.Status.done("ok: " + job.label() + ": " + why) : Car.Status.failed(job.label() + ": " + TakePlan.words(end) + ": " + why);
+    }
+
+    /** A danger move or a fight has the body: the button goes up, the clocks stand still. */
+    private void held() {
+        lastTick = Core.INSTANCE.tick();
+        watch.reset();
+        if (state == State.BREAK) {
+            DriveLive.INSTANCE.stopBreak("held");
+            state = State.PICK;
+        }
     }
 
     private String status(LocalPlayer p) {
@@ -282,13 +303,18 @@ public final class TakeBlocks {
         if (job.got() == null || job.mode() == TakePlan.Mode.TREE) return false;
         int n = got(p);
         if (n >= job.want()) return true;
-        for (ItemEntity e : items()) n += e.getItem().getCount();
+        if (job.drops() != null) for (ItemEntity e : items()) n += e.getItem().getCount();
         return n >= job.want();
     }
 
     private void pick(LocalPlayer p, long now) {
         if (plan.leftCount() == 0 || enough(p, now)) { toDrops(now); return; }
         if (now - lastBreak < DROP_WAIT && job.got() != null && job.mode() != TakePlan.Mode.TREE && got(p) + 1 >= job.want()) return;   // the last one's drop is not out yet
+        if ((job.mode() == TakePlan.Mode.VEIN || job.mode() == TakePlan.Mode.PATCH) && steady(p) && items().stream().anyMatch(i -> onTheWay(p, i))) {
+            toDrops(now);
+            onTheWay = true;
+            return;
+        }
         List<int[]> near = plan.left(Jobs.here(p));
         List<int[]> open = new ArrayList<>();
         Map<Long, String> barred = new HashMap<>();
@@ -310,7 +336,8 @@ public final class TakeBlocks {
     /** Why the cell may not be broken now, or null. */
     private String barred(LocalPlayer p, int[] c) {
         String t = noTool(p, c);
-        return t != null ? t : NavPricing.INSTANCE.noBreak(c[0], c[1], c[2]);
+        if (t != null || !level.getBlockState(new BlockPos(c[0], c[1], c[2])).getFluidState().isEmpty()) return t;   // a water plant: its water is there already
+        return NavPricing.INSTANCE.noBreak(c[0], c[1], c[2]);
     }
 
     private String noTool(LocalPlayer p, int[] c) {
@@ -341,11 +368,12 @@ public final class TakeBlocks {
 
     private void startBreak(LocalPlayer p, int[] c, long now) {
         target = c;
+        walk = null;                                                           // what a walk ended at says nothing about the next cell
         noSightSince = -1;
         BlockPos q = new BlockPos(c[0], c[1], c[2]);
         String no = DriveLive.INSTANCE.breakAt(q);
         if (no != null) {
-            if (no.contains("the guard refuses")) giveUp(c, End.NOT_ALLOWED, "the guard refuses this block");
+            if (no.contains("the guard refuses")) giveUp(c, End.NOT_ALLOWED, "the guard refuses this block", false);
             return;                                                            // Baritone lets go in a moment: again next tick
         }
         float per = level.getBlockState(q).getDestroyProgress(p, level, q);
@@ -361,7 +389,7 @@ public final class TakeBlocks {
             lastBreak = now;
             brokenAt.add(target);
             pick(p, now);                                                      // the next one at once
-        } else if (plan.has(target) && tries.merge(TakePlan.key(target), 1, Integer::sum) >= TRIES) giveUp(target, End.NO_PROGRESS, b.why());
+        } else if (plan.has(target) && tries.merge(TakePlan.key(target), 1, Integer::sum) >= TRIES) giveUp(target, End.NO_PROGRESS, b.why(), false);
     }
 
     private int[] nearest(LocalPlayer p) {
@@ -369,10 +397,12 @@ public final class TakeBlocks {
         return l.isEmpty() ? null : l.get(0);
     }
 
-    /** Gives a cell up; every step and the planner know it ({@link TakeFails}), but not for a way or a word that says nothing about the cell. */
-    private void giveUp(int[] c, End kind, String reason) {
+    private void giveUp(int[] c, End kind, String reason) { giveUp(c, kind, reason, kind != End.NOT_KNOWN); }
+
+    /** Gives a cell up; with {@code keep} every step and the planner know it ({@link TakeFails}): the reason is about the cell, not the moment. */
+    private void giveUp(int[] c, End kind, String reason, boolean keep) {
         plan.drop(c, kind, reason);
-        if (kind != End.NOT_KNOWN && !(job.mode() == TakePlan.Mode.TREE && kind == End.NO_WAY)) TakeFails.LIVE.put(dim, c, TakePlan.words(kind) + ": " + reason);
+        if (keep && !(job.mode() == TakePlan.Mode.TREE && kind == End.NO_WAY)) TakeFails.LIVE.put(dim, c, TakePlan.words(kind) + ": " + reason);
         LOG.info("[entropybot] take: {}: {} given up, {}: {}", job.label(), Jobs.fmt(c), TakePlan.words(kind), reason);
     }
 
@@ -393,6 +423,7 @@ public final class TakeBlocks {
         }
         List<int[]> to = open.subList(0, Math.min(oneOnly ? 1 : WALK_CELLS, open.size()));
         target = to.get(0);
+        sighted = to.subList(0, Math.min(REACH_CELLS, to.size()));
         walk = GoalWalk.start(p, walkAsk(to), job.label());
         state = State.WALK;
     }
@@ -407,7 +438,17 @@ public final class TakeBlocks {
             }
             goals.add(new GoalBesideBlock(q, holds(to.get(i))));
         }
-        return GoalWalk.Ask.to(goals.size() == 1 ? goals.get(0) : new GoalComposite(goals.toArray(new Goal[0]))).hands(true, job.places());
+        return GoalWalk.Ask.to(goals.size() == 1 ? goals.get(0) : new GoalComposite(goals.toArray(new Goal[0]))).hands(true, job.places()).work(workTicks(to.get(0)));
+    }
+
+    /** About how long the cell takes to break under water, in ticks: the breath the walk must leave for it when it ends there. */
+    private double workTicks(int[] c) {
+        LocalPlayer p = Minecraft.getInstance().player;
+        BlockPos q = new BlockPos(c[0], c[1], c[2]);
+        BlockState st = level.getBlockState(q);
+        float speed = 1;
+        for (ItemStack i : p.getInventory().items) speed = Math.max(speed, i.getDestroySpeed(st));
+        return Math.max(0, st.getDestroySpeed(level, q)) * GAME_BREAK / speed / p.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.SUBMERGED_MINING_SPEED);
     }
 
     /** Every place the bot can stand that has a side of the block in sight and in reach. */
@@ -441,7 +482,7 @@ public final class TakeBlocks {
 
     private void walkEnded(LocalPlayer p, long now) {
         switch (walk.again()) {
-            case WAIT -> { return; }
+            case WAIT -> { watch.reset(); return; }                             // a danger move has the body
             case START -> { walk = null; state = State.PICK; return; }
             case OVER -> { finish(End.STOPPED, walk.end().text()); return; }
             default -> { }
@@ -454,16 +495,13 @@ public final class TakeBlocks {
         if (steady(p)) for (int[] c : plan.left(Jobs.here(p))) if (barred(p, c) == null && !footing(p, c) && inSight(p, c)) { startBreak(p, c, now); return; }
         List<int[]> near = plan.left(Jobs.here(p));
         switch (e.kind()) {
-            case NO_WAY -> {                                                   // the search saw every way to each of them
-                int n = oneOnly ? 1 : Math.min(WALK_CELLS, near.size());
-                for (int[] c : near.subList(0, n)) giveUp(c, End.NO_WAY, e.why());
-            }
+            case NO_WAY -> { for (int[] c : sighted) if (plan.has(c)) giveUp(c, End.NO_WAY, e.why()); }   // the rest were asked for beside them only: next time
             case NOT_KNOWN -> {
                 if (oneOnly || near.size() == 1) giveUp(near.get(0), End.NOT_KNOWN, e.why());
                 else oneOnly = true;                                           // the search ran out: once more for the nearest alone
             }
             case WORLD_GONE -> finish(End.WORLD_GONE, e.why());
-            default -> { if (++walkTries >= TRIES) { walkTries = 0; giveUp(near.get(0), e.kind() == GoalWalk.Kind.NOT_ALLOWED ? End.NOT_ALLOWED : End.NO_PROGRESS, e.text()); } }
+            default -> { if (++walkTries >= TRIES) { walkTries = 0; giveUp(near.get(0), e.kind() == GoalWalk.Kind.NOT_ALLOWED ? End.NOT_ALLOWED : End.NO_PROGRESS, e.text(), false); } }
         }
     }
 
@@ -472,6 +510,7 @@ public final class TakeBlocks {
     private void toDrops(long now) {
         if (walk != null) { walk.cancel("the drops"); walk = null; }
         state = State.DROPS;
+        onTheWay = false;
         dropPlan = new DropPlan(now, Math.round(TPS * Tuning.get("take.dropMaxS")), DROP_WAIT);
         drop = null;
     }
@@ -485,10 +524,16 @@ public final class TakeBlocks {
         double r = Tuning.get("take.dropR");
         long age = Core.INSTANCE.tick() - start;
         for (var e : mc.level.entitiesForRendering()) {
-            if (!(e instanceof ItemEntity i) || !i.isAlive() || (job.drops() == null ? i.tickCount > age : !job.drops().test(i.getItem()))) continue;
+            if (!(e instanceof ItemEntity i) || !i.isAlive() || leftDrops.contains(i.getId()) || (job.drops() == null ? i.tickCount > age : !job.drops().test(i.getItem()))) continue;
             for (int[] c : at) if (Math.abs(c[0] + 0.5 - i.getX()) <= r && Math.abs(c[1] + 0.5 - i.getY()) <= r && Math.abs(c[2] + 0.5 - i.getZ()) <= r) { out.add(i); break; }
         }
         return out;
+    }
+
+    /** A drop near enough to fetch before the next block, and not so near that it comes by itself. */
+    private static boolean onTheWay(LocalPlayer p, ItemEntity i) {
+        double d = i.distanceTo(p);
+        return i.tickCount > PICK_TICKS && i.onGround() && d > PICK_R && d <= GO_R && fits(p, i.getItem());
     }
 
     private void drops(LocalPlayer p, long now) {
@@ -496,6 +541,7 @@ public final class TakeBlocks {
         Map<Integer, ItemEntity> lie = new HashMap<>();
         List<DropPlan.Drop> l = new ArrayList<>();
         for (ItemEntity i : items()) {
+            if (onTheWay && (drop == null || drop.id() != i.getId()) && !onTheWay(p, i)) continue;
             lie.put(i.getId(), i);
             l.add(new DropPlan.Drop(i.getId(), new int[]{i.getBlockX(), i.getBlockY(), i.getBlockZ()}, i.distanceTo(p), i.onGround() || i.isInWater(), fits(p, i.getItem())));
         }
@@ -503,7 +549,7 @@ public final class TakeBlocks {
             if (!lie.containsKey(drop.id())) { if (walk != null) walk.cancel("picked up"); drop = null; walk = null; }
             else if (!dropWalk(p, now)) return;
         }
-        var n = dropPlan.next(l, now, lastBreak);
+        var n = dropPlan.next(l, now, onTheWay ? Long.MIN_VALUE / 2 : lastBreak);
         switch (n.act()) {
             case WAIT -> { }
             case GO -> {
@@ -514,6 +560,7 @@ public final class TakeBlocks {
             case FULL -> finish(countMet(p) ? End.DONE : End.BAG_FULL, "bag full: " + n.why());
             case END -> {
                 if (n.why() != null) LOG.info("[entropybot] take: {}: drops: {}", job.label(), n.why());
+                if (!onTheWay) lie.values().forEach(i -> leftDrops.add(i.getId()));
                 over(p);
             }
         }
@@ -537,21 +584,26 @@ public final class TakeBlocks {
                 if (dropAt < 0) dropAt = now;
                 if (now - dropAt < PICK_TICKS) return false;
                 if (dropTry == 0) { dropTry = 1; goDrop(p); return false; }
-                dropPlan.leave(drop.id(), Jobs.fmt(drop.cell()) + ": stood at it, not picked up");
+                leave(Jobs.fmt(drop.cell()) + ": stood at it, not picked up");
             }
             case ENDED -> {
                 switch (walk.again()) {
-                    case WAIT -> { return false; }
+                    case WAIT -> { watch.reset(); return false; }
                     case START -> { goDrop(p); return false; }
                     default -> { }
                 }
                 if (dropTry < 2) { dropTry = 2; goDrop(p); return false; }     // structural: the last try
-                dropPlan.leave(drop.id(), Jobs.fmt(drop.cell()) + ": " + walk.end().text());
+                leave(Jobs.fmt(drop.cell()) + ": " + walk.end().text());
             }
         }
         drop = null;
         walk = null;
         return true;
+    }
+
+    private void leave(String why) {
+        dropPlan.leave(drop.id(), why);
+        leftDrops.add(drop.id());
     }
 
     /** The drops are done: back to the cells when the count is short and some are left, else the end. */

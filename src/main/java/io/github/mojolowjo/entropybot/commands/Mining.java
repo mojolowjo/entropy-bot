@@ -1516,6 +1516,8 @@ final class Mining {
         long deadline, startTick, lastAct = Long.MIN_VALUE / 2;
         /** The running take of the block here, null: none (or the per-ore phase). */
         TakeBlocks take;
+        /** the cells a take of this run gave up */
+        final Set<Long> skip = new java.util.HashSet<>();
         int[] anchor;
         final List<String> leases = new ArrayList<>();
         /** "mine iron" = any block of the family (deepslate or not); "mine iron_ore" = exactly that block. */
@@ -1681,6 +1683,7 @@ final class Mining {
         MineWater.start(job);
         job.onHold = () -> {
             j.held = true;
+            if (j.take != null) j.take.stop("held");
             j.heldBy = core.reflexes.reflex().name().toLowerCase();
             IBaritone b = Jobs.baritone();
             if (b != null) Jobs.cancel(b);
@@ -1744,7 +1747,9 @@ final class Mining {
      */
     private void takeNear(LocalPlayer p, MineRun r) {
         var st = r.block.defaultBlockState();
-        var allowed = TakeBlocks.allowed(commands, p.level());
+        if (r.take != null) for (var d : r.take.dropped()) r.skip.add(io.github.mojolowjo.entropybot.take.TakePlan.key(d.cell()));
+        var ok = TakeBlocks.allowed(commands, p.level());
+        java.util.function.Predicate<int[]> allowed = c -> !r.skip.contains(io.github.mojolowjo.entropybot.take.TakePlan.key(c)) && ok.test(c);
         int[] at = r.at != null ? r.at : TakeBlocks.nearest(p, java.util.Set.of(r.block), io.github.mojolowjo.entropybot.aa.Nearby.scanR(), allowed);
         r.take = null;
         if (at == null) return;
@@ -1837,6 +1842,9 @@ final class Mining {
         if (j.take != null && j.take.end() == null) return "wait";
         if (j.count > 0 && mineCount(p, j) >= j.count) return end(s, j, MineRules.doneText(j.target, gains(p, j), null));
         String was = j.take == null ? "none of it within " + io.github.mojolowjo.entropybot.aa.Nearby.scanR() + " blocks" : j.take.why();
+        var over = j.take == null ? null : j.take.end();
+        if (over == io.github.mojolowjo.entropybot.take.TakePlan.End.STOPPED || over == io.github.mojolowjo.entropybot.take.TakePlan.End.ERROR || over == io.github.mojolowjo.entropybot.take.TakePlan.End.WORLD_GONE)
+            return end(s, j, "stopped: " + was + ", mining " + sid(j) + gains(p, j));
         if (j.at == null) takeNear(p, j);
         else j.take = null;
         return j.take != null ? "wait" : mineEnd(s, p, j, "no more " + sid(j) + " in reach (" + was + ")");

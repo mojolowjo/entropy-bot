@@ -16,7 +16,9 @@ import io.github.mojolowjo.entropybot.nav.search.goals.Goal;
  *
  * Pure (JUnit: FrontDoorTest). Loader notes: none.
  */
-public record TripAsk(Goal goal, Goal stand, boolean breaks, boolean places, int[] to, int near, String name) {
+public record TripAsk(Goal goal, Goal stand, boolean breaks, boolean places, int[] to, int near, String name, double airWork) {
+    public TripAsk(Goal goal, Goal stand, boolean breaks, boolean places, int[] to, int near, String name) { this(goal, stand, breaks, places, to, near, name, 0); }
+
     /** "deposit: route to 10 64 0 near 2", "dig down: route to level y 16". */
     String label() {
         return (name != null ? name + ": " : "") + "route to " + (to == null ? String.valueOf(goal) : to[0] + " " + to[1] + " " + to[2]) + (near > 0 ? " near " + near : "");

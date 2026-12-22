@@ -318,7 +318,7 @@ public final class DriveLive {
         // gap jumps (m0j 2026-11-28: the gap lanes fell back to Baritone, which bridged them): our parkour, no mid-jump placing
         boolean parkour = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.parkour") != 0;
         boolean hands = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.hands") != 0;
-        String r = go(new TripAsk(ask.goal(), ask.stand(), ask.breaks() && hands, ask.places() && hands, ask.to(), ask.near(), ask.name()), parkour);
+        String r = go(new TripAsk(ask.goal(), ask.stand(), ask.breaks() && hands, ask.places() && hands, ask.to(), ask.near(), ask.name(), ask.airWork()), parkour);
         return trip != null && (trip.running() || trip.state() == Trip.State.ARRIVED) ? null : r;
     }
 
@@ -517,7 +517,7 @@ public final class DriveLive {
             return there;
         }
         // built here: they read the player, the guard's prices and the hazard cells
-        LiveRoute dry = LiveRoute.of(p, parkour, ask.breaks(), ask.places(), false);
+        LiveRoute dry = LiveRoute.of(p, parkour, ask.breaks(), ask.places(), false, ask.airWork());
         // todo 2: the walk goes the way its price found, while that is still kept from here; else it searches as before
         // (not after a failed move: the same kept path would run into the same move, review 1)
         var offer = !priced(ask) || retries > 0 ? null : NavPricing.INSTANCE.offer(ask.first());
@@ -528,7 +528,7 @@ public final class DriveLive {
         boolean plug = plugAllowed(p);
         if (kept != null && !(plug && wet(dry, kept)))
             return land(p, new Found(dry, WalkRules.endAt(kept, goal), "the priced path", "", null, true, null, null, null, 0), first);
-        LiveRoute plugged = plug ? LiveRoute.of(p, parkour, ask.breaks(), ask.places(), true) : null;
+        LiveRoute plugged = plug ? LiveRoute.of(p, parkour, ask.breaks(), ask.places(), true, ask.airWork()) : null;
         String how = kept != null ? "the priced path" : offer == null ? "" : "its own search: " + offer.why();
         long searchMs = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.searchMs"), failMs = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.searchFailMs");
         double plugReach = io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugReach"), plugTicks = io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugTicks") + io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugCost");
@@ -855,7 +855,7 @@ public final class DriveLive {
         BlockPos pos = new BlockPos(cell.x, cell.y, cell.z);
         BlockState st = mc.level.getBlockState(pos);
         BlockHitResult under = crosshair(p);
-        boolean empty = st.isAir() || st.canBeReplaced();
+        boolean empty = st.isAir() || st.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock;   // grass and snow can be broken, whatever may be placed into them
         Vec3 aim = empty ? null : visible(mc, p, pos);
         String refusal = null;
         if (!empty && aim == null) {

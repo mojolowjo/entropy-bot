@@ -138,7 +138,7 @@ public final class NavPricing {
         LocalPlayer p = Minecraft.getInstance().player;
         BetterBlockPos from = start();
         if (p == null || from == null) return null;
-        LiveRoute r = LiveRoute.of(p, Tuning.i("nav.parkour") != 0, true, true, false);
+        LiveRoute r = LiveRoute.of(p, Tuning.i("nav.parkour") != 0, true, true, false, 0);
         long ms = Tuning.i("nav.searchMs"), failMs = Tuning.i("nav.searchFailMs");
         return java.util.concurrent.CompletableFuture.supplyAsync(() -> {
             var a = r.plan(from, goal, ms, failMs);

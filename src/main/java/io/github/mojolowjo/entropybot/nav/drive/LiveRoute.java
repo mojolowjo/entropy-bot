@@ -83,13 +83,14 @@ final class LiveRoute {
      * Water plugging (m0j 2026-11-29): with {@code plug}, the search reads flowing water it could stop by plugging 1 or 2
      * holes as dry ({@code nav.plugSources}, {@code nav.plugCells}); the drivers and hands still see the world as it is.
      */
-    static LiveRoute of(LocalPlayer p, boolean parkour, boolean breaks, boolean places, boolean plug) {
+    static LiveRoute of(LocalPlayer p, boolean parkour, boolean breaks, boolean places, boolean plug, double airWork) {
         LiveBlockView view = new LiveBlockView((net.minecraft.client.multiplayer.ClientLevel) p.level());
         io.github.mojolowjo.entropybot.nav.world.PlugView pv = plug
                 ? new io.github.mojolowjo.entropybot.nav.world.PlugView(view, Tuning.i("nav.plugSources"), Tuning.i("nav.plugCells")) : null;
         // front door F2: the guard's prices (keep-out and danger boxes, protected blocks, lava) in our search, as in Baritone's
         SearchContext c = WalkRules.context(pv == null ? view : pv, body(p), p.getHealth(), new io.github.mojolowjo.entropybot.baritone.CostAdvisorHook.Ours(), parkour, breaks, places,
                 io.github.mojolowjo.entropybot.commands.AirLive.budget(p));
+        c.airWork = airWork;
         return new LiveRoute(view, c, pv);
     }
 

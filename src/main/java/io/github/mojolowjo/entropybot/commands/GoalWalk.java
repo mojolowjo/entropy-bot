@@ -50,7 +50,9 @@ public final class GoalWalk {
      * What is asked: the goal, the one it is priced with and searched first when that is another (null: the goal), the cell for
      * the lines (null: none), and whether the route may break and place blocks.
      */
-    public record Ask(Goal goal, Goal first, int[] to, boolean breaks, boolean places) {
+    public record Ask(Goal goal, Goal first, int[] to, boolean breaks, boolean places, double airWork) {
+        public Ask(Goal goal, Goal first, int[] to, boolean breaks, boolean places) { this(goal, first, to, breaks, places, 0); }
+
         /** Stand by the block at {@code c}. */
         public static Ask beside(BlockPos c) { return new Ask(new GoalGetToBlock(c), null, cell(c), true, true); }
 
@@ -76,7 +78,10 @@ public final class GoalWalk {
         public static Ask underSky(GoalUnderSky g) { return new Ask(g, null, null, true, true); }
 
         /** The same with breaking and placing as said. */
-        public Ask hands(boolean breaks, boolean places) { return new Ask(goal, first, to, breaks, places); }
+        public Ask hands(boolean breaks, boolean places) { return new Ask(goal, first, to, breaks, places, airWork); }
+
+        /** The same, with {@code ticks} of work at its end that needs the breath when that end is under water. */
+        public Ask work(double ticks) { return new Ask(goal, first, to, breaks, places, ticks); }
 
         private static int[] cell(BlockPos c) { return new int[]{c.getX(), c.getY(), c.getZ()}; }
     }
@@ -228,7 +233,7 @@ public final class GoalWalk {
                 waitMax = Math.max(waitMax, ms);
                 LOG.info("[entropybot] walk {}: Baritone let go after {} ms (hand-over waits: {}, {} ms in all, longest {} ms)", label, ms, waits, waitMs, waitMax);
             }
-            car.start(new TripAsk(ask.goal(), ask.first(), ask.breaks(), ask.places(), ask.to(), 0, label));
+            car.start(new TripAsk(ask.goal(), ask.first(), ask.breaks(), ask.places(), ask.to(), 0, label, ask.airWork()));
             tripNo = car.tripNo();                                             // a refusal is the trip's own failure, read below
         }
         if (car.tripNo() != tripNo) {
