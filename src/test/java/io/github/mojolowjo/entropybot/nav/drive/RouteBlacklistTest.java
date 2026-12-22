@@ -189,4 +189,11 @@ class RouteBlacklistTest {
         v.set(8, 64, 0, Blocks.STONE.defaultBlockState());
         assertNotNull(q.changedAhead(cells, at(p, 5)));
     }
+
+    @Test void aRoutesOwnBreaksArePlanned() {
+        v.set(8, 64, 0, Blocks.STONE.defaultBlockState()).set(8, 65, 0, Blocks.STONE.defaultBlockState());
+        v.fill(0, 64, 3, 0, 65, 3, Blocks.BEDROCK.defaultBlockState());
+        var cells = new PriceQueue(new FakePriceWorld(v, A), PriceConfig.defaults()).planned(search(G));
+        assertEquals(java.util.Set.of(new io.github.mojolowjo.entropybot.nav.price.PathMemory.Cell(8, 64, 0), new io.github.mojolowjo.entropybot.nav.price.PathMemory.Cell(8, 65, 0)), cells);
+    }
 }

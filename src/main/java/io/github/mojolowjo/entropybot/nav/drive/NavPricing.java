@@ -115,7 +115,8 @@ public final class NavPricing {
     /** A block changed: a kept path that needed it is dropped. */
     public void blockChanged(BlockPos pos, BlockState now) {
         if (!world.onGameThread()) return;
-        bad.blockChanged(pos.getX(), pos.getY(), pos.getZ());
+        PathMemory.Cell cell = io.github.mojolowjo.entropybot.nav.price.PathBuild.cell(pos);
+        if (!planned.contains(cell) && !plannedBefore.contains(cell)) bad.blockChanged(pos.getX(), pos.getY(), pos.getZ());
         if (queue == null || Minecraft.getInstance().player == null) return;
         try { queue.blockChanged(BetterBlockPos.from(pos), now); } catch (RuntimeException e) { Quiet.warn("NavPricing.blockChanged failed, the kept paths are checked at the next ask", e); }
     }
@@ -152,11 +153,19 @@ public final class NavPricing {
 
     private static long keepTicks() { return Math.round(Tuning.get("nav.blacklistS") * 20); }   // structural: seconds to ticks
 
+    /**
+     * What the walked route and the one before it break or place themselves: no news about a bad stretch (review: a dig that
+     * failed took its own bad stretch off again at the next try, and was never not taken).
+     */
+    private java.util.Set<PathMemory.Cell> planned = java.util.Set.of(), plannedBefore = java.util.Set.of();
+
     /** What a search to {@code goal} pays more for. */
     void badOn(Goal goal, Favoring f) { bad.price(goal, f); }
 
     /** The cells of a route as it starts to be walked, for {@link #routeFailed}; null: nav.blacklist 0. */
     PathMemory.Path<io.github.mojolowjo.entropybot.nav.price.PathBuild.Seen> watch(io.github.mojolowjo.entropybot.nav.search.Path route) {
+        plannedBefore = planned;
+        planned = blacklistOn() ? queue().planned(route) : java.util.Set.of();
         return blacklistOn() && !route.steps().isEmpty() ? queue().watch(route) : null;
     }
 
@@ -203,6 +212,7 @@ public final class NavPricing {
         BetterBlockPos from = start();
         if (p == null || from == null) return null;
         LiveRoute r = LiveRoute.of(p, Tuning.i("nav.parkour") != 0, true, true, false, 0);
+        r.avoid(goal);
         long ms = Tuning.i("nav.searchMs"), failMs = Tuning.i("nav.searchFailMs");
         return java.util.concurrent.CompletableFuture.supplyAsync(() -> {
             var a = r.plan(from, goal, ms, failMs);

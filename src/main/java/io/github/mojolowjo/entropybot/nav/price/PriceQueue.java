@@ -231,6 +231,17 @@ public final class PriceQueue implements IPricedPath {
         return PathBuild.build(List.of(route), List.of(new double[route.positions().size()]), List.of(PathBuild.snapshot(route, kept::read))).path();
     }
 
+    /** The cells {@code route}'s own moves have to break or place in as the world is now. Game thread. */
+    public java.util.Set<PathMemory.Cell> planned(Path route) {
+        java.util.Set<PathMemory.Cell> out = new java.util.HashSet<>();
+        for (var m : route.steps()) {
+            for (PathMemory.Cell c : PathBuild.breaks(m)) if ((kept.read(c).bits() & PathBuild.THROUGH) == 0) out.add(c);
+            PathMemory.Cell place = PathBuild.place(m);
+            if (place != null && (kept.read(place).bits() & PathBuild.ON) == 0) out.add(place);
+        }
+        return out;
+    }
+
     /** What changed on {@code route} from move {@code index} on that the moves did not plan, or null (a cell not loaded is no change). Game thread. */
     public String changedAhead(PathMemory.Path<Seen> route, int index) {
         String c = route.changed(index, PathBuild.blocks(kept::read));
