@@ -173,4 +173,16 @@ class GoalWalkTest {
         assertFalse(car.asked.breaks());
         assertTrue(car.asked.places());
     }
+
+    /** Step 7: a job held by a fight lets go of its walk; the fight's own walk, started the same tick, goes on. */
+    @Test void aJobThatLetsGoDoesNotEndTheFightsWalk() {
+        GoalWalk w = GoalWalk.own(GoalWalk.start(car, GoalWalk.Ask.level(5, 31, 30), "fight, to the cow"));
+        GoalWalk.cancelRunning("the step's walk is over");
+        assertEquals(GoalWalk.State.RUNNING, w.state());
+        w.cancel("in reach");
+        assertEquals(GoalWalk.Kind.STOPPED, w.end().kind());
+        GoalWalk d = down();
+        GoalWalk.cancelRunning("the step's walk is over");
+        assertEquals(GoalWalk.Kind.STOPPED, d.end().kind());
+    }
 }

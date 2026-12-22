@@ -249,7 +249,6 @@ drownRisk.riskK	4.0
 drownRisk.surfaceScan	32.0
 drownRisk.swimUp	2.0
 drownRisk.waterSlow	5.0
-engineProcess.errorsOff	5.0
 estimate.failedDigLevels	10.0
 estimate.freeDropLevels	3.0
 explore.retryS	20.0
@@ -468,7 +467,6 @@ monitor.silentS	45.0
 monitor.stallS	30.0
 moveRules.defaultDanger	4.0
 moveRules.outSlack	2.0
-moves.calcFails	20.0
 moves.climbS	30.0
 moves.ownerStaleS	2.0
 moves.pillarS	15.0
@@ -648,9 +646,7 @@ restore.putBack	0.0
 restoreArgs.maxRadius	64.0
 restorePlan.afterJob	24.0
 restorePlan.nowDefault	32.0
-restoreRun.breakMax	200.0
 restoreRun.checkTicks	6.0
-restoreRun.walkMax	1200.0
 run.weight	2.0
 runLedger.lowFood	6.0
 rungOptions.climbBlock	3.0

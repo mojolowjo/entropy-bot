@@ -25,7 +25,7 @@ import java.util.Map;
  * rm-final: the fishing step of the one Steps machine ({@code Step.Fish}), no tick loop of its own: {@link StepHands} asks
  * {@link #tick} every tick like any step, and the Steps machine owns the time limit, the end and the failure with its stage
  * (charged to the option by Failures). The cast and the reel are the item input on Baritone's look (the camera is
- * LookBehavior's target through Moves.lookAt, the rod comes to the hand through the hotbar); the walk to the water is one
+ * LookBehavior's target through JobHands.look, the rod comes to the hand through the hotbar); the walk to the water is one
  * walk of our nav to within casting distance of a water surface cell, no digging or placing. The bite flag is read
  * from the bobber's public {@code SynchedEntityData.getNonDefaultValues()} (DATA_BITING itself is private). Never runs a
  * cast while a reflex holds the bot (the air reflex, fights). Loader notes: vanilla Player.fishing / FishingHook /
@@ -153,13 +153,13 @@ final class FishStep {
                     return Car.Status.running("rod to hand");
                 }
                 if (!aimed) {                                         // turn first: the server uses the rotation it was last sent
-                    io.github.mojolowjo.entropybot.aa.moves.Moves.lookAt(new double[]{spot[0] + 0.5, spot[1] + 0.5, spot[2] + 0.5});     // Baritone's look
+                    io.github.mojolowjo.entropybot.aa.moves.JobHands.get().look(spot[0] + 0.5, spot[1] + 0.5, spot[2] + 0.5);     // Baritone's look
                     aimed = true;
                     nextAt = now + Tuning.l("fishing.aimTicks");
                     return Car.Status.running("aiming");
                 }
                 aimed = false;
-                io.github.mojolowjo.entropybot.aa.moves.Moves.lookAt(new double[]{spot[0] + 0.5, spot[1] + 0.5, spot[2] + 0.5});     // held through the cast tick
+                io.github.mojolowjo.entropybot.aa.moves.JobHands.get().look(spot[0] + 0.5, spot[1] + 0.5, spot[2] + 0.5);     // held through the cast tick
                 mc.gameMode.useItem(p, InteractionHand.MAIN_HAND);
                 castAt = now;
                 casts++;

@@ -123,6 +123,8 @@ public final class GoalWalk {
     private State state = State.RUNNING;
     private End end;
     private boolean saidWait;
+    /** A fight's or a pillar's walk: a job that lets go of its own walk does not end it. */
+    private boolean bodyOwn;
 
     private GoalWalk(Car car, Ask ask, String label) {
         this.car = car;
@@ -133,6 +135,14 @@ public final class GoalWalk {
 
     /** Starts the walk (the one running ends STOPPED). Read {@link #state()}; it is never null and never throws for a refusal. */
     public static GoalWalk start(LocalPlayer p, Ask ask, String label) { return start(LIVE, ask, label); }
+
+    /** The walk of a fight or a pillar (engine.OwnWalk): what holds the jobs is not ended by a job being held. */
+    public static GoalWalk startOwn(LocalPlayer p, Ask ask, String label) { return own(start(LIVE, ask, label)); }
+
+    static GoalWalk own(GoalWalk w) {
+        w.bodyOwn = true;
+        return w;
+    }
 
     static GoalWalk start(Car car, Ask ask, String label) {
         if (current != null) current.cancel("replaced by " + label);
@@ -152,10 +162,10 @@ public final class GoalWalk {
         return w != null && w.state() == State.RUNNING ? w : null;
     }
 
-    /** Ends the running walk, if any. */
+    /** Ends the running walk of a job or a step, if any; a fight's or a pillar's ends with it (Reflexes.stopAttack). */
     public static void cancelRunning(String why) {
         GoalWalk w = current;
-        if (w != null) w.cancel(why);
+        if (w != null && !w.bodyOwn) w.cancel(why);
     }
 
     public State state() {

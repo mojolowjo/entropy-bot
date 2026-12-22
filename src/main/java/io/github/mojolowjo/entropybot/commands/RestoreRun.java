@@ -2,10 +2,7 @@ package io.github.mojolowjo.entropybot.commands;
 
 import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 
-import io.github.mojolowjo.entropybot.Quiet;
 
-import baritone.api.IBaritone;
-import baritone.api.pathing.goals.GoalBlock;
 import com.mojang.logging.LogUtils;
 import io.github.mojolowjo.entropybot.clear.ClearGrid;
 import io.github.mojolowjo.entropybot.clear.LeaseSet;
@@ -31,15 +28,13 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * P1: one restore, stepped by {@link Jobs} every tick: the planned cells newest first, each walked to (Baritone with
- * breaking and placing off) when out of reach, then put back with the mod's own placement ({@link Clearing#placeAt} with
+ * P1: one restore, stepped by {@link Jobs} every tick: the planned cells newest first, each put back with the mod's own placement ({@link Clearing#placeAt} with
  * a restore lease: any guard mode, never in a protect box, only into air or water). A cell that is no longer empty is
  * dropped from the ledger (someone built there); a wet or occupied one, or one it can't reach, stays for "restore now".
  * Every cell that is not put back is a {@link RestorePlan.Left} the end line names.
  */
 final class RestoreRun {
     private static final Logger LOG = LogUtils.getLogger();
-    static long walkMax() { return Tuning.l("restoreRun.walkMax"); }
     static long checkTicks() { return io.github.mojolowjo.entropybot.aa.brain.GameClock.latencyTicks((int) Tuning.l("restoreRun.checkTicks")); }   // did the placed block stay (the server's answer): wall time at a raised client rate
 
     final List<RestorePlan.Action> queue;
@@ -52,7 +47,8 @@ final class RestoreRun {
 
     /** aa-litter: "restore placed" takes down the scaffold the bot left (breaks instead of places); {@code placed} counts breaks. */
     final boolean placedMode;
-    boolean breakStarted;
+    /** The block being taken down. */
+    private TakeBlocks take;
 
     RestoreRun(RestorePlan.Plan plan) {
         this(plan, false);
@@ -79,7 +75,7 @@ final class RestoreRun {
     void end() {
         if (ended) return;
         ended = true;
-        if (placedMode && breakStarted) try { Minecraft.getInstance().gameMode.stopDestroyBlock(); } catch (RuntimeException caught) { Quiet.warn("RestoreRun.end failed, carrying on with the fallback", caught); }
+        if (take != null) take.stop("the restore ended");
         leases.releaseAll();
     }
 
@@ -93,13 +89,7 @@ final class RestoreRun {
     private void skip(Ledger.Entry e, String why) {
         left.add(new RestorePlan.Left(e, why));
         LOG.info("[entropybot] restore: left {} {} {} ({})", e.x, e.y, e.z, why);
-        IBaritone b = Jobs.baritone();
-        if (b != null && "walking".equals(stage)) Jobs.cancel(b);
-        if (placedMode) {
-            if (breakStarted) try { Minecraft.getInstance().gameMode.stopDestroyBlock(); } catch (RuntimeException caught) { Quiet.warn("RestoreRun.skip failed, carrying on with the fallback", caught); }
-            breakStarted = false;
-            leases.releaseAll();
-        }
+        if (placedMode) leases.releaseAll();
         next();
     }
 
@@ -195,102 +185,47 @@ final class RestoreRun {
         }
     }
 
-    /** Seconds (ticks) one scaffold block may take to break. */
-    static long breakMax() { return Tuning.l("restoreRun.breakMax"); }
-
     /**
-     * aa-litter: one tick of taking a placed block down. Gone already = dropped from the ledger; out of reach = walk to
-     * a standing spot (the placing logic's); then the best tool, a one-cell force lease (the guard's break check runs in
-     * startDestroyBlock), look, click until it is air. Every block not taken down is a Left with its reason.
+     * aa-litter: one tick of taking a placed block down. Gone already = dropped from the ledger; else {@link TakeBlocks} takes
+     * that one block (off-baritone step 7: beside it, or dug to, by our nav) under a one-cell force lease. Every block not
+     * taken down is a Left with its reason.
      */
     private boolean stepPlaced(LocalPlayer p, long now) {
         Ledger.Entry e = queue.get(idx).entry();
-        Minecraft mc = Minecraft.getInstance();
-        Level level = mc.level;
+        if (take != null) {
+            var s = take.poll(p);
+            if (s.state() == io.github.mojolowjo.entropybot.aa.moves.Car.State.RUNNING) return false;
+            TakeBlocks t = take;
+            take = null;
+            if (t.taken() > 0) {
+                leases.releaseAll();
+                done(e);
+            } else skip(e, "couldn't take it down: " + io.github.mojolowjo.entropybot.take.TakePlan.words(t.end()) + ", " + t.why());
+            return false;
+        }
+        Level level = Minecraft.getInstance().level;
         BlockPos pos = new BlockPos(e.x, e.y, e.z);
         if (!level.isLoaded(pos)) {
             skip(e, "too far");
             return false;
         }
         BlockState st = level.getBlockState(pos);
-        if (st.isAir() || st.canBeReplaced()) {
-            if (breakStarted) placed++;                                      // my click took it down
+        // gone, or not the block I placed (the placement failed, or someone built there): not mine to break
+        if (st.isAir() || st.canBeReplaced() || !net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString().equals(e.block)) {
             RestoreLive.INSTANCE.drop(e);
-            breakStarted = false;
-            leases.releaseAll();
             next();
             return false;
         }
-        if (stage == null && !net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString().equals(e.block)) {
-            RestoreLive.INSTANCE.drop(e);                      // not the block I placed (the placement failed, or someone built there): not mine to break
-            next();
+        String le = leases.take("restore placed " + e.x + " " + e.y + " " + e.z, new io.github.mojolowjo.entropybot.clear.ClearBox(e.x, e.y, e.z, e.x, e.y, e.z), false, true);
+        if (le != null) {
+            skip(e, "couldn't break: " + le.replaceFirst("^error: ", ""));
             return false;
         }
-        if (stage == null) {
-            Clearing.LiveWorld w = new Clearing.LiveWorld();
-            w.set(p);
-            boolean reach = !p.getBoundingBox().intersects(new AABB(pos)) && p.getEyePosition().distanceTo(pos.getCenter()) <= 4.5;
-            if (reach) {
-                String le = leases.take("restore placed " + e.x + " " + e.y + " " + e.z, new io.github.mojolowjo.entropybot.clear.ClearBox(e.x, e.y, e.z, e.x, e.y, e.z), false, true);
-                if (le != null) {
-                    skip(e, "couldn't break: " + le.replaceFirst("^error: ", ""));
-                    return false;
-                }
-                try {
-                    var cw = w.cur;
-                    int i = io.github.mojolowjo.entropybot.clear.Tools.choose(cw.toolSlots(p, e.x, e.y, e.z), cw.needsCorrectTool(e.x, e.y, e.z), false, io.github.mojolowjo.entropybot.engine.Hotbar.toolOres());
-                    if (i >= 0) io.github.mojolowjo.entropybot.engine.Hotbar.toHand(mc, p, i);
-                } catch (RuntimeException ex) {
-                    LOG.debug("[entropybot] restore placed: tool pick failed: {}", ex.toString());
-                }
-                stage = "break";
-                stageTick = now;
-                breakStarted = false;
-            } else {
-                // Baritone picks the spot: a goal next to the block (GoalGetToBlock), no stand chooser here
-                IBaritone b = Jobs.baritone();
-                if (b == null) {
-                    skip(e, "couldn't reach: no Baritone");
-                    return false;
-                }
-                b.getCustomGoalProcess().setGoalAndPath(new baritone.api.pathing.goals.GoalGetToBlock(new BlockPos(e.x, e.y, e.z)));
-                stage = "walking";
-                stageTick = now;
-                return false;
-            }
-        }
-        switch (stage) {
-            case "walking" -> {
-                if (now - stageTick < 20) return false;
-                IBaritone b = Jobs.baritone();
-                if (b != null && !Jobs.idle(b)) {
-                    if (now - stageTick > walkMax()) skip(e, "couldn't reach");
-                    return false;
-                }
-                tries++;
-                if (tries > 2) {
-                    skip(e, "couldn't reach");
-                    return false;
-                }
-                stage = null;
-                return false;
-            }
-            case "break" -> {
-                if (now - stageTick > breakMax()) {
-                    skip(e, "couldn't break: it didn't break in 10 s");
-                    return false;
-                }
-                // backbone step 3 ("Baritone is the car"): Baritone's look, click and tool take it down (JobHands)
-                breakStarted = true;
-                var r = io.github.mojolowjo.entropybot.aa.moves.JobHands.get().dig(new int[]{e.x, e.y, e.z}, (int) breakMax(), "restore placed " + e.x + " " + e.y + " " + e.z);
-                if (r.failed()) skip(e, "couldn't break: " + r.why());
-                return false;
-            }
-            default -> {
-                stage = null;
-                return false;
-            }
-        }
+        io.github.mojolowjo.entropybot.take.TakeFails.LIVE.forget(Storage.dim(), new int[]{e.x, e.y, e.z});      // asked for by its cell: an earlier try does not count
+        var block = st.getBlock();
+        take = TakeBlocks.start(p, new TakeBlocks.Job(io.github.mojolowjo.entropybot.take.TakePlan.Mode.ONE, List.of(new int[]{e.x, e.y, e.z}), b -> b.getBlock() == block,
+                null, 1, null, false, false, "restore placed " + e.x + " " + e.y + " " + e.z), q -> true);     // the lease and the guard answer for this cell
+        return false;
     }
 
     private void done(Ledger.Entry e) {

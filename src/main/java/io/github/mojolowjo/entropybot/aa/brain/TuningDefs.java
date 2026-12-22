@@ -564,9 +564,7 @@ final class TuningDefs {
         // 0.39.z75 put-back off (owner 2026-10-25 19:40: "turn off putting back blocks I broke on the way for now")
         Tuning.def("restore.putBack", 0, "0.39.z75 put-back off (owner 2026-10-25 19:40)", "1: a job's end puts back the blocks it broke on the way (as before z75); 0: no put-back run starts, said once per job end");
         // restoreRun
-        Tuning.def("restoreRun.walkMax", 20 * 60, "rm-constants 0.39.u2 (was RestoreRun.WALK_MAX)", "the walk max of RestoreRun");
         Tuning.def("restoreRun.checkTicks", 6, "rm-constants 0.39.u2 (was RestoreRun.CHECK_TICKS)", "the check ticks of RestoreRun");
-        Tuning.def("restoreRun.breakMax", 20 * 10, "rm-constants 0.39.u2 (was RestoreRun.BREAK_MAX)", "Seconds (ticks) one scaffold block may take to break");
         // rimPlan
         // rungOptions
         Tuning.def("rungOptions.nothingSky", 8, "rm-constants 0.39.u2 (was RungOptions.NOTHING_SKY)", "S2 review (aa40b risk)");
@@ -798,7 +796,6 @@ final class TuningDefs {
         Tuning.def("dig.maxCells", 64, "off Baritone 0b (m0j 2026-12-22: big builds and digs stay out until wanted; the number of digCommands.forceBox)", "the most blocks one dig may take");
         Tuning.def("discovery.floorY", 58, "rm-constants 0.39.u2 (inline literal in Discovery)", "the lowest y (as -58) a discovery search digs to");
         Tuning.def("drownRisk.riskK", 4, "rm-constants 0.39.u2 (inline literal in DrownRisk)", "weight of the drown risk squared in the price");
-        Tuning.def("engineProcess.errorsOff", 5, "rm-constants 0.39.u2 (inline literal in EngineProcess)", "errors after which the engine process switches itself off");
         Tuning.def("exploreRules.endedNear", 4, "rm-constants 0.39.u2 (inline literal in ExploreRules)", "blocks from the start within which an explore counts as having ended where it started");
         Tuning.def("foodOptions.berryYieldK", 2.5, "rm-constants 0.39.u2 (inline literal in FoodOptions)", "berry energy per bush visit, in sweet berries");
         Tuning.def("foodOptions.fishPerTrip", 4, "rm-constants 0.39.u2 (inline literal in FoodOptions)", "fish one fishing trip brings");

@@ -670,7 +670,7 @@ public final class Seq {
         if (stage.equals("open")) {
             storage.lastOpened = null;       // not a chest: don't remember its contents as one
             lootBefore = Gui.totalItems(p);
-            io.github.mojolowjo.entropybot.aa.moves.Moves.lookAt(new double[]{c.getX(), c.getY(), c.getZ()});      // rm-execution: Baritone's look (never throws: JobHands logs)
+            io.github.mojolowjo.entropybot.aa.moves.JobHands.get().look(c.getX(), c.getY(), c.getZ());      // rm-execution: Baritone's look (never throws: JobHands logs)
             mc.gameMode.interact(p, c, net.minecraft.world.InteractionHand.MAIN_HAND);
             stage = "opening";
             stageTick = now();

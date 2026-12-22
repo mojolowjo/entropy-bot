@@ -4,7 +4,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 import io.github.mojolowjo.entropybot.baritone.BaritoneHook;
-import io.github.mojolowjo.entropybot.engine.EngineProcess;
 import io.github.mojolowjo.entropybot.engine.Reflexes;
 import io.github.mojolowjo.entropybot.events.EventRing;
 import io.github.mojolowjo.entropybot.guard.Guard;
@@ -28,13 +27,12 @@ public final class Core {
     public final EventRing events = new EventRing();
     public final Guard guard = Guard.INSTANCE;
     public final BaritoneHook baritone = new BaritoneHook();
-    public final EngineProcess engine = new EngineProcess();
     public final Knowledge knowledge = new Knowledge();
     public final Pois pois = new Pois();
     /** B7d (D3): the listed ores and the explored chunks (ores.json, explored.json; moved over from memory.json once). */
     public final io.github.mojolowjo.entropybot.cave.MineNotes mineNotes = new io.github.mojolowjo.entropybot.cave.MineNotes();
     public final io.github.mojolowjo.entropybot.engine.Reconnect reconnect = new io.github.mojolowjo.entropybot.engine.Reconnect(events);
-    public final Reflexes reflexes = new Reflexes(events, engine, knowledge);
+    public final Reflexes reflexes = new Reflexes(events, knowledge);
     public final io.github.mojolowjo.entropybot.commands.Commands commands = new io.github.mojolowjo.entropybot.commands.Commands(this);
     public final String token = UUID.randomUUID().toString();
     private volatile BotFiles files;
@@ -254,14 +252,14 @@ public final class Core {
                         io.github.mojolowjo.entropybot.guard.PolicyRuntime.LIVE ? "phase 1 (travel live)" : "phase 0 (shadow mode)");
                 events.push("job", "mod ready " + version(), null);
             }
-            if (!baritone.hooked() && tick % 20 == 0) baritone.tryHook(events, engine);
+            if (!baritone.hooked() && tick % 20 == 0) baritone.tryHook(events);
             if (baritone.hooked() && !advisorInstalled) {                               // mining plan phase 1: the cost hook, once
                 advisorInstalled = true;
                 io.github.mojolowjo.entropybot.baritone.CostAdvisorHook.install();
             }
             boolean ownerDrives = io.github.mojolowjo.entropybot.screen.DriveRuntime.INSTANCE.on();     // 0.39.z24: I drive pauses reflexes and window care
-            boolean navDrives = io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.driving();   // steering plan (m0j 2026-11-27): an aa nav go trip owns the body; the asked-for hands wait
-            if (!ownerDrives && !navDrives) try (var ds = io.github.mojolowjo.entropybot.aa.door.Door.scope(io.github.mojolowjo.entropybot.aa.door.Driver.REFLEX)) { reflexes.tick(tick); }     // AA_CLEANUP 2
+            boolean navDrives = io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.driving();   // steering plan (m0j 2026-11-27): a trip owns the body; the asked-for hands wait, unless it is their own walk
+            if (!ownerDrives && (!navDrives || reflexes.walking())) try (var ds = io.github.mojolowjo.entropybot.aa.door.Door.scope(io.github.mojolowjo.entropybot.aa.door.Driver.REFLEX)) { reflexes.tick(tick); }     // AA_CLEANUP 2
             if (lp) io.github.mojolowjo.entropybot.commands.LoadProbe.mark(1);
             io.github.mojolowjo.entropybot.commands.TrailRuntime.tick(tick);   // D4: the trail home is recorded from the feet; never throws
             io.github.mojolowjo.entropybot.commands.WalkProbe.tick(tick);      // 0.39.z54 B: one probe line a tick while a walk step runs (debug.walkProbe 1); never throws
@@ -341,7 +339,6 @@ public final class Core {
         if (commands.ready()) a.add("mystical");     // package E: infuse, upgrade, crystal batching     // package D: remembered furnace jobs, smelt mode, the planner fixes
         if (commands.fastRunning()) a.add("fast");          // package G: the 127.0.0.1 fast channel is up
         if (terrain != null) a.add("terrain");
-        if (baritone.engineRegistered() && !engine.disabled()) a.add("engine");
         if (baritone.hooked()) a.add("settings:fixed");
         return a;
     }

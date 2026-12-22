@@ -103,17 +103,12 @@ public final class StepRun {
         LOG.info("[entropybot] {}", w);
     }
 
-    /** Our own process that only holds the body still (a meal): Baritone drives nothing then. */
-    private static boolean holds(baritone.api.process.IBaritoneProcess p) {
-        return p instanceof io.github.mojolowjo.entropybot.engine.EngineProcess e && e.mode() == io.github.mojolowjo.entropybot.engine.EngineProcess.Mode.HOLD;
-    }
-
     /** Who moves the bot now: a trip of our nav, else Baritone while it paths or a process of its own is in control. */
     private static io.github.mojolowjo.entropybot.aa.moves.DriveCount.By driving() {
         if (io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.driving() || io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.breaking()) return io.github.mojolowjo.entropybot.aa.moves.DriveCount.By.NAV;
         try {
             var b = baritone.api.BaritoneAPI.getProvider().getPrimaryBaritone();
-            if (b != null && (b.getPathingBehavior().isPathing() || b.getPathingControlManager().mostRecentInControl().map(x -> x.isActive() && !holds(x)).orElse(false)))
+            if (b != null && (b.getPathingBehavior().isPathing() || b.getPathingControlManager().mostRecentInControl().map(x -> x.isActive()).orElse(false)))
                 return io.github.mojolowjo.entropybot.aa.moves.DriveCount.By.BARITONE;
         } catch (RuntimeException | LinkageError e) {
             io.github.mojolowjo.entropybot.Quiet.warn("StepRun.driving: Baritone could not be read, the tick is counted as neither", e);

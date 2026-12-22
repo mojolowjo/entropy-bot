@@ -1023,13 +1023,11 @@ public final class Clearing {
         }
 
         @Override public boolean walkIdle() {
-            IBaritone b = Jobs.baritone();
-            return b == null || Jobs.idle(b);
+            return GoalWalk.running() == null;      // over, not arrived: the run looks where the feet are, the reason is in the walk's line
         }
 
         @Override public void cancelWalk() {
-            IBaritone b = Jobs.baritone();
-            if (b != null) Jobs.cancel(b);
+            GoalWalk.cancelRunning("the clear's walk is over");
         }
 
         @Override public List<ClearRun.Drop> drops(ClearJob job) {

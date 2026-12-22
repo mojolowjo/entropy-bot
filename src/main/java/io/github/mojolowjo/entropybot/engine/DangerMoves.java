@@ -2,11 +2,13 @@ package io.github.mojolowjo.entropybot.engine;
 
 
 import com.mojang.logging.LogUtils;
-import io.github.mojolowjo.entropybot.aa.moves.BaritoneCar;
-import io.github.mojolowjo.entropybot.aa.moves.Moves;
+import io.github.mojolowjo.entropybot.commands.GoalWalk;
 import io.github.mojolowjo.entropybot.events.EventRing;
 import io.github.mojolowjo.entropybot.guard.Guard;
 import io.github.mojolowjo.entropybot.aa.brain.Tuning;
+import io.github.mojolowjo.entropybot.nav.drive.HeadTurn;
+import io.github.mojolowjo.entropybot.nav.search.goals.GoalBlock;
+import io.github.mojolowjo.entropybot.nav.search.goals.GoalLevel;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -32,8 +34,10 @@ import java.util.List;
  * <p>Off Baritone 0b (m0j 2026-12-22): the flee, the burrow, the dig-in and the danger facts are gone; nothing started
  * them since the task stack became the brain (the death line has its own way out, commands/DeathLineLive).
  *
- * <p>Loader notes: vanilla client reads plus {@code MultiPlayerGameMode.attack}; the climb is one Baritone goal through
- * {@link io.github.mojolowjo.entropybot.aa.moves.BaritoneCar}; the pure part is {@link Moves}.
+ * <p>Off Baritone 7: the way up is one walk of our nav ({@link OwnWalk}): to the cell straight above, or, when there is no way
+ * to it, to any cell of that height; what its end means is {@link #after}.
+ *
+ * <p>Loader notes: vanilla client reads plus {@code MultiPlayerGameMode.attack}.
  */
 public final class DangerMoves {
     private static final Logger LOG = LogUtils.getLogger();
@@ -42,18 +46,20 @@ public final class DangerMoves {
 
     static long calmTicks() { return Tuning.l("dangerMoves.calmTicks"); }
     static long maxTicks() { return Tuning.l("dangerMoves.maxTicks"); }
+    static long upTicks() { return Math.round(20 * Tuning.get("moves.pillarS")); }  // game fact: 20 game ticks per second
 
     private final EventRing events;
-    private final Moves moves;
+    private final OwnWalk walk;
+    private String doing = "";
     private Move move = Move.NONE;
     private long now, start, calmSince;
     private boolean holding;
     private BlockPos anchor;              // the cell it holds in (the pillar's top)
     private String failure;
 
-    DangerMoves(EventRing events, EngineProcess engine) {
+    DangerMoves(EventRing events, OwnWalk walk) {
         this.events = events;
-        this.moves = new Moves(new BaritoneCar(engine));
+        this.walk = walk;
     }
 
     /** Backbone step 2: the last way that failed ("burrow: gave up at ..."), once; null none. AaRuntime feeds it to AA. */
@@ -66,7 +72,6 @@ public final class DangerMoves {
     /** 0.38.b9 (review: a verb started a move with a stale clock and the first tick ended it): the client tick, every tick. */
     void time(long tick) {
         now = tick;
-        moves.clock(tick);      // 0.39.s7: the legs' clock too (a burrow 'timed out after 40 s' on its first tick)
     }
 
     public boolean active() { return move != Move.NONE; }
@@ -76,7 +81,7 @@ public final class DangerMoves {
     public String doing() {
         if (move == Move.NONE) return "none";
         String m = move.name().toLowerCase();
-        return holding ? m + " done, holding" : m + ": " + moves.why();
+        return holding ? m + " done, holding" : m + ": " + doing;
     }
 
     // ---- the verbs ----
@@ -98,8 +103,11 @@ public final class DangerMoves {
         for (int k = 0; k < up; k++)
             if (Guard.INSTANCE.placeRefused(mc.level, feet.above(k))) return "error: no placing at " + c(feet.above(k)) + " (an area rule): no pillar here";
         begin(Move.PILLAR, "pillaring " + up + " up");
-        anchor = feet.above(up);
-        moves.pillar(new int[]{feet.getX(), feet.getY(), feet.getZ()}, up);
+        BlockPos top = feet.above(up);
+        doing = "up to " + c(top);
+        // straight up when there is a way; else any cell that high (a ceiling or an area over this one)
+        walk.start(p, new GoalWalk.Ask(new GoalLevel(top.getY(), top.getY() + 1), new GoalBlock(top.getX(), top.getY(), top.getZ()),
+                new int[]{top.getX(), top.getY(), top.getZ()}, true, true), "pillar up");
         return "ok: pillaring " + up + " up";
     }
 
@@ -121,16 +129,16 @@ public final class DangerMoves {
     }
 
     private void begin(Move m, String line) {
-        if (move != Move.NONE) moves.cancel("replaced by " + m.name().toLowerCase());
+        if (move != Move.NONE) walk.stop("replaced by " + m.name().toLowerCase());
         move = m;
-        start = calmSince = now;
+        start = calmSince = now = io.github.mojolowjo.entropybot.Core.INSTANCE.tick();      // the own clock stood still while a walk drove
         holding = false;
         anchor = null;
         events.push("reflex", line, null);
         LOG.info("[entropybot] danger move: {}", line);
     }
 
-    /** Ends the move as done (got away, calm, held): Baritone back to the job. */
+    /** Ends the move as done (got away, calm, held): the body goes back to the job. */
     public void stop(String why) {
         end(why, false);
     }
@@ -152,7 +160,7 @@ public final class DangerMoves {
         move = Move.NONE;
         holding = false;
         anchor = null;
-        moves.release();
+        walk.stop("pillar: " + why);
     }
 
     // ---- the tick ----
@@ -164,13 +172,13 @@ public final class DangerMoves {
         try {
             Entity t = nearest(mc, p);
             if (t != null) calmSince = now;
-            if (now - start >= maxTicks()) { fail("gave up at " + move.name().toLowerCase() + " after " + maxTicks() / 20 + " s at " + c(p.blockPosition()) + " (" + moves.why() + ")"); return; }  // game fact: 20 game ticks per second
-            Moves.Phase ph = moves.tick(now);
-            if (ph == Moves.Phase.FAILED) { fail(moves.why()); return; }
-            boolean arrived = ph == Moves.Phase.ARRIVED;
-            if (!arrived) return;
+            if (now - start >= maxTicks()) { fail("gave up at " + move.name().toLowerCase() + " after " + maxTicks() / 20 + " s at " + c(p.blockPosition()) + " (" + doing + ")"); return; }  // game fact: 20 game ticks per second
             if (!holding) {
+                String a = after(walk.going(), walk.end(), now - start, upTicks());
+                if (a == null) return;
+                if (!a.isEmpty()) { fail("gave up " + doing + ": " + a); return; }
                 holding = true;
+                anchor = p.blockPosition();
                 calmSince = now;            // the hold starts its own calm wait
                 events.push("reflex", "pillared up, holding", null);
             }
@@ -183,6 +191,12 @@ public final class DangerMoves {
             LOG.warn("[entropybot] danger move {} failed: {}", move, e.toString());
             fail("error: " + e);
         }
+    }
+
+    /** The way up: null - it goes on; "" - up; else why it failed. */
+    static String after(boolean going, String end, long ticks, long max) {
+        if (going) return ticks > max ? "timed out after " + max / 20 + " s" : null;  // game fact: 20 game ticks per second
+        return end == null ? "" : end;
     }
 
     private void holdOn(Minecraft mc, LocalPlayer p, Entity t, String what) {
@@ -204,11 +218,11 @@ public final class DangerMoves {
         return best;
     }
 
-    /** The strike in the hold (Baritone has no combat): the look through Moves (LookBehavior), the hit by the game mode. */
+    /** The strike in the hold: our own head turn, the hit by the game mode. */
     private void hitInReach(Minecraft mc, LocalPlayer p, Entity t) {
         if (t == null || p.distanceTo(t) > ReflexRules.reach() || !Hostility.mayAttack(t)) return;
         Vec3 eye = t.getEyePosition();
-        BaritoneCar.face(eye);
+        HeadTurn.toward(p, eye.x, eye.y, eye.z);
         if (p.getAttackStrengthScale(0f) < 0.9f) return;  // game fact: a swing at 90% attack strength or more is a full hit
         mc.gameMode.attack(p, t);
         p.swing(InteractionHand.MAIN_HAND);

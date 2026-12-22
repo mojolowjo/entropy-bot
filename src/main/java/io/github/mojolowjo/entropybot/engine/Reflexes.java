@@ -4,14 +4,15 @@ import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 
 import io.github.mojolowjo.entropybot.Quiet;
 
-import baritone.api.BaritoneAPI;
-import baritone.api.IBaritone;
-import baritone.api.pathing.goals.GoalNear;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
+import io.github.mojolowjo.entropybot.commands.GoalWalk;
+import io.github.mojolowjo.entropybot.commands.HuntChase;
 import io.github.mojolowjo.entropybot.events.EventRing;
 import io.github.mojolowjo.entropybot.memory.Knowledge;
+import io.github.mojolowjo.entropybot.nav.drive.HeadTurn;
+import io.github.mojolowjo.entropybot.nav.search.goals.GoalNear;
 import io.github.mojolowjo.entropybot.threat.ThreatRuntime;
 
 import java.util.List;
@@ -41,10 +42,10 @@ import org.slf4j.Logger;
  * <li>the hands for what someone asked for: a forced attack ({@link #attack}, {@link #forceAttack}: the owner's verb,
  * AA's attack step) and a meal ({@link #eat}: the eat verb, AA's Eat step).</li>
  * </ul>
- * While one of those runs {@link #hold()} is true and the jobs hold still. Moving goes through {@link EngineProcess}.
+ * While one of those runs {@link #hold()} is true and the jobs hold still. Walking is one {@link OwnWalk} of our nav.
  * The class keeps its old name so its 30-odd callers need no change. Not pure (the game side); the rules it uses are
  * tested in ReflexRulesTest, HostileRulesTest and ReflexesGoneTest. Loader notes: vanilla LocalPlayer, entities,
- * MultiPlayerGameMode.attack/useItem, the use key; Baritone's GoalNear via EngineProcess.
+ * MultiPlayerGameMode.attack/useItem, the use key.
  */
 public final class Reflexes {
     private static final Logger LOG = LogUtils.getLogger();
@@ -66,7 +67,10 @@ public final class Reflexes {
     private record Threat(Entity e, double d, String id, boolean creeper, HostileRules.Kind kind) {}
 
     private final EventRing events;
-    private final EngineProcess engine;
+    /** The walk of the fight or the pillar; one at a time, as only one of them runs. */
+    private final OwnWalk walk = new OwnWalk();
+    /** The fight's walks to a mob that moves (the hunt's own rule). */
+    private HuntChase chase = new HuntChase();
     private long now;
     private boolean defence = true;
     private Reflex reflex = Reflex.NONE;
@@ -87,10 +91,9 @@ public final class Reflexes {
     /** The owner's pillar (engine.DangerMoves). */
     public final DangerMoves moves;
 
-    public Reflexes(EventRing events, EngineProcess engine, Knowledge knowledge) {
+    public Reflexes(EventRing events, Knowledge knowledge) {
         this.events = events;
-        this.engine = engine;
-        this.moves = new DangerMoves(events, engine);
+        this.moves = new DangerMoves(events, walk);
     }
 
     // ---- attack <entityId> | nearest (C1, 0.20.5): one forced fight through the same reflex loop ----
@@ -135,6 +138,7 @@ public final class Reflexes {
         if (d > forcedRange()) return "error: the " + name + " is " + Math.round(d) + " blocks away (" + (int) forcedRange() + " at most)";
         forcedId = e.getId();
         forcedName = name;
+        now = io.github.mojolowjo.entropybot.Core.INSTANCE.tick();                    // this clock stood still while a walk drove: the 30 s were over at once
         forcedUntil = now + forcedTicks();
         forcedAnyway = false;
         events.push("reflex", "attack " + name + " #" + forcedId, null);
@@ -146,6 +150,13 @@ public final class Reflexes {
     /** V1b: "stop" ends a forced attack too. */
     public void stopAttack() {
         moves.stop("stopped by the owner");       // AA_CLEANUP 4
+        forcedId = -1;
+        forcedAnyway = false;
+    }
+
+    /** The hunt has what it was for: only its own attack ends, never the owner's or a pillar. */
+    public void endAttack(int entityId) {
+        if (forcedId != entityId) return;
         forcedId = -1;
         forcedAnyway = false;
     }
@@ -164,6 +175,7 @@ public final class Reflexes {
         if (d > forcedRange()) return "error: the " + name + " is " + Math.round(d) + " blocks away (" + (int) forcedRange() + " at most)";
         forcedId = e.getId();
         forcedName = name;
+        now = io.github.mojolowjo.entropybot.Core.INSTANCE.tick();                    // this clock stood still while a walk drove: the 30 s were over at once
         forcedUntil = now + forcedTicks();
         forcedAnyway = true;
         events.push("reflex", "attack " + name + " #" + forcedId + " (rules: go)", null);
@@ -201,18 +213,20 @@ public final class Reflexes {
 
     public boolean hold() { return reflex != Reflex.NONE || moves.active(); }
 
+    /** Off-baritone step 7: the walk our nav drives now is the fight's or the pillar's, so they are ticked while it goes. */
+    public boolean walking() { return hold() && walk.going(); }
+
+    /** A trip of this name is the fight's or the pillar's own, not one that takes the body from them. */
+    public boolean owns(String trip) { return walk.owns(trip); }
+
     /**
-     * Steering S4: an owner's {@code aa nav go} takes over from an asked-for fight or meal or a danger move. It settles,
-     * its Baritone goal and danger move stop, and Core skips this tick until the trip ends. Returns what was running.
+     * Steering S4: another trip (an owner's {@code aa nav go}, the way up to air) takes over from an asked-for fight or meal
+     * or a danger move. It settles, its walk stops, and Core skips this tick until the trip ends. Returns what was running.
      */
     public String yieldToNav(String why) {
         String was = reflex().name().toLowerCase();
         settle(why);
         moves.stop(why);
-        try {
-            IBaritone b = BaritoneAPI.getProvider().getPrimaryBaritone();
-            if (b != null) b.getPathingBehavior().cancelEverything();
-        } catch (Throwable caught) { Quiet.warn("Reflexes.yieldToNav: Baritone's cancel failed, the trip may wait for it", caught); }
         return was;
     }
 
@@ -268,7 +282,6 @@ public final class Reflexes {
         }
         o.addProperty("urgent", urgent);
         o.addProperty("noFood", noFood);
-        o.addProperty("engine", engine.disabled() ? "off" : engine.mode().name().toLowerCase());
         try {
             o.add("threat", ThreatRuntime.INSTANCE.status());      // B2: grid ok|fallback, ms a second
         } catch (RuntimeException caught) { Quiet.warn("Reflexes.status failed, carrying on with the fallback", caught); }
@@ -330,6 +343,7 @@ public final class Reflexes {
         boolean hurt = now - hurtTick < ReflexRules.hurtTicks();
         ThreatRuntime.INSTANCE.tick(mc, p, now, hurt);     // B2: 1 Hz reach search
         if (moves.active()) {                               // AA's danger moves are AA's
+            if (reflex == Reflex.FIGHTING) chase = new HuntChase();      // the pillar took the fight's walk: it starts afresh after
             moves.tick(mc, p, now);
             return;
         }
@@ -353,12 +367,6 @@ public final class Reflexes {
             startEating(mc, p);
     }
 
-    /** Backbone step 4: the asked-for fight's look through Baritone's LookBehavior. */
-    private void look(Entity e) {
-        var v = e.getEyePosition();
-        io.github.mojolowjo.entropybot.aa.moves.BaritoneCar.face(v);
-    }
-
     /** Lets go of the use key the eat reflex holds (settle, the owner's stop). */
     public void releaseUse() { Minecraft.getInstance().options.keyUse.setDown(false); }
 
@@ -368,7 +376,8 @@ public final class Reflexes {
         reflex = Reflex.NONE;
         target = null;
         urgent = false;
-        engine.release();
+        chase = new HuntChase();
+        if (!moves.active()) walk.stop(why);
     }
 
     // ---- fighting (asked for) ----
@@ -386,17 +395,28 @@ public final class Reflexes {
 
     private void fight(Minecraft mc, LocalPlayer p, Threat t) {
         begin(Reflex.FIGHTING, mc, "fighting " + t.id);
-        holdWeapon(mc, p);
-        look(t.e);      // backbone step 4: LookBehavior (the strike itself stays the mod's input: Baritone has no combat)
         if (t.d <= ReflexRules.reach()) {
-            engine.hold();
+            walk.stop("the " + t.id + " is in reach");
+            chase.stop();
+            holdWeapon(mc, p);
+            var eye = t.e.getEyePosition();
+            HeadTurn.toward(p, eye.x, eye.y, eye.z);
             if (p.getAttackStrengthScale(0f) >= 0.9f && (Hostility.mayAttack(t.e) || forcedAllows(t.e))) {     // never a player or a pet (0.19.1)  // game fact: a swing at 90% attack strength or more is a full hit
                 mc.gameMode.attack(p, t.e);
                 p.swing(InteractionHand.MAIN_HAND);
             }
-        } else if (now % 20 == 0 || engine.mode() != EngineProcess.Mode.OVERRIDE) {  // structural: periodic cadence in ticks (20 ticks = 1 s)
-            // close the distance (skeletons shoot from range)
-            engine.override(new GoalNear(t.e.blockPosition(), 1));
+            return;
+        }
+        // close the distance (skeletons shoot from range); while it walks our nav has the head and the hand
+        switch (chase.next(t.e.getId(), new int[]{t.e.getBlockX(), t.e.getBlockY(), t.e.getBlockZ()}, walk.going(), walk.end())) {
+            case ASK -> walk.start(p, GoalWalk.Ask.to(new GoalNear(t.e.blockPosition(), chase.near())), "fight, to the " + t.id);
+            case SKIP -> {
+                forcedId = -1;
+                forcedAnyway = false;
+                whisper("gave up on the " + t.id + chase.words());
+                settle("could not get to the " + t.id + chase.words());
+            }
+            case GO_ON -> { }
         }
     }
 
@@ -461,7 +481,6 @@ public final class Reflexes {
         eatTicks = 0;
         bites = 0;
         eatStartFood = p.getFoodData().getFoodLevel();
-        engine.hold();
         events.push("reflex", "eating (food " + eatStartFood + "/20)", null);
     }
 

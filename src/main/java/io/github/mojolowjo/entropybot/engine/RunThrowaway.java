@@ -16,8 +16,7 @@ import java.util.List;
  * 0.39.z38 (rule 2: a process owns its throwaway list for its run): the mod's one door to Baritone's
  * {@code acceptableThrowawayItems} - the fork's {@code IBaritone.getRunThrowaway()} lease. The mod never writes the
  * setting. {@link #reserve} (0.39.z61, was z38's keep list): the run's counted reserves - a reserved item is placed only
- * while the bag holds more than the reserves need;
- * {@link #add} / {@link #end}: a danger leg's or pillar's extra blocks for its run.
+ * while the bag holds more than the reserves need.
  *
  * <p>Loader notes: Baritone API only; {@code getRunThrowaway()} is missing from the stock jar (LinkageError): logged
  * once per world with what is lost (hooks wired and loud), never silent. Client thread only. Never throws.
@@ -168,12 +167,6 @@ public final class RunThrowaway {
         return spareInBag(l, p);
     }
 
-    /** A run's extra throwaway items (the fork's lease; put back at {@link #end}). */
-    public static void add(Object run, List<Item> items) {
-        var l = lease("extra throwaway " + items.size() + " items");
-        if (l != null) l.add(run, items);
-    }
-
     /**
      * 0.39.z39 (owner 2026-10-23: placing on a walk is a price, not a ban; rule 1): Tuning {@code walk.placePenalty} to
      * the fork's walk lease, which holds it as Baritone's {@code blockPlacementPenalty} for each walk's run only and puts
@@ -183,11 +176,6 @@ public final class RunThrowaway {
     public static void walkPenalty() {
         var l = lease("walk placement penalty");
         if (l != null) l.walkPenalty(io.github.mojolowjo.entropybot.aa.brain.Tuning.get("walk.placePenalty"));
-    }
-
-    public static void end(Object run) {
-        var l = lease("end of a throwaway run");
-        if (l != null) l.end(run);
     }
 
     /**

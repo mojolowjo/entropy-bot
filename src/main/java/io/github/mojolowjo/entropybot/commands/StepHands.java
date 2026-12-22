@@ -1,7 +1,6 @@
 package io.github.mojolowjo.entropybot.commands;
 
 import baritone.api.IBaritone;
-import baritone.api.pathing.goals.GoalNear;
 import com.mojang.logging.LogUtils;
 import io.github.mojolowjo.entropybot.Core;
 import io.github.mojolowjo.entropybot.aa.moves.StepWait;
@@ -31,10 +30,10 @@ import java.util.Map;
  * (GoalNear when the step asks for it); a tree (blocks the game tags as logs), an ore's vein and any other block to
  * collect are {@link TakeBlocks}, on the blocks the game data names (logs: the
  * block tag; a collected item: the blocks whose loot gives it), with the count and placing on, counted in the bag; a hunt
- * walks with GoalNear to the animal and hands it to the strike input (the reflexes' fight loop); a build is the builder
+ * walks to the animal and hands it to the strike input (the reflexes' fight loop); a build is the builder
  * leg ({@code JobHands.build}); the item actions (craft, smelt, cook, scan) and the mine verb's per-ore and discovery
  * steps start their own job with one command and are followed through its request. Nothing here picks a stand spot, a
- * face or a click target. Loader notes: Baritone API (GoalNear, GoalXZ, BlockOptionalMetaLookup), vanilla
+ * face or a click target. Loader notes: Baritone API (its status lines), vanilla
  * registries, block tags; the loot book read on the integrated server. Client thread only. Never throws (a failure is a
  * FAILED status with its reason).
  */
@@ -57,6 +56,8 @@ public final class StepHands implements Steps.Hands {
     // the hunt
     private int huntTarget = -1, huntTicks;
     private int[] huntDrop;
+    /** Picking up what the last animal left (off-baritone step 7). */
+    private TakeBlocks huntPick;
     private boolean huntArrived, huntVisited;
     /** Off-baritone 2g: the animal (or the place) the hunt's walk goes to, and when it is asked again. */
     private HuntChase chase = new HuntChase();
@@ -528,8 +529,7 @@ public final class StepHands implements Steps.Hands {
             }
             if (step instanceof Step.HuntAt) {
                 Core.INSTANCE.reflexes.stopAttack();
-                IBaritone b = Jobs.baritone();
-                if (b != null) Jobs.cancel(b);
+                if (huntPick != null) huntPick.stop(why);
             }
             if (step instanceof Step.Build || step instanceof Step.PlaceNear) io.github.mojolowjo.entropybot.aa.moves.JobHands.get().stop(why);
             if (step instanceof Step.Cave && caving != null) {
@@ -585,6 +585,7 @@ public final class StepHands implements Steps.Hands {
         huntTarget = -1;
         huntTicks = 0;
         huntDrop = null;
+        huntPick = null;
         huntArrived = false;
         huntVisited = false;
         chase = new HuntChase();
@@ -2536,12 +2537,13 @@ public final class StepHands implements Steps.Hands {
 
     private Car.Status huntStatus(LocalPlayer p, Step.HuntAt h) {
         int got = count(p) - startCount;
-        IBaritone b = Jobs.baritone();
         if (got >= want) {
-            if (b != null) Jobs.cancel(b);
+            if (huntPick != null) huntPick.stop("got what the hunt was for");
+            if (goalWalk != null) goalWalk.cancel("got what the hunt was for");
+            if (huntTarget >= 0) Core.INSTANCE.reflexes.endAttack(huntTarget);
             return Car.Status.done("ok: hunted " + got + " " + countIds.get(0).replaceFirst("^minecraft:", ""));
         }
-        if (++huntTicks % 10 != 0) return Car.Status.running(huntWhy == null ? step.text() : huntWhy);  // structural: periodic cadence in ticks (20 ticks = 1 s)
+        if (huntPick == null && ++huntTicks % 10 != 0) return Car.Status.running(huntWhy == null ? step.text() : huntWhy);  // structural: periodic cadence in ticks (20 ticks = 1 s)
         var refl = Core.INSTANCE.reflexes;
         Minecraft mc = Minecraft.getInstance();
         if (refl.forcing()) {                                        // the strike runs on the animal: follow its spot
@@ -2554,13 +2556,24 @@ public final class StepHands implements Steps.Hands {
             // the last one died or got away: walk over where it was for the drops (one goal)
             Entity old = mc.level.getEntity(huntTarget);
             huntTarget = -1;
-            if ((old == null || !old.isAlive()) && huntDrop != null && b != null) {
-                b.getCustomGoalProcess().setGoalAndPath(new GoalNear(new BlockPos(huntDrop[0], huntDrop[1], huntDrop[2]), 0));
+            if ((old == null || !old.isAlive()) && huntDrop != null) {
+                String id = countIds.get(0);
+                huntPick = TakeBlocks.pickUp(p, huntDrop, st -> id.equals(BuiltInRegistries.ITEM.getKey(st.getItem()).toString()), "the hunt's drops");
                 huntDrop = null;
-                return Car.Status.running(huntWhy = "picking up the drops");
             }
         }
-        if (b != null && b.getCustomGoalProcess().isActive() && huntWhy != null && huntWhy.startsWith("picking")) return Car.Status.running(huntWhy);
+        if (huntPick != null) {
+            Car.Status s = huntPick.poll(p);
+            if (s.state() == Car.State.RUNNING) return Car.Status.running(huntWhy = "picking up the drops");
+            LOG.info("[entropybot] steps: hunt: the drops: {}", huntPick.why());      // what it could not get is said; the count decides whether another animal is needed
+            boolean stopped = huntPick.end() == TakePlan.End.STOPPED;
+            String why = huntPick.why();
+            boolean full = huntPick.end() == TakePlan.End.BAG_FULL;
+            huntPick = null;
+            if (stopped) return Car.Status.failed("hunt: " + got + " of " + want + " - picking up the drops was stopped: " + why);
+            if (full) return Car.Status.failed("hunt: " + got + " of " + want + " - " + why);
+            return Car.Status.running(huntWhy = "picked up what the last one left");
+        }
         double atR = Tuning.get("steps.huntAtR"), reach = Tuning.get("steps.huntReach");
         Entity best = null, chased = null;
         double bestD = Double.MAX_VALUE;
@@ -2613,7 +2626,6 @@ public final class StepHands implements Steps.Hands {
         if (goalWalk != null) goalWalk.cancel("the " + name + " is in reach");
         goalWalk = null;
         chase.stop();
-        if (b != null && b.getCustomGoalProcess().isActive()) Jobs.cancel(b);
         String r = refl.forceAttack(best, name);
         huntTarget = best.getId();
         huntDrop = new int[]{best.getBlockX(), best.getBlockY(), best.getBlockZ()};

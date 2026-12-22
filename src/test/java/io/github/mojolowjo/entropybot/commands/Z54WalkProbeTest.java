@@ -60,7 +60,7 @@ class Z54WalkProbeTest {
                 true, true, new int[]{-34, 70, -55}, new int[]{-31, 40, -52}, 12, 80, false, "kept", new int[]{2, 1}, "kept path offered",
                 "MovementDownward", "breaks 1 places 0 (planned: breaks 1, place no)", "TRAVEL", false).line();
         assertTrue(l.startsWith("t=1200 feet -34 70 -55 | step to y 16 (priced path) | goal GoalGetToBlock"), l);
-        assertTrue(l.contains("| in control Custom Goal | custom goal active true"), l);
+        assertTrue(l.contains("| in control Custom Goal | our walk true"), l);
         assertTrue(l.contains("| path -34 70 -55 -> -31 40 -52 at 12/80 | calc none"), l);
         assertTrue(l.contains("| origin kept (offered 2, taken 1; walk start: kept path offered)"), l);
         assertTrue(l.contains("| move MovementDownward breaks 1 places 0 (planned: breaks 1, place no) | intent TRAVEL | reflex hold false"), l);
