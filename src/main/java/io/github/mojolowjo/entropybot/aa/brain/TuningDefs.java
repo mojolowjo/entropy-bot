@@ -119,6 +119,8 @@ final class TuningDefs {
         Tuning.def("nearby.scanR", 32, "simple-tools 0.39.w1", "rings of CHUNKS round the bot the scan of the loaded chunks looks in (it always was chunks, not blocks): the bot's own chunk is the first, so 32 reaches 31 chunks out");
         Tuning.def("nearby.useStationsS", 30, "STRUCTURE_BLOCKS 0.39.z26 fix (5)", "seconds off a station's walk price when it stands in a use-stations area (a price, not a sort: a far one still loses to one at hand)");
         Tuning.def("nearby.scanMax", 64, "simple-tools 0.39.w1", "most blocks one scan returns for the nearby fact, the nearest chunks first");
+        Tuning.def("nearby.slowScanMs", 5, "off-baritone 9a (a 20.7 ms scan with no known cause, 2026-12-22)", "a scan of the loaded chunks that takes this many milliseconds or more gets a log line");
+        Tuning.def("nearby.slowScanEveryS", 10, "off-baritone 9a", "seconds between two slow-scan log lines");
         Tuning.def("nearby.maxChecks", 24, "simple-tools 0.39.w1", "scanned blocks checked (nearest first) for leaves, the policy and the tier before the nearby fact falls back to the sightings");
         Tuning.def("nearby.leafReach", 2, "simple-tools 0.39.w1", "blocks above or beside a log a leaf block must be within for the log to count as a tree");
         Tuning.def("nearby.cacheMs", 3000, "simple-tools 0.39.w1", "milliseconds a nearby answer is reused while the bot stays near where it was asked");
