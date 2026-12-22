@@ -73,6 +73,8 @@ public final class StepRun {
         countDriver();
         try (var d = io.github.mojolowjo.entropybot.aa.door.Door.scope(driver)) {
             AirLive.tick(steps, driving());                                    // off-baritone step 3: air, whoever drives
+            var me = Minecraft.getInstance().player;
+            if (me != null && Core.INSTANCE.tick() % io.github.mojolowjo.entropybot.aa.brain.GameTimes.TPS == 0) TakeBlocks.lookAtTools(me);
             if (!steps.running()) return;
             Steps.Phase ph = steps.tick(Core.INSTANCE.tick());
             if (ph != Steps.Phase.RUNNING) ended();

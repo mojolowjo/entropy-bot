@@ -6350,7 +6350,7 @@ public final class NeedChain {
                 if (c.pickItem != null && tierOf(gives, sp) >= 1 && !sp.isCovered()) c.pickWorn += buriedN;
                 c.note(() -> "vein " + sp.x() + " " + sp.y() + " " + sp.z() + ": " + sp.open() + " of " + sp.count() + " blocks exposed, " + buriedN + " charged a cover break of "
                         + shw(DIG_DOWN_BLOCK) + " (" + s(oneCover) + " each) = " + s(extra));
-            } else if (!log && sp.count() > 1 && sp.open() == Spot.OPEN_UNKNOWN && Tuning.i("collect.veinKeepsGoing") != 0 && sp.block() != null && ItemWorth.hasTag(sp.block(), "c:ores")) {
+            } else if (!log && sp.count() > 1 && sp.open() == Spot.OPEN_UNKNOWN && sp.block() != null && ItemWorth.hasTag(sp.block(), "c:ores")) {
                 c.note(() -> "vein " + sp.x() + " " + sp.y() + " " + sp.z() + ": how many of its " + sp.count() + " blocks are exposed is not known, no cover charged (rule 15)");
             }
             // 0.39.z74 item 1 (run AC 16:51:46: "stick 5 m: 11.9 s" won over "stick from #planks: 28.6 s"; the leaves gave 1 stick
@@ -6863,10 +6863,10 @@ public final class NeedChain {
 
     /**
      * todo 11: the blocks of a vein's take that have no open face (the exposed ones taken first), each charged a cover
-     * break; 0: not a vein, its exposure not read (OPEN_UNKNOWN), or {@code collect.veinKeepsGoing 0}.
+     * break; 0: not a vein, or its exposure not read (OPEN_UNKNOWN).
      */
     static int buriedOf(Spot sp, int take, boolean log) {
-        if (log || sp.open() < 0 || sp.count() <= 0 || Tuning.i("collect.veinKeepsGoing") == 0) return 0;
+        if (log || sp.open() < 0 || sp.count() <= 0) return 0;
         // review: a covered spot's own block is reached by its digTo, already priced - not charged twice
         return Math.max(0, take - sp.open() - (sp.isCovered() ? 1 : 0));
     }

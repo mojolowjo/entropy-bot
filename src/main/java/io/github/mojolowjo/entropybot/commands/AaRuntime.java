@@ -2523,7 +2523,6 @@ public final class AaRuntime implements JobPort {
             fastEndSeen = -1;                            // review 4: no end held from an earlier task
             LocalPlayer sp = Minecraft.getInstance().player;
             typedStartAt = sp == null ? null : Jobs.here(sp);
-            io.github.mojolowjo.entropybot.aa.moves.VeinRounds.LIVE.clear();   // todo 11: a vein's rounds are counted per order
             // reserves-once (b) / job-review-leftovers (4): typedStartBag is the one store of the bag at the task's first start;
             // keptFromUse reads the run's own kept amounts at its start from it (Goals.keptForRun with the start bag)
         }

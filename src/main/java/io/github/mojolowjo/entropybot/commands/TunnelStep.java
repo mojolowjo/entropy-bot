@@ -193,7 +193,7 @@ final class TunnelStep {
         for (var hit : pass.nearest(s.dim, id -> true, me[0], me[1], me[2], Step.Collect.MINE_SIGHT, 8, (x, y, z) -> Mining.fairOk(s.dim, x, y, z))) {   // structural: a page of hits
             if (hit.family() == null || !KnownOre.family(hit.id(), s.fam)) continue;
             s.oreSeen.add(Tunnel.key(hit.x(), hit.y(), hit.z()));
-            if (ore != null || s.veinFailed.contains(Tunnel.key(hit.x(), hit.y(), hit.z()))) continue;   // its vein failed with the ore still there: left out (rule 7)
+            if (ore != null || TakeBlocks.gaveUp(s.dim, new int[]{hit.x(), hit.y(), hit.z()}) || s.veinFailed.contains(Tunnel.key(hit.x(), hit.y(), hit.z()))) continue;   // its vein failed with the ore still there: left out (rule 7)
             int[] cell = {hit.x(), hit.y(), hit.z()};
             for (int[] c : io.github.mojolowjo.entropybot.cave.MineRules.vein(cell, n -> {
                 BlockPos q = new BlockPos(n[0], n[1], n[2]);
@@ -262,7 +262,7 @@ final class TunnelStep {
                 Jobs.cancel(b);
                 s.vein = new VeinMine(oreVein, "tunnel: mine " + s.fam + " at " + Jobs.fmt(ore));
                 s.veinCells = oreCells;
-                String bad = s.vein.begin(lv);
+                String bad = s.vein.begin(p);
                 if (bad != null) {
                     s.vein = null;
                     s.veinCells = null;

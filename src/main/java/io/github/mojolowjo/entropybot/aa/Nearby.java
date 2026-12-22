@@ -665,10 +665,6 @@ public final class Nearby {
     /** One candidate under the exposed-face rule: true when it counts; a buried or not-loaded ore is counted in its map. */
     private static boolean counts(Scan s, String id, int x, int y, int z, java.util.Map<String, Integer> buried, java.util.Map<String, Integer> unloaded) {
         if (!exposureRuled(id)) return true;
-        // todo 11 (coal game 2026-12-17): a cell the store marked covered (a vein's next block behind stone, Baritone's mine
-        // saw none) is a known source whose cover withCover prices as a dig to it - or refuses, counted there with its reason
-        String vm = s.coveredMark(x, y, z);
-        if (vm != null && vm.startsWith(io.github.mojolowjo.entropybot.aa.moves.CollectHand.VEIN_MARK)) return true;
         Boolean e = exposed(s, x, y, z);
         if (Boolean.TRUE.equals(e)) return true;
         (e == null ? unloaded : buried).merge(id, 1, Integer::sum);
@@ -782,8 +778,6 @@ public final class Nearby {
             // that depth (NeedChain.coverS, the band's per-level price); past the world's height the cover is not known
             if (d > WORLD_HEIGHT) return sp;
         }
-        // todo 11 review: a vein's next block whose column was dug open (the dig ran, the collect not yet): exposed now
-        if (d == 0 && mark != null && mark.startsWith(io.github.mojolowjo.entropybot.aa.moves.CollectHand.VEIN_MARK)) return sp.covered(0, null);
         if (d == 0) {
             if (buried != null) buried.merge(sp.block() + MARKED_OPEN + " (" + mark + ")", 1, Integer::sum);
             return null;

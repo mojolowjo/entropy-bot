@@ -454,9 +454,7 @@ final class NearbyLive {
                 BlockPos q = new BlockPos(x, y, z);
                 if (!mc.level.isLoaded(q)) return false;
                 var st = mc.level.getBlockState(q);
-                boolean ore = io.github.mojolowjo.entropybot.cave.OreSpec.oreId(BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString())
-                        || st.is(net.neoforged.neoforge.common.Tags.Blocks.ORES);      // the ore pass's own test (McChunkReader)
-                return !ore || Mining.fairOk(adim, x, y, z);
+                return !TakeBlocks.isOre(st) || Mining.fairOk(adim, x, y, z);
             }
             @Override public boolean leavesNear(int x, int y, int z, int reach) {
                 BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
@@ -466,7 +464,10 @@ final class NearbyLive {
                 }
                 return false;
             }
-            @Override public boolean allowed(int x, int y, int z) { return c.workAllowed(adim, x, y, z); }
+            // off-baritone step 4: a cell a take gave up is no source until something near it, or the tools, change (TakeFails)
+            @Override public boolean allowed(int x, int y, int z) {
+                return c.workAllowed(adim, x, y, z) && io.github.mojolowjo.entropybot.take.TakeFails.LIVE.why(adim, x, y, z) == null;
+            }
             // 0.39.z60 item 2 (runs Q/R: "collect 4 torch" on placed torches): RULES 16 for a source - BreakPolicy.structure over
             // the cell's structure fact (StructureTable + the ledger), the guard's policy and the level's dimension, the same
             // answer the click (GuardCore) and the path cost (CostAdvisorHook) get

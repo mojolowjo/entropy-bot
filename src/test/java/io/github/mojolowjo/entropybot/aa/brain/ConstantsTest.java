@@ -13,7 +13,7 @@ class ConstantsTest {
             Map.entry("pointS", 6.0), Map.entry("sourceFactor", 0.2), Map.entry("slowPauseS", 20.0),
             Map.entry("band.foodOn", 10.0), Map.entry("band.foodOff", 18.0), Map.entry("sprint.drainFloor", 0.25),
             Map.entry("quarry.radius", 48.0), Map.entry("quarry.cacheMs", 10000.0), Map.entry("quarry.digK", 1.5),
-            Map.entry("run.weight", 2.0), Map.entry("mine.maxMin", 20.0), Map.entry("mine.stallS", 60.0));
+            Map.entry("run.weight", 2.0), Map.entry("mine.maxMin", 20.0));
 
     @Test void everyMovedConstantIsRegisteredWithItsOldDefault() {
         Tuning.reset();

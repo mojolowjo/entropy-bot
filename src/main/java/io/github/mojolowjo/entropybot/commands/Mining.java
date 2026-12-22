@@ -479,7 +479,7 @@ final class Mining {
     /**
      * The mine starts its per-ore phase ("known"): the at form names its cell; the owner's plain "mine &lt;ore&gt; N" with
      * the index up is a loop of per-ore steps, each cell chosen by the iron scorer's pricing ({@link #pickNext}). False:
-     * not an ore, or no index (Baritone's own mine runs).
+     * not an ore, or no index ({@link #takeNear} runs).
      */
     private boolean knownStart(LocalPlayer p, MineRun j) {
         if (!j.ore || (!indexReady() && j.at == null)) return false;
@@ -1508,12 +1508,14 @@ final class Mining {
     // ==== mine <block> [n] [dig]: the per-ore steps, or Baritone's mine (no index, or not an ore) ====
 
     static final class MineRun {
-        String target, text, need, phase = "mining", wdSig, toolNote, heldBy;
+        String target, text, need, phase = "mining", toolNote, heldBy;
         Block block;
         int count;
         boolean dig, ore, req, started, afterTool, held, leaseWarned;
         Map<String, Integer> before = new LinkedHashMap<>();
-        long deadline, startTick, lastAct = Long.MIN_VALUE / 2, wdSince;
+        long deadline, startTick, lastAct = Long.MIN_VALUE / 2;
+        /** The running take of the block here, null: none (or the per-ore phase). */
+        TakeBlocks take;
         int[] anchor;
         final List<String> leases = new ArrayList<>();
         /** "mine iron" = any block of the family (deepslate or not); "mine iron_ore" = exactly that block. */
@@ -1725,7 +1727,7 @@ final class Mining {
         return "started: " + status + (r.at != null ? " at " + Jobs.fmt(r.at) + " and its vein" : "") + (r.familyWord ? " (any " + io.github.mojolowjo.entropybot.sense.KnownOre.familyOf(r.target) + " ore block, deepslate or not)" : "");
     }
 
-    /** The per-ore steps (known ore), else Baritone's mine from here. */
+    /** The per-ore steps (known ore), else the nearest of the block and what touches it. */
     private void begin(LocalPlayer p, MineRun r) {
         r.started = true;
         r.startTick = now();
@@ -1733,9 +1735,23 @@ final class Mining {
         r.before = Gui.inventory(p);
         mineSettings(r);
         if (r.need != null) holdPick(p, r);
-        if (knownStart(p, r)) return;
-        IBaritone b = Jobs.baritone();
-        if (b != null) b.getMineProcess().mineWith(r.count, new baritone.api.utils.BlockOptionalMetaLookup(r.block), false);
+        if (!knownStart(p, r)) takeNear(p, r);
+    }
+
+    /**
+     * What is left of the count from the nearest of the block here: a tree whole, an ore's vein, a patch of anything else
+     * (the job goes on to the next one when that is done). None within {@link io.github.mojolowjo.entropybot.aa.Nearby#scanR}: {@code r.take} is null.
+     */
+    private void takeNear(LocalPlayer p, MineRun r) {
+        var st = r.block.defaultBlockState();
+        var allowed = TakeBlocks.allowed(commands, p.level());
+        int[] at = r.at != null ? r.at : TakeBlocks.nearest(p, java.util.Set.of(r.block), io.github.mojolowjo.entropybot.aa.Nearby.scanR(), allowed);
+        r.take = null;
+        if (at == null) return;
+        var mode = st.is(net.minecraft.tags.BlockTags.LOGS) ? io.github.mojolowjo.entropybot.take.TakePlan.Mode.TREE
+                : TakeBlocks.isOre(st) ? io.github.mojolowjo.entropybot.take.TakePlan.Mode.VEIN : io.github.mojolowjo.entropybot.take.TakePlan.Mode.PATCH;
+        int want = r.count <= 0 ? Integer.MAX_VALUE : Math.max(1, r.count - mineCount(p, r));
+        r.take = TakeBlocks.start(p, new TakeBlocks.Job(mode, List.of(at), x -> x.is(r.block), q -> mineCount(q, r), want, null, r.need != null, r.dig, "mine " + sid(r)), allowed);
     }
 
     /** Ends the mine: Baritone stops, breaking off, the leases go, and the job reports. */
@@ -1743,6 +1759,7 @@ final class Mining {
         LOG.info("[entropybot] mine: the job ends: {}", text);      // 0.28.0: every mine end has its reason in the log
         IBaritone b = Jobs.baritone();
         if (b != null) Jobs.cancel(b);
+        if (j.take != null) j.take.stop("the mine ended");
         restoreSettings();
         releaseLeases(j);
         jobs.finish(text);
@@ -1805,44 +1822,28 @@ final class Mining {
             if (r != null) return end(s, j, r + ", mining " + sid(j) + gains(p, j));
             return "wait";
         }
+        if (j.take != null) j.take.poll(p);
         if (now - j.lastAct < 20) return "wait";
         j.lastAct = now;
         core.guard.core.heartbeat(core.token);
         if (j.phase.equals("known")) return knownStep(s, p, j);
-        IBaritone b = Jobs.baritone();
         int[] me = Jobs.here(p);
-        if (b != null && now > j.deadline) return end(s, j, "stopped: " + MineRules.timeUpText() + ", mining " + sid(j) + gains(p, j));
+        if (now > j.deadline) return end(s, j, "stopped: " + MineRules.timeUpText() + ", mining " + sid(j) + gains(p, j));
         if (now - j.startTick < 60) return "wait";
         j.anchor = me;
         if (j.ore && j.count > 0 && mineCount(p, j) >= j.count) return end(s, j, MineRules.doneText(j.target, gains(p, j), j.toolNote));
         String pc = pickCheck(s, p, j);
         if (pc != null) return pc;
-        if (j.ore && stalled(p, j)) return end(s, j, MineRules.stalledText(j.target, Jobs.fmt(me), gains(p, j)));
-        if (b == null || Jobs.idle(b)) {
-            if (j.ore && b != null) return mineEnd(s, p, j, "Baritone's mine found no more " + sid(j) + " in reach");
-            return end(s, j, MineRules.doneText(j.target, gains(p, j), null));
-        }
-        return "wait";
+        if (j.take != null && j.take.end() == null) return "wait";
+        if (j.count > 0 && mineCount(p, j) >= j.count) return end(s, j, MineRules.doneText(j.target, gains(p, j), null));
+        String was = j.take == null ? "none of it within " + io.github.mojolowjo.entropybot.aa.Nearby.scanR() + " blocks" : j.take.why();
+        if (j.at == null) takeNear(p, j);
+        else j.take = null;
+        return j.take != null ? "wait" : mineEnd(s, p, j, "no more " + sid(j) + " in reach (" + was + ")");
     }
 
-    /** No move and nothing picked up for mine.stallS while Baritone mines. */
-    private boolean stalled(LocalPlayer p, MineRun j) {
-        int c = 0;
-        for (int i = 0; i < 36; i++) c += p.getInventory().getItem(i).getCount();
-        String sig = Jobs.fmt(Jobs.here(p)) + " " + c;
-        if (j.wdSig == null || !j.wdSig.equals(sig)) {
-            j.wdSig = sig;
-            j.wdSince = now();
-            return false;
-        }
-        return now() - j.wdSince >= MineRules.stallTicks();
-    }
-
-    /** Baritone's mine again from where the bot is now: fresh leases here, the settings, the rest of the count; null or why not. */
+    /** The take again from where the bot is now: fresh leases here, the settings, the rest of the count; null or why not. */
     private String mineGo(Seq s, LocalPlayer p, MineRun j) {
-        IBaritone b = Jobs.baritone();
-        if (b == null) return "stopped: baritone not loaded";
-        Jobs.cancel(b);
         int[] me = Jobs.here(p);
         MineRules.Near pn = MineRules.protectNear(boxes(policy(), "protect"), dim(), me[0], me[1], me[2], MineRules.protectMargin());
         if (pn != null) return "stopped: " + MineRules.protectNearText(pn);
@@ -1852,11 +1853,10 @@ final class Mining {
         mineSettings(j);
         if (j.need != null) holdPick(p, j);
         if (j.dig && s.job() != null) RestoreLive.INSTANCE.pathContext(s.job().id, BuiltInRegistries.BLOCK.getKey(j.block).toString());
-        b.getMineProcess().mineWith(Math.max(1, j.count - mineCount(p, j)), new baritone.api.utils.BlockOptionalMetaLookup(j.block), false);
+        takeNear(p, j);
         j.phase = "mining";
         j.anchor = me;
         j.startTick = now();
-        j.wdSig = null;
         if (s.job() != null) s.job().reflex = false;
         s.setStatus(MineRules.status(j.count, j.target, j.dig));
         return null;

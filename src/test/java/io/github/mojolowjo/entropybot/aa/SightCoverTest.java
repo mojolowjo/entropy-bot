@@ -4,7 +4,6 @@ import io.github.mojolowjo.entropybot.aa.NeedChain.Chain;
 import io.github.mojolowjo.entropybot.aa.NeedChain.Spot;
 import io.github.mojolowjo.entropybot.aa.brain.TestData;
 import io.github.mojolowjo.entropybot.aa.brain.Tuning;
-import io.github.mojolowjo.entropybot.aa.moves.CollectHand;
 import io.github.mojolowjo.entropybot.aa.moves.FactChange;
 import io.github.mojolowjo.entropybot.aa.moves.Step;
 import io.github.mojolowjo.entropybot.sense.Sightings;
@@ -93,27 +92,6 @@ class SightCoverTest {
         }
         assertTrue(dig >= 0 && dig < collect, b.steps().toString());
         assertTrue(a.steps().stream().noneMatch(s -> s instanceof Step.Dig), a.steps().toString());
-    }
-
-    /** "none in sight" at a spot called exposed: marked covered once (a price fact); the second time the near-collect fact as before. */
-    @Test
-    void noneInSightMarksTheSightingCoveredOnce() {
-        Sightings sg = new Sightings();
-        CollectHand.Cover cover = (x, y, z, why) -> sg.markCovered("ow", x, y, z, why);
-        Step.Collect k = new Step.Collect("cobblestone", 3, new int[]{5, 64, 0});
-        String end = "none in sight (10 blocks of the feet)";
-        String why = CollectHand.mineNoneKnown(k, end, new int[]{0, 64, 0}, "collect cobblestone 3", 0, 3, cover);
-        assertTrue(why.contains("marked covered"), why);
-        FactChange.Fact f = FactChange.take();
-        assertTrue(f.price(), f.key());
-        assertEquals("price covered 5 64 0", f.key());
-        assertEquals("none in sight: " + end, sg.coveredWhy("ow", 5, 64, 0));
-        String again = CollectHand.mineNoneKnown(k, end, new int[]{0, 64, 0}, "collect cobblestone 3", 0, 3, cover);
-        assertFalse(again.contains("marked covered"), again);
-        assertTrue(FactChange.take().key().startsWith("source "), "already marked: the near-collect fact, no new price");
-        // saved and loaded with the rest
-        Sightings back = Sightings.fromJson(sg.toJson(), new int[1]);
-        assertEquals("none in sight: " + end, back.coveredWhy("ow", 5, 64, 0));
     }
 
     /** jbf-1 (run JBF-T2): a covered spot beyond the mine's sight is walked to the TOP of its column, near sight.coverNear, then dug down. */

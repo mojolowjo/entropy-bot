@@ -128,22 +128,6 @@ class Z76SendBack2Test {
         assertEquals("collect cobblestone 3", k.text());
     }
 
-    /**
-     * Run AP: the collect started 75 m from its priced spot; Baritone's mine walked away. Leaving: farther than 75 + 16
-     * (failures.moved) from the spot - at 92 m it ended, at 90 it was still on; walking to it (60 m) is no leaving.
-     */
-    @Test
-    void c_aMineWalkingAwayFromTheSpotEnds() {
-        Step.Collect k = new Step.Collect("oak_planks", 11, new int[]{75, 64, 0});
-        int[] start = {0, 64, 0};
-        double d0 = k.dist(start);
-        assertEquals(75, d0, 1e-9);
-        assertFalse(k.leftSpot(new int[]{15, 64, 0}, d0, 16), "60 m from it: on the way");
-        assertFalse(k.leftSpot(new int[]{-15, 64, 0}, d0, 16), "90 m: within failures.moved of the start's distance");
-        assertTrue(k.leftSpot(new int[]{-17, 64, 0}, d0, 16), "92 m: gone away");
-        assertFalse(new Step.Collect("oak_planks", 11).leftSpot(new int[]{-1000, 64, 0}, Double.NaN, 16), "no spot named: never (rule 15)");
-    }
-
     // ---- (d) a throw inside a step ----
 
     /** Hands whose status (or start) throws; the planner records the fact. */

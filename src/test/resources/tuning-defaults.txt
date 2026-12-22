@@ -166,9 +166,6 @@ climbPlan.startR	4.0
 clock.clientTickRate	0.0
 clock.gameTicks	0.0
 clock.ticksAFrame	50.0
-collect.veinKeepsGoing	1.0
-collect.veinReach	6.0
-collect.veinRounds	12.0
 commands.memoryBlockMs	20000.0
 commands.mobsCap	48.0
 commands.mobsRadius	32.0
@@ -462,7 +459,6 @@ litter.surfaceS	30.0
 litter.unknownSavedS	60.0
 lootBook.minChance	0.01
 mine.maxMin	20.0
-mine.stallS	60.0
 mineNotes.retryMax	6000.0
 mineRules.atVein	8.0
 mineRules.leaseMax	4096.0
@@ -730,7 +726,6 @@ station.mainBonusS	30.0
 station.materialS	10.0
 station.placeS	0.15
 station.takeNear	2.0
-station.takePickupS	10.0
 station.takeReachM	6.0
 steer.airLow	100.0
 steer.bookMax	20000.0
@@ -766,7 +761,6 @@ steerRules.turnRateMin	5.0
 steerRules.windowMs	60000.0
 stepRun.animalRange	32.0
 steps.bandProbeS	0.0
-steps.carIdleTicks	80.0
 steps.fishMin	5.0
 steps.huntAgain	2.0
 steps.huntAtR	16.0

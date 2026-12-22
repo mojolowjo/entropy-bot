@@ -220,7 +220,6 @@ class MiningRulesTest {
         assertFalse(MineRules.held("coal", 10, -20, 30, now + 1), "another family is its own key");
         assertTrue(f.blocked(MineRules.CELL_DESIRE, "iron 10 -20 30", now + 1), "charged in the bound Failures under the cell key");
         assertFalse(MineRules.held("iron", 10, -20, 30, rec.until()), "the hold lapses");
-        assertEquals(60, MineRules.stallTicks() / 20);
         assertEquals(20 * 60 * 20, MineRules.maxTicks());
     }
 }

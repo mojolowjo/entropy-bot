@@ -105,6 +105,7 @@ public final class TakeBlocks {
     private DropPlan.Drop drop;
     private int dropTry;
     private long dropAt = -1;
+    private long lastTick = Core.INSTANCE.tick();
     private long walkTicks, breakTicks, dropTicks, idealTicks;
 
     private TakeBlocks(LocalPlayer p, Job job, Predicate<int[]> allowed) {
@@ -113,7 +114,7 @@ public final class TakeBlocks {
         this.level = p.level();
         this.dim = Storage.dim();
         this.got0 = job.got() == null ? 0 : job.got().applyAsInt(p);
-        TakeFails.LIVE.tools(tools(p));
+        lookAtTools(p);
         int max = job.mode() == TakePlan.Mode.PATCH ? Math.max(1, job.want()) : Tuning.i("take.treeMax");
         this.plan = new TakePlan(job.mode(), job.cells(), this::wanted, max);
     }
@@ -130,6 +131,40 @@ public final class TakeBlocks {
         current = t;
         LOG.info("[entropybot] take: {} - {} cell(s), {} known so far, from {}", job.label(), job.mode().name().toLowerCase(Locale.ROOT), t.plan.leftCount(), Jobs.fmt(Jobs.here(p)));
         return t;
+    }
+
+    /** Fair play and the owner's areas for a cell: an ore must have been seen (the lookups' own rule), and work there allowed. */
+    static Predicate<int[]> allowed(Commands c, Level level) {
+        String dim = Storage.dim();
+        return q -> c.workAllowed(dim, q[0], q[1], q[2]) && (!isOre(level.getBlockState(new BlockPos(q[0], q[1], q[2]))) || Mining.fairOk(dim, q[0], q[1], q[2]));
+    }
+
+    /** The ore pass's own test. */
+    static boolean isOre(BlockState st) {
+        return io.github.mojolowjo.entropybot.cave.OreSpec.oreId(BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString()) || st.is(net.neoforged.neoforge.common.Tags.Blocks.ORES);
+    }
+
+    /** A take gave this cell up, and nothing near it has changed since. */
+    static boolean gaveUp(String dim, int[] c) { return TakeFails.LIVE.why(dim, c[0], c[1], c[2]) != null; }
+
+    /** The kinds of tools in the bag now, for {@link TakeFails}: a new kind lets the cells given up be tried again. */
+    static void lookAtTools(LocalPlayer p) { TakeFails.LIVE.tools(tools(p)); }
+
+    /** The nearest cell of {@code set} within {@code r} of the feet that may be taken; null: none. */
+    static int[] nearest(LocalPlayer p, java.util.Set<net.minecraft.world.level.block.Block> set, int r, Predicate<int[]> allowed) {
+        int[] f = Jobs.here(p), best = null;
+        String dim = Storage.dim();
+        double bd = Double.MAX_VALUE;
+        for (int x = f[0] - r; x <= f[0] + r; x++) for (int y = f[1] - r; y <= f[1] + r; y++) for (int z = f[2] - r; z <= f[2] + r; z++) {
+            double d = Jobs.distSq(f, new int[]{x, y, z});
+            BlockPos q = new BlockPos(x, y, z);
+            if (d >= bd || !p.level().isLoaded(q) || !set.contains(p.level().getBlockState(q).getBlock())) continue;
+            int[] c = {x, y, z};
+            if (TakeFails.LIVE.why(dim, x, y, z) != null || !allowed.test(c)) continue;
+            bd = d;
+            best = c;
+        }
+        return best;
     }
 
     /** Ends the running job, if any. */
@@ -153,6 +188,7 @@ public final class TakeBlocks {
     }
 
     End end() { return end; }
+    TakePlan.Mode mode() { return job.mode(); }
     String why() { return why; }
     int taken() { return plan.taken(); }
     int left() { return plan.leftCount() + plan.dropped().size(); }
@@ -210,6 +246,8 @@ public final class TakeBlocks {
     private static String s(long ticks) { return String.format(Locale.ROOT, "%.1f", ticks / (double) TPS); }
 
     private void tick(LocalPlayer p, long now) {
+        long past = now - lastTick;
+        lastTick = now;
         int gone = plan.refresh();
         if (gone > 0) { walkTries = 0; oneOnly = false; }
         if (watch.stalled(now, Jobs.here(p), plan.taken(), StepSignalsLive.destroyStage(p), Math.round(TPS * Tuning.get("take.stallS")))) {
@@ -218,9 +256,9 @@ public final class TakeBlocks {
         }
         switch (state) {
             case PICK -> pick(p, now);
-            case BREAK -> { breakTicks++; breaking(p, now); }
-            case WALK -> { walkTicks++; walking(p, now); }
-            case DROPS -> { dropTicks++; drops(p, now); }
+            case BREAK -> { breakTicks += past; breaking(p, now); }
+            case WALK -> { walkTicks += past; walking(p, now); }
+            case DROPS -> { dropTicks += past; drops(p, now); }
             case OVER -> { }
         }
     }

@@ -91,19 +91,6 @@ class J6bCaveProgressTest {
         assertTrue(breaking.stalled(1190, feet, 0, -1, 600));
     }
 
-    /** (2) VeinMine.poll reads the watch once; both vein callers (the per-ore step, the caving step) poll with the player. */
-    @Test
-    void theVeinMineReadsTheWatch_andTheCallersPassThePlayer() throws IOException {
-        String vein = Files.readString(Path.of("src/main/java/io/github/mojolowjo/entropybot/commands/VeinMine.java"));
-        assertTrue(vein.contains("Car.Status poll(LocalPlayer p) {"));
-        assertEquals(1, count(vein, "watch.stalled(tick, feet, gone, StepSignalsLive.destroyStage(p), Math.round(20 * Tuning.get(\"monitor.stallS\")))"), "the one read, the monitor's stall bound, the one stage read");
-        assertTrue(vein.contains("\": no progress for \" + watch.quietS(tick) + \" s: the feet still at \""), "said with the reason");
-        String hands = Files.readString(Path.of("src/main/java/io/github/mojolowjo/entropybot/commands/StepHands.java"));
-        assertEquals(1, count(hands, "Car.Status st = vein.poll(p);"), "the per-ore step");
-        assertEquals(1, count(hands, "Car.Status st = cv.vein.poll(p);"), "the caving step");
-        assertFalse(hands.contains(".poll(p.level())") || vein.contains(".poll(p.level())"), "no caller polls on the level alone");
-    }
-
     /** (3) Both place-near failure sites say the site through the one probe helper, behind the step probe. */
     @Test
     void thePlaceSiteProbeIsSaidAtBothFailureSites() throws IOException {

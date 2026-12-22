@@ -268,27 +268,6 @@ public sealed interface Step {
         public String spot() { return at == null ? null : at[0] + " " + at[1] + " " + at[2]; }
 
         /**
-         * The feet went more than {@code moved} (failures.moved) farther from the priced spot than they started: Baritone's
-         * mine is going for other blocks of the item, not the priced ones. False with no spot or no feet (rule 15). Pure.
-         */
-        public boolean leftSpot(int[] feet, double startDist, double moved) {
-            if (at == null || feet == null || feet.length < 3 || Double.isNaN(startDist)) return false;     // structural: x y z
-            return dist(feet) > startDist + moved;
-        }
-
-        /**
-         * 0.39.z77 J2 E4 (run AP 00:07:24: "dig oak_planks seen 75 m" priced, then the mine walked ~1000 blocks for 600 s):
-         * Baritone's goal cells for the mine ({@code goals}: each sub-goal's cell; empty or null: none read) are ALL more than
-         * {@code moved} (failures.moved) from the priced spot - it goes for other blocks of the item, not the priced ones,
-         * before the feet show it. False with no spot or no goal cell (rule 15). Pure.
-         */
-        public boolean targetAway(List<int[]> goals, double moved) {
-            if (at == null || goals == null || goals.isEmpty()) return false;
-            for (int[] g : goals) if (g == null || g.length < 3 || dist(g) <= moved) return false;     // structural: x y z
-            return true;
-        }
-
-        /**
          * 0.39.z77 wood: the legit mine's sight - Baritone's MineProcess.addNearby takes blocks in view within this many
          * blocks of the feet on each axis (its {@code searchDist}, not a setting).
          */

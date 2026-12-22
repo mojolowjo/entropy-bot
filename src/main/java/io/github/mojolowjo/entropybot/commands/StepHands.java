@@ -2,7 +2,6 @@ package io.github.mojolowjo.entropybot.commands;
 
 import baritone.api.IBaritone;
 import baritone.api.pathing.goals.GoalNear;
-import baritone.api.utils.BlockOptionalMetaLookup;
 import com.mojang.logging.LogUtils;
 import io.github.mojolowjo.entropybot.Core;
 import io.github.mojolowjo.entropybot.aa.moves.StepWait;
@@ -10,6 +9,7 @@ import io.github.mojolowjo.entropybot.aa.brain.Tuning;
 import io.github.mojolowjo.entropybot.aa.moves.Car;
 import io.github.mojolowjo.entropybot.aa.moves.Step;
 import io.github.mojolowjo.entropybot.aa.moves.Steps;
+import io.github.mojolowjo.entropybot.take.TakePlan;
 import io.github.mojolowjo.entropybot.gui.Gui;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -51,9 +51,8 @@ public final class StepHands implements Steps.Hands {
     private Step.Walk shaftDug;
     private int startCount, want;
     private List<String> countIds = List.of();
-    private boolean mining, chopping;
-    /** 0.39.z78 vein: the collect runs the fork's vein (ore); {@code veinWalking}: still on its walk to the priced spot. */
-    private boolean veining, veinWalking;
+    /** The running take (a tree, a vein, a patch, one station), null: none. */
+    private TakeBlocks take;
     private String miningWhat;
     // the hunt
     private int huntTarget = -1, huntTicks;
@@ -114,7 +113,7 @@ public final class StepHands implements Steps.Hands {
                 + ", the mod's asks withdrawn so far " + LivePathPrice.INSTANCE.withdrawn();
         // 0.39.z76 J3-mod item 0: the goal's owner process (its class: an inactive one shows only "INACTIVE" by name), the goal
         // last set while this step ran and who held it, Baritone's last search result, the explore target (or that it holds none)
-        String owner = "goal owner " + ctl.map(StepHands::processName).orElse("none") + " (last goal this step " + (carGoal == null ? "none seen" : carGoal + " by " + carOwner) + ")";
+        String owner = "goal owner " + ctl.map(StepHands::processName).orElse("none");
         String calc = "Baritone's last search result " + (io.github.mojolowjo.entropybot.baritone.BaritoneHook.lastCalc() == null ? "none seen" : io.github.mojolowjo.entropybot.baritone.BaritoneHook.lastCalc());
         String target = s instanceof Step.Explore ? Mining.exploreTargetText(me) : null;
         if (s instanceof Step.Explore && target == null) target = "explore target none (the explore holds no target now)";
@@ -141,51 +140,6 @@ public final class StepHands implements Steps.Hands {
     /** 0.39.z76 J3-mod item 0: a Baritone process by its class (its display name is "INACTIVE" once it is not active). */
     private static String processName(baritone.api.process.IBaritoneProcess p) {
         return p.getClass().getSimpleName() + (p.isActive() ? " (active)" : " (inactive)");
-    }
-
-    // ---- 0.39.z76 J3-mod item 0: the car has no goal ----
-
-    /** The goal last seen set while this step ran ("GoalXZ{...}") and the process that held it; null: none seen yet. */
-    private String carGoal, carOwner;
-    /** Baritone's CALC_FAILED count when that goal was last seen (or when the step started). */
-    private long carFailsAt;
-
-    /**
-     * 0.39.z76 J3-mod item 0 (run AL 21:06:51, run AK 20:49:42-20:50:10): the car is idle now under a step that drives it -
-     * Baritone has no goal, no process in control is active, no path executes and no search runs; Baritone's own reason
-     * ({@link Steps#carIdleReason}). Null while the car drives, while the step does not use it now ({@link #drivesCar}: its
-     * own waits, a hunt's strike, the item jobs), while a reflex holds the bot, or with no Baritone (the status says so).
-     * Loader notes: Baritone API (IPathingBehavior#getGoal / getCurrent / getInProgress, IPathingControlManager#mostRecentInControl).
-     */
-    @Override public String carIdle(Step s) {
-        if (s != step || instant != null || dataWait.waiting() || !drivesCar(s) || Core.INSTANCE.reflexes.hold()) return null;
-        IBaritone b = Jobs.baritone();
-        if (b == null) return null;
-        var pb = b.getPathingBehavior();
-        var ctl = b.getPathingControlManager().mostRecentInControl();
-        long fails = io.github.mojolowjo.entropybot.baritone.BaritoneHook.calcFailed();
-        baritone.api.pathing.goals.Goal g = pb.getGoal();
-        if (g != null) {
-            carGoal = String.valueOf(g);
-            carOwner = ctl.map(StepHands::processName).orElse("no process in control");
-            carFailsAt = fails;
-            return null;
-        }
-        if (ctl.isPresent() && ctl.get().isActive()) return null;        // a process drives with no goal (the chop's break in reach)
-        if (pb.getCurrent() != null || pb.getInProgress().isPresent()) return null;
-        return Steps.carIdleReason(carGoal, carOwner, fails - carFailsAt, io.github.mojolowjo.entropybot.baritone.BaritoneHook.lastCalc());
-    }
-
-    /**
-     * 0.39.z76 J3-mod item 0: the running step drives Baritone now - a collect / cut while its mine process is on. Not: a hunt (its strike and pick-up have their own cadence), placements, strips, mines at a cell, item jobs.
-     */
-    private boolean drivesCar(Step s) {
-        return switch (s) {
-            case Step.Collect k -> mining && !veinWalking;      // its first walk is a goal walk
-            case Step.ChopTree t -> mining;
-            case Step.KelpCut k -> mining;
-            default -> false;                                    // every walk is our nav's
-        };
     }
 
     /**
@@ -516,11 +470,11 @@ public final class StepHands implements Steps.Hands {
         try {
             if (dataWait.waiting()) return dataWait.tick(c.nearby::stations, () -> { stationsLine(s); return direct(s); }, this::requestStatus);
             return switch (s) {
-                case Step.ChopTree t -> mineStatus(p);
-                case Step.Collect k -> mineStatus(p);
+                case Step.ChopTree t -> takeEnd(p, t.at());
+                case Step.Collect k -> takeEnd(p, k.at());
                 case Step.TakeStation t -> takeStatus(p, t);
                 case Step.TakeNear t -> takeNearStatus(p, t);
-                case Step.KelpCut k -> mineStatus(p);
+                case Step.KelpCut k -> takeEnd(p, null);
                 case Step.MineAt m -> veinStatus(p, m);
                 case Step.Cave k -> caveStatus(p);
                 case Step.Tunnel t -> TunnelStep.status(p);
@@ -560,13 +514,7 @@ public final class StepHands implements Steps.Hands {
     @Override public void cancel(String why) {
         try {
             GoalWalk.cancelRunning(why);                                         // the step's own, the deposit's or a trail leg's
-            if (mining) {
-                IBaritone b = Jobs.baritone();
-                if (b != null && chopping) b.getChopProcess().cancel();
-                else if (veinWalking) { }                                        // its walk is the goal walk, over above
-                else if (b != null && veining) b.getVeinProcess().cancel();
-                else if (b != null) b.getMineProcess().cancel();
-            }
+            if (take != null) take.stop(why);
             if (fishing != null) fishing.end();
             if (vein != null) vein.stop();
             if (deposit != null) {
@@ -613,9 +561,9 @@ public final class StepHands implements Steps.Hands {
         return Jobs.underGround(p.level(), me[0], me[1], me[2]) ? me : null;
     }
 
-    /** A collect / chop ended: the policy intent back to travel (the fork process put its own settings back). */
+    /** A collect / chop ended: the policy intent back to travel. */
     private void endMining() {
-        mining = false;
+        take = null;
         io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.guard.BreakPolicy.Intent.TRAVEL, "steps end");
     }
 
@@ -629,15 +577,10 @@ public final class StepHands implements Steps.Hands {
         req = null;
         instant = null;
         walkJob = null;
-        if (mining) endMining();
-        chopping = false;
-        veining = false;
-        veinWalking = false;
+        if (take != null) endMining();
         miningWhat = null;
         mineSource = null;
         mineFrom = null;
-        mineFilter = null;
-        veinBlocks = java.util.Set.of();
         countIds = List.of();
         huntTarget = -1;
         huntTicks = 0;
@@ -649,11 +592,6 @@ public final class StepHands implements Steps.Hands {
         goalWalk = null;
         bandCell = null;                        // 0.39.z65 item 3
         dryStepping = false;
-        collectSpot = null;                      // 0.39.z76 send-back 2
-        collectStartDist = Double.NaN;
-        carGoal = null;                         // 0.39.z76 J3-mod item 0: the next step's car starts unseen
-        carOwner = null;
-        carFailsAt = io.github.mojolowjo.entropybot.baritone.BaritoneHook.calcFailed();
         dataWait.reset();
         stand.end();
         segmentKey = null;                      // job-segmod
@@ -830,7 +768,7 @@ public final class StepHands implements Steps.Hands {
             return level.isLoaded(b) && io.github.mojolowjo.entropybot.sense.KnownOre.family(BuiltInRegistries.BLOCK.getKey(level.getBlockState(b).getBlock()).toString(), fam);
         }, io.github.mojolowjo.entropybot.cave.MineRules.atVein())) cells.add(new io.github.mojolowjo.entropybot.clear.Pos(cell[0], cell[1], cell[2]));
         vein = new VeinMine(cells, "mine " + fam + " at " + m.x() + " " + m.y() + " " + m.z());
-        String bad = vein.begin(level);
+        String bad = vein.begin(p);
         if (bad != null) { vein = null; return "error: " + bad; }
         return null;
     }
@@ -1166,7 +1104,7 @@ public final class StepHands implements Steps.Hands {
         var f = sg.caveFacts(cv.dim, k.x(), k.y(), k.z());
         double minutes = (nowMs - cv.startMs) / 60000.0;                       // structural: ms a minute
         List<int[]> left = new ArrayList<>(sg.caveLeft(cv.dim, k.x(), k.y(), k.z(), cv.fam));
-        left.removeIf(c -> cv.veinFailed.contains(io.github.mojolowjo.entropybot.sense.Sightings.cell(c[0], c[1], c[2])));
+        left.removeIf(c -> TakeBlocks.gaveUp(cv.dim, c) || cv.veinFailed.contains(io.github.mojolowjo.entropybot.sense.Sightings.cell(c[0], c[1], c[2])));
         // D15: the cave read as passages from the feet (the record's own cells), their ore faces from the seen ore left
         java.util.Set<Long> oreCells = new java.util.HashSet<>();
         for (int[] c : left) oreCells.add(io.github.mojolowjo.entropybot.sense.Sightings.cell(c[0], c[1], c[2]));
@@ -1214,7 +1152,7 @@ public final class StepHands implements Steps.Hands {
                 }
                 cv.veinStart = m.cell().clone();
                 cv.vein = new VeinMine(cells, "cave: mine " + cv.fam + " at " + Jobs.fmt(m.cell()));
-                String bad = cv.vein.begin(level);
+                String bad = cv.vein.begin(p);
                 if (bad != null) { cv.vein = null; return caveEnd(io.github.mojolowjo.entropybot.cave.CaveWalk.End.NO_PROGRESS, "the vein at " + Jobs.fmt(m.cell()) + ": " + bad); }
                 return Car.Status.running("caving: mining the seen ore at " + Jobs.fmt(m.cell()));
             }
@@ -1395,7 +1333,7 @@ public final class StepHands implements Steps.Hands {
     /** D15: a seen ore of the step's family, not left out, within the mine's reach of the feet. */
     private static boolean oreInReach(io.github.mojolowjo.entropybot.sense.Sightings sg, Caving cv, Step.Cave k, int[] me) {
         List<int[]> left = new ArrayList<>(sg.caveLeft(cv.dim, k.x(), k.y(), k.z(), cv.fam));
-        left.removeIf(o -> cv.veinFailed.contains(io.github.mojolowjo.entropybot.sense.Sightings.cell(o[0], o[1], o[2])));
+        left.removeIf(o -> TakeBlocks.gaveUp(cv.dim, o) || cv.veinFailed.contains(io.github.mojolowjo.entropybot.sense.Sightings.cell(o[0], o[1], o[2])));
         return io.github.mojolowjo.entropybot.cave.CaveWalk.oreToMine(left, me, io.github.mojolowjo.entropybot.aa.moves.Step.Collect.MINE_SIGHT) != null;
     }
 
@@ -1477,7 +1415,7 @@ public final class StepHands implements Steps.Hands {
             String id = BuiltInRegistries.ITEM.getKey(b.asItem()).toString();
             if (!id.endsWith(":air") && !ids.contains(id)) ids.add(id);        // a block with no item (the kelp plant) names none
         }
-        return mine(p, blocks, ids, k.n(), "cut " + k.n() + " kelp");
+        return mine(p, blocks, ids, k.n(), "cut " + k.n() + " kelp", null, false);
     }
 
     // ---- the climb: one goal for our nav - the feet under open sky (GoalUnderSky); the route digs, pillars and walks ----
@@ -1924,8 +1862,7 @@ public final class StepHands implements Steps.Hands {
         LOG.info("[entropybot] steps: {} - the log blocks that drop {} (the game's loot data): {}", t.text(), io.github.mojolowjo.entropybot.aa.NeedChain.shw(word), pick.line());
         // 0.39.z36 (S42): the cut's source (the logs kind, at its tree): an end with none got is its changed fact
         mineSource = "logs";
-        if (t.at() != null) mineFrom = "at " + t.at()[0] + " " + t.at()[1] + " " + t.at()[2];
-        return mine(p, blocks, plain ? List.of(word) : memberIds(word), t.logs(), "cut " + t.logs() + " " + io.github.mojolowjo.entropybot.aa.NeedChain.shw(word));
+        return mine(p, blocks, plain ? List.of(word) : memberIds(word), t.logs(), "cut " + t.logs() + " " + io.github.mojolowjo.entropybot.aa.NeedChain.shw(word), t.at(), false);
     }
 
     /**
@@ -1947,14 +1884,8 @@ public final class StepHands implements Steps.Hands {
         return ids;
     }
 
-    /** 0.39.z76 send-back 2 (run AP): the running collect's priced spot (null: none named) and the feet's metres from it at the start. */
-    private Step.Collect collectSpot;
-    private double collectStartDist = Double.NaN;
-
     private String collect(LocalPlayer p, Step.Collect k) {
         mineSource = k.item();
-        collectSpot = k.at() == null ? null : k;
-        collectStartDist = k.dist(Jobs.here(p));
         if (!io.github.mojolowjo.entropybot.aa.NeedChain.plain(k.item())) return collectAny(p, k);
         String id = k.item().contains(":") ? k.item() : "minecraft:" + k.item();
         List<Block> blocks = new ArrayList<>();
@@ -1962,14 +1893,13 @@ public final class StepHands implements Steps.Hands {
         for (String bid : plainSources(id, book))
             BuiltInRegistries.BLOCK.getOptional(ResourceLocation.tryParse(bid)).ifPresent(b -> { if (!blocks.contains(b)) blocks.add(b); });
         if (blocks.isEmpty()) return "error: no block gives " + k.item() + (book == null || book.isEmpty() ? " (no loot data in this world)" : " (the game's loot data)");
-        return mine(p, blocks, List.of(id), k.n(), "collect " + k.n() + " " + k.item());
+        return mine(p, blocks, List.of(id), k.n(), "collect " + k.n() + " " + k.item(), k.at(), false);
     }
 
     /**
      * 0.39.z48 (run J 12:05:35, S63): the known station block at the step's cell, taken from beside it (the walk before it
      * went there on the priced path): the cell is checked first (not loaded: not known, rule 15; another block: the source
-     * fact "gone", the order re-plans), then the fork's component break (mineComponent) on that block kind from here, whose
-     * nearest component is this station - never the stock mine process, which searches the cache for any such block.
+     * fact "gone", the order re-plans), then that one block is taken, never another of its kind.
      */
     private String takeStation(LocalPlayer p, Step.TakeStation t) {
         mineSource = null;
@@ -1987,16 +1917,7 @@ public final class StepHands implements Steps.Hands {
         int[] here = Jobs.here(p);
         double d = Math.sqrt(Jobs.distSq(here, new int[]{t.x(), t.y(), t.z()}));
         if (d > Tuning.get("station.takeReachM")) return "error: " + t.text() + ": " + Math.round(d) + " m from it, the walk before did not get there";
-        mineFrom = "at " + t.x() + " " + t.y() + " " + t.z();
-        takePickupUntil = -1;
-        takeStartTick = Core.INSTANCE.tick();
-        takeOnGround = p.onGround();                // take 2: the fork's in-reach break asks for the ground (said if short)
-        component = true;
-        try {
-            return mine(p, new ArrayList<>(List.of(own)), List.of(id), 1, t.text());
-        } finally {
-            component = false;
-        }
+        return mine(p, List.of(own), List.of(id), 1, t.text(), new int[]{t.x(), t.y(), t.z()}, true);
     }
 
     /** Owner 2026-10-29 (the carried table): the station of mine the running "take my X here" step resolved to (null: none found). */
@@ -2048,93 +1969,25 @@ public final class StepHands implements Steps.Hands {
         return st;
     }
 
-    /** 0.39.z48: the next mine() runs the fork's component break whatever the block kind (a station take). */
-    private boolean component;
-
-    /** 0.39.z75 take: the tick the take's pickup wait ends (-1: none started); the tick the take started (-1: none). */
-    private long takePickupUntil = -1, takeStartTick = -1;
-    /** take 2: on the ground when the take started. */
-    private boolean takeOnGround;
-
-    /**
-     * take 2 (run AJ 20:23:41 / 20:24:55): what the fork's in-reach break needs, as the take saw it at its end - on the ground
-     * at the start, the eyes' distance to the block's centre, a liquid or a falling block above or beside it (Baritone's
-     * avoidBreaking adjacency), and Baritone's last chat line. Loader notes: vanilla Entity#getEyePosition, Vec3#atCenterOf,
-     * Level#getFluidState, FallingBlock.
-     */
-    private String takeFacts(LocalPlayer p, Step.TakeStation t) {
-        var level = Minecraft.getInstance().level;
-        BlockPos at = new BlockPos(t.x(), t.y(), t.z());
-        List<String> near = new ArrayList<>();
-        if (level != null) {
-            for (BlockPos q : List.of(at.above(), at.north(), at.south(), at.east(), at.west())) {
-                var st = level.getBlockState(q);
-                if (!level.getFluidState(q).isEmpty()) near.add("liquid at " + q.getX() + " " + q.getY() + " " + q.getZ());
-                else if (st.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) near.add(BuiltInRegistries.BLOCK.getKey(st.getBlock()).getPath() + " (falls) at " + q.getX() + " " + q.getY() + " " + q.getZ());
-            }
-        }
-        double eye = p.getEyePosition().distanceTo(net.minecraft.world.phys.Vec3.atCenterOf(at));
-        String last = io.github.mojolowjo.entropybot.baritone.BaritoneHook.lastLine();
-        return "on the ground at the start " + (takeOnGround ? "yes" : "no") + ", eyes " + String.format(java.util.Locale.ROOT, "%.1f", eye) + " m from it"
-                + ", beside/above it " + (near.isEmpty() ? "no liquid or falling block" : String.join(", ", near))
-                + ", Baritone's last words: " + (last == null || last.isEmpty() ? "none" : last);
-    }
-
-    /**
-     * 0.39.z75 take (run AI 20:06:10): the take's status on the observed state (TakeEnd): the station in the bag - done;
-     * the break running - running; the block gone, not in the bag - Baritone's pickup (the stock follow process) walks to
-     * its drop while the step waits station.takePickupS for the bag; else short by 1 with the take's typed fact
-     * (FactChange.take), so the order re-plans. Loader notes: vanilla Level#getBlockState, ItemStack#is; Baritone's
-     * IFollowProcess#pickup.
-     */
+    /** The take's status: the station in the bag is done; else the take's end with its typed fact ({@code FactChange.take}), so the order re-plans. */
     private Car.Status takeStatus(LocalPlayer p, Step.TakeStation t) {
-        IBaritone b = Jobs.baritone();
-        if (b == null) return Car.Status.failed("baritone not loaded");
-        int got = count(p) - startCount;
-        String id = t.item().contains(":") ? t.item() : "minecraft:" + t.item();
-        net.minecraft.world.item.Item item = BuiltInRegistries.ITEM.get(ResourceLocation.tryParse(id));
-        Block own = Block.byItem(item);
-        var level = Minecraft.getInstance().level;
-        boolean stands = level != null && level.getBlockState(new BlockPos(t.x(), t.y(), t.z())).getBlock() == own;
-        boolean breaking = b.getChopProcess().isActive() || Core.INSTANCE.reflexes.hold();
-        long now = Core.INSTANCE.tick();
-        var v = io.github.mojolowjo.entropybot.aa.moves.TakeEnd.judge(got, breaking, stands, now, takePickupUntil, takeStartTick < 0 ? Long.MAX_VALUE : now - takeStartTick);
-        switch (v) {
-            case DONE -> {
-                if (takePickupUntil >= 0) b.getFollowProcess().cancel();
-                takePickupUntil = -1;
-                endMining();
-                io.github.mojolowjo.entropybot.aa.moves.TakeHolds.INSTANCE.clear(t.x(), t.y(), t.z());     // take 2: done here, no hold
-                return Car.Status.done("ok: " + miningWhat + ": got " + got + " (in the bag)");
-            }
-            case RUNNING -> {
-                return Car.Status.running(takePickupUntil >= 0 ? miningWhat + ": waiting for the " + t.item() + " drop to reach the bag (Baritone's pickup)" : miningWhat + ": " + got + " of 1");
-            }
-            case PICKUP -> {
-                b.getChopProcess().cancel();
-                b.getFollowProcess().pickup(st -> st.is(item));
-                takePickupUntil = now + Math.round(20 * Tuning.get("station.takePickupS"));     // structural: 20 ticks a second
-                LOG.info("[entropybot] steps: {}: the {} is broken, not in the bag yet: Baritone's pickup walks to its drop (station.takePickupS {} s)",
-                        t.text(), t.item(), Math.round(Tuning.get("station.takePickupS")));
-                return Car.Status.running(miningWhat + ": waiting for the " + t.item() + " drop to reach the bag (Baritone's pickup)");
-            }
-            default -> {
-                boolean waited = takePickupUntil >= 0;
-                if (waited) b.getFollowProcess().cancel();
-                takePickupUntil = -1;
-                endMining();
-                String end = endOf(b.getChopProcess().lastEnd());
-                String why = io.github.mojolowjo.entropybot.aa.moves.TakeEnd.shortText(t.text(), stands, end, waited, takeFacts(p, t));
-                io.github.mojolowjo.entropybot.aa.moves.FactChange.take(t.x(), t.y(), t.z(), why);
-                // take 2: the cell's short takes count for every order (two: held for all of them, TakeHolds)
-                io.github.mojolowjo.entropybot.aa.moves.TakeHolds.INSTANCE.shortAt(t.x(), t.y(), t.z(), id, Jobs.here(p), why);
-                return Car.Status.failed(why);
-            }
+        Car.Status st = take.poll(p);
+        if (st.state() == Car.State.RUNNING) return st;
+        int got = take.got(p);
+        endMining();
+        if (got >= want) {
+            io.github.mojolowjo.entropybot.aa.moves.TakeHolds.INSTANCE.clear(t.x(), t.y(), t.z());     // take 2: done here, no hold
+            return Car.Status.done("ok: " + miningWhat + ": got " + got + " (in the bag)");
         }
+        String why = t.text() + ": short by 1: " + st.why();
+        io.github.mojolowjo.entropybot.aa.moves.FactChange.take(t.x(), t.y(), t.z(), why);
+        // take 2: the cell's short takes count for every order (two: held for all of them, TakeHolds)
+        io.github.mojolowjo.entropybot.aa.moves.TakeHolds.INSTANCE.shortAt(t.x(), t.y(), t.z(), t.item().contains(":") ? t.item() : "minecraft:" + t.item(), Jobs.here(p), why);
+        return Car.Status.failed(why);
     }
 
     /**
-     * TAG_NEEDS: a collect of a tag need whose member no lookup named ("collect #coals 4"): Baritone's MineProcess on every block
+     * TAG_NEEDS: a collect of a tag need whose member no lookup named ("collect #coals 4"): every block
      * whose loot gives a member or whose own item is one (AaRuntime.sourceBlocksOf), counted as any member in the bag (the
      * game's tag index).
      */
@@ -2144,30 +1997,27 @@ public final class StepHands implements Steps.Hands {
         List<Block> blocks = new ArrayList<>();
         for (String bid : c.aaRuntime.sourceBlocksOf(word)) BuiltInRegistries.BLOCK.getOptional(ResourceLocation.tryParse(bid)).ifPresent(blocks::add);
         if (blocks.isEmpty()) return "error: no block gives any of " + k.item() + " (the game's loot data and tags)";
-        return mine(p, blocks, memberIds(word), k.n(), "collect " + k.n() + " " + k.item());
+        return mine(p, blocks, memberIds(word), k.n(), "collect " + k.n() + " " + k.item(), k.at(), false);
     }
 
-    /** chop B1: blocks the game tags as logs go to the fork's chop process (the whole tree); ores too (S26, {@link #allOres}); others to the mine process. */
+    /** Blocks the game tags as logs: a tree, taken whole. */
     static boolean allLogs(List<Block> blocks) {
         for (Block b : blocks) if (!b.defaultBlockState().is(BlockTags.LOGS)) return false;
         return !blocks.isEmpty();
     }
 
-    /** S26: blocks the game tags as ores (c:ores): a cluster, mined whole by the fork's component rule. */
+    /** S26: blocks the game tags as ores (c:ores): a vein. */
     static boolean allOres(List<Block> blocks) {
         for (Block b : blocks) if (!b.defaultBlockState().is(net.neoforged.neoforge.common.Tags.Blocks.ORES)) return false;
         return !blocks.isEmpty();
     }
 
-    private String mine(LocalPlayer p, List<Block> blocks, List<String> ids, int n, String what) {
-        IBaritone b = Jobs.baritone();
-        if (b == null) return "error: baritone not loaded";
-        // S26 (owner 2026-10-22): an ore cluster is one job like a tree; any other block set (stone, sand...) stays on the
-        // stock mine process (a stone "component" is the hillside). 0.39.z78 vein (owner 2026-10-27, "a vein is not a chop";
-        // RULES 17): a tree and a station take run the fork's chop, ore its vein (only blocks in view, CollectHand)
-        var hand = io.github.mojolowjo.entropybot.aa.moves.CollectHand.of(component, allLogs(blocks), allOres(blocks));
-        chopping = hand == io.github.mojolowjo.entropybot.aa.moves.CollectHand.Hand.CHOP;
-        veining = hand == io.github.mojolowjo.entropybot.aa.moves.CollectHand.Hand.VEIN;
+    /**
+     * Off-baritone step 4: takes blocks of the kinds until {@code n} of {@code ids} are in the bag, at {@code at} (the priced
+     * spot; null: the nearest one within {@link Step.Collect#MINE_SIGHT}) - a tree whole, an ore's vein, a patch of anything
+     * else, or ({@code one}) that one block. Null: it runs ({@link #takeEnd} says how it ended), else the step's failure text.
+     */
+    private String mine(LocalPlayer p, List<Block> blocks, List<String> ids, int n, String what, int[] at, boolean one) {
         if (!allLogs(blocks)) {
             // the tier guard (owner-watched 2026-10-22): never start a dig the bag's pickaxe cannot do; the step fails at once
             // and the chain re-prices with the pickaxe first. Blocks it cannot dig leave the filter.
@@ -2186,125 +2036,30 @@ public final class StepHands implements Steps.Hands {
             blocks = kept;
         }
         countIds = ids;
-        startCount = count(p);
         want = Math.max(1, n);
-        BlockOptionalMetaLookup filter = new BlockOptionalMetaLookup(blocks.toArray(new Block[0]));
-        // the count goes to Baritone (not 0): it counts the bag's items its filter matches (the blocks' drops), so its
-        // target is what is there now + want
-        int target = itemsOf(p, filter) + want;
-        mineFilter = filter;                     // 0.39.z66 item 2: the drops' gain at the end, as Baritone counts it
-        veinBlocks = new java.util.HashSet<>(blocks);   // todo 11: the vein's own set, for its known blocks after a short end
-        mineDrops0 = target - want;
-        // 0.39.z8 (owner 2026-10-22, "remove the old job habit"): no Baritone setting here; the fork's chop / mine run
-        // owns breaking and placing for its run (and the chop the bag's placeable blocks as throwaway)
-        io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.guard.BreakPolicy.Intent.MINE, "steps");
-        mining = true;
-        miningWhat = what;
-        mineLines0 = io.github.mojolowjo.entropybot.baritone.BaritoneHook.lines();
+        java.util.Set<Block> set = new java.util.HashSet<>(blocks);
+        java.util.function.Predicate<int[]> allowed = TakeBlocks.allowed(c, p.level());
+        int[] spot = at != null ? at : TakeBlocks.nearest(p, set, Step.Collect.MINE_SIGHT, allowed);
         int[] here = Jobs.here(p);
-        if (mineFrom == null) mineFrom = "searched from " + here[0] + " " + here[1] + " " + here[2];   // a tree step names its own spot
-        try {
-            if (chopping) {
-                if (component) b.getChopProcess().mineComponent(target, filter);     // a station take: the component at hand
-                else b.getChopProcess().chop(target, filter);                         // 0.39.z78 vein: a tree is the chop's
-                if (!b.getChopProcess().isActive()) {          // it ended at its start (none in range): its own reason
-                    endMining();
-                    String end = endOf(b.getChopProcess().lastEnd());
-                    ChopEnd.zeroGot(0, mineSource, mineFrom, end, component ? null : feetUnder(p));   // 0.39.z36 (S42): none got: the source fact, the order re-plans; job-hold-sight: from under ground the place's
-                    return "error: " + what + ": " + end;
-                }
-            } else if (veining) {
-                // 0.39.z78 vein: the vein takes no spot and targets only blocks in view - the priced spot's walk first
-                BlockPos spot = collectSpot == null || collectSpot.at() == null ? null : new BlockPos(collectSpot.at()[0], collectSpot.at()[1], collectSpot.at()[2]);
-                if (spot != null && !beside(spot, p)) {
-                    veinWalking = true;
-                    goalWalk(p, GoalWalk.Ask.beside(spot), what);
-                    LOG.info("[entropybot] steps: {} - the walk to the priced spot {} first (Baritone's vein takes only blocks in view)", what, collectSpot.spot());
-                } else {
-                    String end = startVein(b, filter, target, here, what);
-                    if (end != null) return "error: " + end;
-                }
-            } else {
-                b.getMineProcess().mineWith(target, filter, true);
-            }
-        } catch (LinkageError e) {
-            endMining();
-            return "error: this Baritone has no " + (veining ? "IVeinProcess (getVeinProcess: the fork's job-vein jar)" : "mineWith (the stock jar? install the entropy fork)") + ": " + e;
+        mineFrom = at != null ? "at " + at[0] + " " + at[1] + " " + at[2] : "searched from " + here[0] + " " + here[1] + " " + here[2];
+        if (at == null) LOG.info("[entropybot] steps: {}: no spot named, the nearest within {} blocks: {}", what, Step.Collect.MINE_SIGHT, spot == null ? "none" : Jobs.fmt(spot));
+        if (spot == null) {
+            String none = "none I know of within " + Step.Collect.MINE_SIGHT + " blocks";
+            ChopEnd.zeroGot(0, mineSource, mineFrom, none);                      // 0.39.z36 (S42): the source fact, the order re-plans
+            return "error: " + what + ": " + none;
         }
-        LOG.info("[entropybot] steps: {} - Baritone's {} process on {} block kind(s), until {} in the bag", what, hand.name, blocks.size(), target);
+        io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.guard.BreakPolicy.Intent.MINE, "steps");
+        TakePlan.Mode mode = one ? TakePlan.Mode.ONE : allLogs(blocks) ? TakePlan.Mode.TREE : allOres(blocks) ? TakePlan.Mode.VEIN : TakePlan.Mode.PATCH;
+        take = TakeBlocks.start(p, new TakeBlocks.Job(mode, List.of(spot), st -> set.contains(st.getBlock()), this::count, want,
+                st -> ids.contains(BuiltInRegistries.ITEM.getKey(st.getItem()).toString()), mode != TakePlan.Mode.TREE, true, what), allowed);
+        miningWhat = what;
         return null;
     }
 
-    /**
-     * 0.39.z78 vein: the fork's vein on {@code filter} until {@code target} in the bag, from where the bot stands now (at the
-     * priced spot). Null: it runs; else the step's failure text from its own end at the start (rule 7).
-     */
-    private String startVein(IBaritone b, BlockOptionalMetaLookup filter, int target, int[] here, String what) {
-        b.getVeinProcess().vein(target, filter);
-        if (b.getVeinProcess().isActive()) return null;
-        endMining();
-        String end = veinEndOf(b.getVeinProcess().lastEnd());
-        String next = veinShort(Minecraft.getInstance().player, end, here, what, 0);     // todo 11: blocks of the vein still known
-        if (next != null) return next;
-        String none = io.github.mojolowjo.entropybot.aa.moves.CollectHand.veinNoneInView(collectSpot, end, here, what, 0, want);
-        if (none != null) return none;
-        ChopEnd.zeroGot(0, mineSource, mineFrom, end);
-        return what + ": " + end;
-    }
-
-    /** The bag's items the filter matches now (what Baritone's quantity counts: its main inventory, as MineProcess reads it). */
-    private static int itemsOf(LocalPlayer p, BlockOptionalMetaLookup filter) {
-        int n = 0;
-        for (net.minecraft.world.item.ItemStack st : p.getInventory().items) if (!st.isEmpty() && filter.has(st)) n += st.getCount();
-        return n;
-    }
-
-    /** 0.39.z33: Baritone's chat-line count at the mine's start, the collect's item (null: not a collect) and where it started. */
-    private long mineLines0;
+    /** The collect's item (null: not a collect), and where it was from: its source's fact. */
     private String mineSource, mineFrom;
-    /** 0.39.z66 item 2: the mine's filter and the bag's count of its items at the start (null: no mine running). */
-    private BlockOptionalMetaLookup mineFilter;
-    private int mineDrops0;
 
-    /**
-     * 0.39.z77 J2 E4: the cells of a Baritone goal - a goal with a position (IGoalRenderPos: GoalBlock, GoalTwoBlocks,
-     * GoalGetToBlock, GoalNear) as itself, a GoalComposite as its parts that have one; empty: none read. Loader notes:
-     * Baritone's goal API (IGoalRenderPos#getGoalPos, GoalComposite#goals), vanilla BlockPos.
-     */
-    static List<int[]> goalCells(baritone.api.pathing.goals.Goal g) {
-        List<int[]> out = new java.util.ArrayList<>();
-        if (g instanceof baritone.api.pathing.goals.GoalComposite c) {
-            for (var x : c.goals()) if (x instanceof baritone.api.utils.interfaces.IGoalRenderPos r) { var bp = r.getGoalPos(); out.add(new int[]{bp.getX(), bp.getY(), bp.getZ()}); }
-        } else if (g instanceof baritone.api.utils.interfaces.IGoalRenderPos r) {
-            var bp = r.getGoalPos();
-            out.add(new int[]{bp.getX(), bp.getY(), bp.getZ()});
-        }
-        return out;
-    }
-
-    /** 0.39.z66 item 2: the bag's gain of the mine filter's items since the start (Baritone's count); -1: not known. */
-    private int dropsGot(LocalPlayer p) {
-        return mineFilter == null ? -1 : itemsOf(p, mineFilter) - mineDrops0;
-    }
-
-    /**
-     * 0.39.z33 (S36, rule 7): the mine process's end in Baritone's own words: its last chat line since the start (the stock
-     * mine process says its end there, its API has none); no line since the start is said so, never guessed.
-     */
-    static String mineSaid(long linesAtStart, long linesNow, String lastLine) {
-        return io.github.mojolowjo.entropybot.aa.moves.FactChange.baritoneSaid(linesAtStart, linesNow, lastLine);
-    }
-
-    /** The chop's end reason as the step's failure text (an empty one is said so, never guessed). */
-    static String endOf(String lastEnd) {
-        return lastEnd == null || lastEnd.isEmpty() ? "the chop process ended without a reason" : lastEnd;
-    }
-
-    /** 0.39.z78 vein: the vein's end reason as the step's failure text (an empty one is said so, never guessed). */
-    static String veinEndOf(String lastEnd) {
-        return lastEnd == null || lastEnd.isEmpty() ? "the vein process ended without a reason" : lastEnd;
-    }
-
+    /** The items of {@link #countIds} in the bag. */
     private int count(LocalPlayer p) {
         Map<String, Integer> bag = Gui.inventory(p);
         int n = 0;
@@ -2312,65 +2067,24 @@ public final class StepHands implements Steps.Hands {
         return n;
     }
 
-    private Car.Status mineStatus(LocalPlayer p) {
-        int got = count(p) - startCount;
-        IBaritone b = Jobs.baritone();
-        if (chopping) {
-            // chop: the whole tree is the job; the process ends itself (the count is checked between trees) with its reason
-            if (b == null) return Car.Status.failed("baritone not loaded");
-            if (b.getChopProcess().isActive() || Core.INSTANCE.reflexes.hold()) return Car.Status.running(miningWhat + ": " + got + " of " + want + " (Baritone's chop)");
-            boolean tree = !component;           // read before endMining clears the hand's state
-            endMining();
-            return ChopEnd.of(miningWhat, got, want, endOf(b.getChopProcess().lastEnd()), mineSource, mineFrom, dropsGot(p), tree && got <= 0 ? feetUnder(p) : null);
-        }
-        if (veining) return veinStatus(p, b, got);
-        if (got >= want) {
-            if (b != null) b.getMineProcess().cancel();
-            endMining();
-            return Car.Status.done("ok: " + miningWhat + ": got " + got);
-        }
-        // 0.39.z76 send-back 2 (run AP 00:07:24-00:17:24: "collect oak_planks 11" priced at a spot 75 m away walked ~1000 blocks
-        // to other planks Baritone knew): the collect is the priced spot's - a mine walking away from it ends with that spot's fact
-        int[] here = Jobs.here(p);
-        if (collectSpot != null && !Core.INSTANCE.reflexes.hold() && collectSpot.leftSpot(here, collectStartDist, io.github.mojolowjo.entropybot.aa.brain.Failures.movedV())) {
-            if (b != null) b.getMineProcess().cancel();
-            endMining();
-            String why = miningWhat + ": Baritone's mine went away from the priced spot " + collectSpot.spot() + " (" + Math.round(collectSpot.dist(here)) + " m from it, "
-                    + Math.round(collectStartDist) + " m at the start; failures.moved " + Math.round(io.github.mojolowjo.entropybot.aa.brain.Failures.movedV()) + "), got " + got + " of " + want;
-            io.github.mojolowjo.entropybot.aa.moves.FactChange.nearCollect(collectSpot.item(), collectSpot.at(), why);
-            return Car.Status.failed(why);
-        }
-        // 0.39.z77 J2 E4 (run AP 00:07:24): the mine's own goal - every block it goes for - more than failures.moved from the
-        // priced spot: the same spot's fact before the feet show it (no new comparison, rule 14)
-        if (collectSpot != null && b != null && !Core.INSTANCE.reflexes.hold()) {
-            String why = io.github.mojolowjo.entropybot.aa.moves.CollectHand.targetAway(collectSpot, goalCells(b.getPathingBehavior().getGoal()),
-                    io.github.mojolowjo.entropybot.aa.brain.Failures.movedV(), io.github.mojolowjo.entropybot.aa.moves.CollectHand.Hand.MINE, miningWhat, got, want);
-            if (why != null) {
-                b.getMineProcess().cancel();
-                endMining();
-                return Car.Status.failed(why);
-            }
-        }
-        if (b == null) return Car.Status.failed("baritone not loaded");
-        if (!b.getMineProcess().isActive() && !Core.INSTANCE.reflexes.hold()) {
-            endMining();
-            // 0.39.z78 vein (fork job-vein, second item): under the run lease (mineWith) the mine ENDS when it knows none of
-            // the block - "none in sight (N blocks of the feet)" / "none in range" (IMineProcess.lastEnd), never its explore
-            // toward legitMineYLevel; at a priced spot that is the spot's fact, in the explore watch's words it replaces
-            String end = mineEnd(b);
-            var sg = io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE.sightings();
-            String none = io.github.mojolowjo.entropybot.aa.moves.CollectHand.mineNoneKnown(collectSpot, end, here, miningWhat, got, want,
-                    sg == null ? null : (x, y, z, w) -> sg.markCovered(Storage.dim(), x, y, z, w));
-            if (none != null) return Car.Status.failed(none);
-            String said = end != null && !end.isEmpty() ? end
-                    : mineSaid(mineLines0, io.github.mojolowjo.entropybot.baritone.BaritoneHook.lines(), io.github.mojolowjo.entropybot.baritone.BaritoneHook.lastLine());
-            int drops = dropsGot(p);
-            if (drops > got) return ChopEnd.of(miningWhat, got, want, said, mineSource, mineFrom, drops);   // 0.39.z66 item 2: other drops, its own words
-            // 0.39.z33 (S36): none of it got: the source is a changed fact (unreachable) and the order re-plans without it
-            ChopEnd.zeroGot(got, mineSource, mineFrom, said);
-            return Car.Status.failed(miningWhat + ": Baritone's mine process ended with " + got + " of " + want + ": " + said);
-        }
-        return Car.Status.running(miningWhat + ": " + got + " of " + want + " (Baritone's mine)");
+    /**
+     * How a cut or a collect goes: the bag's gain decides, never "I broke it". Short, the end is a fact for the re-plan: the
+     * priced spot with something got is priced again with what is left there; with nothing got it is held for the order; a tree
+     * or a take with no spot is its source's fact ({@link ChopEnd}).
+     */
+    private Car.Status takeEnd(LocalPlayer p, int[] at) {
+        Car.Status st = take.poll(p);
+        if (st.state() == Car.State.RUNNING) return st;
+        int got = take.got(p);
+        TakePlan.Mode mode = take.mode();
+        String why = TakePlan.words(take.end()) + ": " + take.why();
+        endMining();
+        if (got >= want) return Car.Status.done("ok: " + miningWhat + ": got " + got + " (" + why + ")");
+        if (mode == TakePlan.Mode.TREE || at == null) return ChopEnd.of(miningWhat, got, want, why, mineSource, mineFrom, -1, mode == TakePlan.Mode.TREE && got <= 0 ? feetUnder(p) : null);
+        String text = miningWhat + ": " + why + " (got " + got + " of " + want + ")";
+        if (got > 0) io.github.mojolowjo.entropybot.aa.moves.FactChange.veinNext(at, text);
+        else io.github.mojolowjo.entropybot.aa.moves.FactChange.nearCollect(mineSource, at, text);
+        return Car.Status.failed(text);
     }
 
     /**
@@ -2384,121 +2098,7 @@ public final class StepHands implements Steps.Hands {
         int y = Math.min(d.from()[1], d.to()[1]) - 1;
         if (sg != null && sg.markCovered(Storage.dim(), d.from()[0], y, d.from()[2], io.github.mojolowjo.entropybot.sense.Sightings.DIG_REFUSED + reply))
             LOG.info("[entropybot] steps: {} - the spot {} {} {} marked covered, dig refused: {}", d.text(), d.from()[0], y, d.from()[2], reply);
-        // todo 11: a dig to a block of a vein the order is collecting round by round holds that vein, said
-        if (io.github.mojolowjo.entropybot.aa.moves.CollectHand.digRefused(io.github.mojolowjo.entropybot.aa.moves.VeinRounds.LIVE, d.from()[0], y, d.from()[2], reply))
-            LOG.info("[entropybot] steps: {} - the vein holding {} {} {} is held for the order: dig refused: {}", d.text(), d.from()[0], y, d.from()[2], reply);
         return reply;
-    }
-
-    /** 0.39.z78 vein: the mine's own end (the fork's IMineProcess.lastEnd), null on a fork without it (the chat line then). */
-    private static String mineEnd(IBaritone b) {
-        try {
-            return b.getMineProcess().lastEnd();
-        } catch (LinkageError e) {
-            io.github.mojolowjo.entropybot.Quiet.warn("steps: this Baritone has no IMineProcess.lastEnd (the fork's job-vein jar): the mine's chat line says its end", e);
-            return null;
-        }
-    }
-
-    /** todo 11: the vein's block set (the collect's filter blocks), empty when no vein runs. */
-    private java.util.Set<Block> veinBlocks = java.util.Set.of();
-
-    /**
-     * todo 11 (coal game 2026-12-17): a vein collect that ended short with blocks of its vein still known - CollectHand's
-     * rule over the loaded level (the vein's block set, fair play's Mining.fairOk, the owner's work areas) and the sightings
-     * store's covered mark; logged with its numbers. Null: not this rule (the old ends apply). Loader notes: vanilla
-     * Level#isLoaded / getBlockState / BlockState#getCollisionShape.
-     */
-    private String veinShort(LocalPlayer p, String end, int[] here, String what, int got) {
-        if (p == null || collectSpot == null || veinBlocks.isEmpty()) return null;
-        var w = veinWorld(p);
-        String dim = Storage.dim();
-        var sg = io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE.sightings();
-        String why = io.github.mojolowjo.entropybot.aa.moves.CollectHand.veinShort(collectSpot, end, here, what, got, want, w,
-                sg == null ? null : (x, y, z, m) -> sg.markCovered(dim, x, y, z, m), io.github.mojolowjo.entropybot.aa.moves.VeinRounds.LIVE);
-        if (why != null) LOG.info("[entropybot] steps: {}", why);
-        return why;
-    }
-
-    /** todo 11: the vein's cells and open faces read from the loaded level (the block set, fair play, the owner's work areas). */
-    private io.github.mojolowjo.entropybot.aa.moves.CollectHand.VeinWorld veinWorld(LocalPlayer p) {
-        var level = p.level();
-        String dim = Storage.dim();
-        java.util.Set<Block> set = veinBlocks;
-        var w = new io.github.mojolowjo.entropybot.aa.moves.CollectHand.VeinWorld() {
-            @Override public Boolean vein(int x, int y, int z) {
-                BlockPos q = new BlockPos(x, y, z);
-                if (!level.isLoaded(q)) return null;
-                if (!set.contains(level.getBlockState(q).getBlock())) return false;
-                return Mining.fairOk(dim, x, y, z) && c.workAllowed(dim, x, y, z);
-            }
-            @Override public Boolean open(int x, int y, int z) {
-                BlockPos q = new BlockPos(x, y, z);
-                if (!level.isLoaded(q)) return null;
-                return level.getBlockState(q).getCollisionShape(level, q).isEmpty();
-            }
-        };
-        return w;
-    }
-
-    /**
-     * 0.39.z78 vein: an ore collect on the fork's vein - first its walk to the priced spot (the vein takes no spot and only
-     * blocks in view), then the vein; its end is the step's (CollectHand: "none in view" at the spot is the spot's fact; the
-     * chop's end rules else, ChopEnd).
-     */
-    private Car.Status veinStatus(LocalPlayer p, IBaritone b, int got) {
-        int[] here = Jobs.here(p);
-        if (veinWalking) {
-            if (goalWalk != null && goalWalk.state() == GoalWalk.State.RUNNING)
-                return Car.Status.running(miningWhat + ": walking to the priced spot " + collectSpot.spot() + " (" + Math.round(collectSpot.dist(here)) + " m) for Baritone's vein");
-            Car.Status again = goalWalkStopped(p, miningWhat);
-            if (again != null) return again;
-            veinWalking = false;
-            BlockPos spot = new BlockPos(collectSpot.at()[0], collectSpot.at()[1], collectSpot.at()[2]);
-            var vw = veinBlocks.isEmpty() ? null : veinWorld(p);
-            if (!beside(spot, p)) {
-                // todo 11 addendum 1 (rerun C 05:27:45: the walk ended at -17 22 -63, 2 m from the priced -16 23 -62 and out of
-                // its goal, and the vein of 29 was held): near the vein, the vein starts from here; else a round that gained 0
-                if (io.github.mojolowjo.entropybot.aa.moves.CollectHand.nearVein(collectSpot, here, vw)) {
-                    LOG.info("[entropybot] steps: {} - the walk ended {} m from the priced spot {}, within collect.veinReach of the vein: Baritone's vein from here",
-                            miningWhat, Math.round(collectSpot.dist(here)), collectSpot.spot());
-                } else {
-                    var sg = io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE.sightings();
-                    String dim = Storage.dim();
-                    String why = io.github.mojolowjo.entropybot.aa.moves.CollectHand.veinWalkEnd(collectSpot, here, miningWhat,
-                            goalWalk == null || goalWalk.end() == null ? null : goalWalk.end().text(), vw,
-                            sg == null ? null : (x, y, z, m) -> sg.markCovered(dim, x, y, z, m), io.github.mojolowjo.entropybot.aa.moves.VeinRounds.LIVE);
-                    LOG.info("[entropybot] steps: {}", why);
-                    endMining();
-                    return Car.Status.failed(why);
-                }
-            }
-            io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.guard.BreakPolicy.Intent.MINE, "steps");
-            String end = startVein(b, mineFilter, mineDrops0 + want, here, miningWhat);
-            if (end != null) return Car.Status.failed(end);
-            LOG.info("[entropybot] steps: {} - at the priced spot {}: Baritone's vein on what is in view", miningWhat, collectSpot.spot());
-            return Car.Status.running(miningWhat + ": " + got + " of " + want + " (Baritone's vein)");
-        }
-        // review of 4e5e57e1: the mine's E4 guard for the vein too (after its walk) - its goal cells all away from the priced
-        // spot: the spot's near-collect fact, the vein stopped
-        if (!Core.INSTANCE.reflexes.hold()) {
-            String away = io.github.mojolowjo.entropybot.aa.moves.CollectHand.targetAway(collectSpot, goalCells(b.getPathingBehavior().getGoal()),
-                    io.github.mojolowjo.entropybot.aa.brain.Failures.movedV(), io.github.mojolowjo.entropybot.aa.moves.CollectHand.Hand.VEIN, miningWhat, got, want);
-            if (away != null) {
-                b.getVeinProcess().cancel();
-                endMining();
-                return Car.Status.failed(away);
-            }
-        }
-        if (b.getVeinProcess().isActive() || Core.INSTANCE.reflexes.hold()) return Car.Status.running(miningWhat + ": " + got + " of " + want + " (Baritone's vein)");
-        String end = veinEndOf(b.getVeinProcess().lastEnd());
-        String what = miningWhat;
-        String next = veinShort(p, end, here, what, got);     // todo 11: blocks of the vein still known - the next one, priced again
-        endMining();
-        if (next != null) return Car.Status.failed(next);
-        String none = io.github.mojolowjo.entropybot.aa.moves.CollectHand.veinNoneInView(collectSpot, end, here, what, got, want);
-        if (none != null) return Car.Status.failed(none);
-        return ChopEnd.of(miningWhat, got, want, end, mineSource, mineFrom, dropsGot(p));
     }
 
     /** The feet stand by the block at {@code spot}: the end of a walk to stand by it. */

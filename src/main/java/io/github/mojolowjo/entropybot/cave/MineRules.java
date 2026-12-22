@@ -66,10 +66,8 @@ public final class MineRules {
     /** Plain "mine" takes ores (the c:ores tag) and these loose natural blocks only. */
     public static final Pattern EXTRA = Pattern.compile("^minecraft:(sand|red_sand|gravel|clay|short_grass|tall_grass|fern|large_fern)$");
     public static final Pattern BLOCK_ID = Pattern.compile("^[a-z0-9_.-]+:[a-z0-9_./-]+$");
-    /** The job's time limit and the no-progress stop, in ticks (aa/brain/Tuning: mine.maxMin, mine.stallS). */
+    /** The job's time limit, in ticks (aa/brain/Tuning: mine.maxMin). */
     public static long maxTicks() { return (long) (20 * 60 * io.github.mojolowjo.entropybot.aa.brain.Tuning.get("mine.maxMin")); }
-
-    public static long stallTicks() { return (long) (20 * io.github.mojolowjo.entropybot.aa.brain.Tuning.get("mine.stallS")); }
 
     /** Policy: the distance Baritone's free mine keeps from protect boxes (the guard's no-break). */
     public static int protectMargin() { return Tuning.i("mineRules.protectMargin"); }
@@ -385,10 +383,6 @@ public final class MineRules {
 
     public static String shortText(String target, int got, int count, String why, String gains, String toolNote) {
         return "done: mining " + shortId(target) + ": got " + got + " of " + count + " - " + why + ", breaking turned back off" + gains + (toolNote != null ? "; " + toolNote : "");
-    }
-
-    public static String stalledText(String target, String at, String gains) {
-        return "stopped: stall: no progress for " + stallTicks() / 20 + " s mining " + shortId(target) + " at " + at + gains;  // game fact: 20 game ticks per second
     }
 
     /**
