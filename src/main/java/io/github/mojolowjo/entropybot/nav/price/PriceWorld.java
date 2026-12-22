@@ -68,6 +68,12 @@ public interface PriceWorld {
     /** todo 2: the cells every search of this world pays more for (the walk's hazard cells), added to {@code f}; none by default. */
     default void favour(io.github.mojolowjo.entropybot.nav.search.Favoring f) {}
 
+    /** todo 8: blocks beside its path within which the running walk's price goes on counting down (0: only on the path). */
+    default int offRouteBlocks() { return 0; }
+
+    /** todo 8: ticks past that before the running walk is searched again. */
+    default int offRouteTicks() { return 0; }
+
     /** Runs the A* off the game thread (a test's may run it inline). */
     Executor executor();
 

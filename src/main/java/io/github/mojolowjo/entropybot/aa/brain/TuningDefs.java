@@ -980,5 +980,9 @@ final class TuningDefs {
         Tuning.def("recipeMap.on", 1, "brain plan step 1 (m0j 2026-11-28)", "1: an item's recipes are trimmed by the bottom-up recipe map (the cheapest recipeMap.ways by the map's price kept, ties too; ones it cannot price kept after) before the planner prices them; 0: every recipe, the old search");
         Tuning.def("recipeMap.ways", 4, "brain plan step 1, a guess (keeps coal and charcoal both in for a torch)", "recipes of one item the planner still prices by time after the recipe map's trim");
         Tuning.def("strip.areaMinFactor", 0.5, "0.39.z64 review 5 (a vein is several ore blocks together - 1.21 ore_iron_middle size 9 - so one vein in few faces is clumping, not a richer area)", "the lowest an area's seen yield may scale the band's blocks per ore: 0.5 = at most twice as rich as the band says, so one vein cannot make a strip look 30x richer");
+        // todo 8 and 7b (Code work 7): the running walk's price, the bad stretches
+        Tuning.def("nav.priceCountdown", 1, "todo 8 (m0j 2026-12-16: once a walk is priced and walked, what matters is how much of that price is left; coal game: 13 re-plans to stand)", "1: the running walk's price is what is left of its route, and a walk that finds its own way is priced by that way; 0: a step beside the path is a new search");
+        Tuning.def("nav.offRouteBlocks", 3, "todo 8 design (the pilot gives a walk up past 3 blocks: MAX_MAX_DIST_FROM_PATH)", "blocks beside its route within which the running walk's price goes on counting down");
+        Tuning.def("nav.offRouteTicks", 20, "todo 8 design, a guess (a second to get back)", "ticks past nav.offRouteBlocks before the running walk is searched again");
     }
 }

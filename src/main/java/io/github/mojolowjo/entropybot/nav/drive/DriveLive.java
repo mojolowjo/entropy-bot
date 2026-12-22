@@ -495,7 +495,10 @@ public final class DriveLive {
 
     /** One search's answer: the route it was made on and its path, or why there is none. */
     private record Found(LiveRoute route, io.github.mojolowjo.entropybot.nav.search.Path path, String how, String failed,
-                         io.github.mojolowjo.entropybot.nav.search.Stop stop, boolean floor, BetterBlockPos best, PlugPlan plug, String plugNote, long ms) {}
+                         io.github.mojolowjo.entropybot.nav.search.Stop stop, boolean floor, BetterBlockPos best, PlugPlan plug, String plugNote, long ms, Own own) {}
+
+    /** todo 8: the route as the search found it (not cut at the trip's end), its cost at each cell, and what that search used. */
+    private record Own(io.github.mojolowjo.entropybot.nav.search.Path path, double[] along, io.github.mojolowjo.entropybot.nav.price.PathMemory.Stamp stamp) {}
 
     private final RouteSearch<Found> search = new RouteSearch<>();
     /** The part being searched is the trip's first or one after a failed move (the pilot starts), else it goes on. */
@@ -527,15 +530,16 @@ public final class DriveLive {
         double keptWhole = keptToGoal ? kept.ticksRemainingFrom(0) : kept != null ? offer.whole() : Double.POSITIVE_INFINITY;
         boolean plug = plugAllowed(p);
         if (kept != null && !(plug && wet(dry, kept)))
-            return land(p, new Found(dry, WalkRules.endAt(kept, goal), "the priced path", "", null, true, null, null, null, 0), first);
+            return land(p, new Found(dry, WalkRules.endAt(kept, goal), "the priced path", "", null, true, null, null, null, 0, null), first);
         LiveRoute plugged = plug ? LiveRoute.of(p, parkour, ask.breaks(), ask.places(), true, ask.airWork()) : null;
         String how = kept != null ? "the priced path" : offer == null ? "" : "its own search: " + offer.why();
         long searchMs = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.searchMs"), failMs = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("nav.searchFailMs");
         double plugReach = io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugReach"), plugTicks = io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugTicks") + io.github.mojolowjo.entropybot.aa.brain.Tuning.get("nav.plugCost");
         var g = goal;
         var st = ask.stand();
+        var stamp = priced(ask) && !steerTrip ? NavPricing.INSTANCE.stamp() : null;    // the same hands as the price's search, or none
         searchFirst = first;
-        search.ask(tripNo, level, again, () -> searched(dry, plugged, feet, g, st, kept, keptWhole, how, searchMs, failMs, plugReach, plugTicks),
+        search.ask(tripNo, level, again, () -> searched(dry, plugged, feet, g, st, kept, keptWhole, how, searchMs, failMs, plugReach, plugTicks, stamp),
                 () -> { dry.cancel(); if (plugged != null) plugged.cancel(); }, NavPricing.INSTANCE.executor(), System.nanoTime());
         if (!first || again) return name + ": searching the next part";
         String line = name + ": searching for its way from " + feet + (how.isEmpty() ? "" : " (" + how + ")");
@@ -546,7 +550,8 @@ public final class DriveLive {
     /** The search itself, off the game thread: the goal, or within reach of it, and the way with the wet holes plugged when that is better. */
     private static Found searched(LiveRoute dry, LiveRoute plugged, BetterBlockPos feet, io.github.mojolowjo.entropybot.nav.search.goals.Goal goal,
                                   io.github.mojolowjo.entropybot.nav.search.goals.Goal stand, io.github.mojolowjo.entropybot.nav.search.Path kept, double keptWhole,
-                                  String how, long searchMs, long failMs, double plugReach, double plugTicks) {
+                                  String how, long searchMs, long failMs, double plugReach, double plugTicks,
+                                  io.github.mojolowjo.entropybot.nav.price.PathMemory.Stamp stamp) {
         long t0 = System.nanoTime();
         LiveRoute route = dry;
         var path = kept;
@@ -564,6 +569,7 @@ public final class DriveLive {
                     + (stop == io.github.mojolowjo.entropybot.nav.search.Stop.CHUNKS ? ", chunks not loaded" : ", stop " + stop)
                     + (dry.airWhy == null ? "" : ", " + dry.airWhy);
         }
+        Own own = stamp == null || kept != null || path == null || path.steps().isEmpty() ? null : new Own(path, dry.along(path), stamp);
         if (path != null && NavPricing.on()) path = WalkRules.endAt(path, goal);
         // water plugging (m0j 2026-11-29): plan again as if the holes feeding flowing water were plugged, and take that
         // route when it reaches the goal and the first does not, or it is cheaper with the plugging priced in
@@ -592,7 +598,7 @@ public final class DriveLive {
                 }
             }
         }
-        return new Found(route, path, how, failed, stop, dry.floor(feet), dry.best, plugPlan, plugNote, (System.nanoTime() - t0) / 1_000_000);   // structural: nanoseconds to milliseconds
+        return new Found(route, path, how, failed, stop, dry.floor(feet), dry.best, plugPlan, plugNote, (System.nanoTime() - t0) / 1_000_000, plugPlan == null ? own : null);   // structural: nanoseconds to milliseconds
     }
 
     /** One tick of waiting for a route: no key but jump in water, so the body does not sink; then the route goes to the pilot. */
@@ -656,6 +662,7 @@ public final class DriveLive {
             return line;
         }
         PlugPlan plugPlan = f.plug();
+        if (f.own() != null) NavPricing.INSTANCE.walked(ask.first(), f.own().path(), f.own().along(), f.own().stamp());
         if (first && steerTrip) {
             pilot.startSteer(path, name);                                        // the steerer walks a ghost the whole way first
         } else if (first) {

@@ -99,7 +99,8 @@ public final class NavPricing {
     public String status() {
         long[] c = queue == null ? new long[]{0, 0, 0, 0} : queue.searchCounts();
         return "nav pricing: segment searches " + c[0] + " started, " + c[1] + " landed, " + c[2] + " nodes, " + cpuNs.get() / 1_000_000
-                + " ms CPU; the priced path walked on " + offersTaken + " of " + offered + " route parts asked; " + walks.status();
+                + " ms CPU; the priced path walked on " + offersTaken + " of " + offered + " route parts asked; " + walks.status()
+                + (queue == null ? "" : "; " + queue.countdownStatus());
     }
 
     /** A chunk arrived: "chunks not loaded" answers are asked again. */
@@ -120,6 +121,16 @@ public final class NavPricing {
         PriceQueue.Offer o = queue().offer(goal);
         if (o.path() != null) offersTaken++;
         return o;
+    }
+
+    /** todo 8: a trip searches its own way: what that search uses, to go with the route it finds (null: the count is off). */
+    PathMemory.Stamp stamp() {
+        return Tuning.i("nav.priceCountdown") == 0 ? null : queue().stampNow();
+    }
+
+    /** todo 8: a trip to {@code goal} goes this way, found by its own search: its price is that way's from now on. */
+    void walked(Goal goal, io.github.mojolowjo.entropybot.nav.search.Path route, double[] along, PathMemory.Stamp stamp) {
+        if (stamp != null && queue().walked(goal, route, along, stamp)) LOG.info("[entropybot] nav pricing: the walk to {} is priced by its own route now", goal);
     }
 
     /** A trip to {@code goal} arrived: its kept path is saved as a route. */
@@ -230,6 +241,10 @@ public final class NavPricing {
         @Override public BlockRules rules() { return WalkRules.rules(parkour(), hands(), hands()); }
 
         @Override public void favour(Favoring f) { WalkRules.hazards(f); }
+
+        @Override public int offRouteBlocks() { return Tuning.i("nav.priceCountdown") == 0 ? 0 : Tuning.i("nav.offRouteBlocks"); }
+
+        @Override public int offRouteTicks() { return Tuning.i("nav.offRouteTicks"); }
 
         @Override public Executor executor() {
             return r -> pool.execute(() -> {

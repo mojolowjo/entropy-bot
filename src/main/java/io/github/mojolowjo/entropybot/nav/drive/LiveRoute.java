@@ -148,6 +148,12 @@ final class LiveRoute {
         return r;
     }
 
+    /** The last search's cost at each cell of the path it found. */
+    double[] along(io.github.mojolowjo.entropybot.nav.search.Path p) {
+        AStarPathFinder f = finder;
+        return io.github.mojolowjo.entropybot.nav.price.PathBuild.along(f::nodeCost, p);
+    }
+
     /** The best cell the last search reached (null: none). */
     volatile BetterBlockPos best;
 

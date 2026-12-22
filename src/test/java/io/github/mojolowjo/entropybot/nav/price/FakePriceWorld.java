@@ -27,6 +27,8 @@ public final class FakePriceWorld implements PriceWorld {
     final ArrayDeque<Runnable> held = new ArrayDeque<>();
     final List<String> debug = new ArrayList<>(), said = new ArrayList<>();
     int contexts;
+    /** todo 8: the running walk's count, off unless a test sets it. */
+    public int offBlocks, offTicks;
     /** todo 2: the context this world gives (null: the plain one of {@link #config} and {@link #body}), its rules and favouring. */
     public java.util.function.Supplier<SearchContext> maker;
     public BlockRules made;
@@ -44,6 +46,8 @@ public final class FakePriceWorld implements PriceWorld {
     @Override public BlockView view() { return view; }
     @Override public BlockRules rules() { return made != null ? made : new BlockRules(config); }
     @Override public void favour(io.github.mojolowjo.entropybot.nav.search.Favoring f) { favour.accept(f); }
+    @Override public int offRouteBlocks() { return offBlocks; }
+    @Override public int offRouteTicks() { return offTicks; }
     @Override public java.nio.file.Path routesDir() { return routesDir; }
     @Override public void debug(String line) { debug.add(line); }
     @Override public void say(String line) { said.add(line); }
