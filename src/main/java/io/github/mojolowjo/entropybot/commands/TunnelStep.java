@@ -121,7 +121,7 @@ final class TunnelStep {
             var notes = Core.INSTANCE.mineNotes;
             var pk = Tunnel.pick(me, t.length(), Tuning.i("tunnel.unseenReachM"), (cx, cz) -> notes.explored(ExploreRules.key(dim, cx, cz)), done, null, null);
             if (pk.heading() == null) {
-                FactChange.exploreHere(me, pk.why());
+                FactChange.set(FactChange.tunnelHeldFact(me, Tunnel.EVERY, pk.why()));
                 return "error: " + t.text() + ": " + pk.why();
             }
             h = pk.heading();
