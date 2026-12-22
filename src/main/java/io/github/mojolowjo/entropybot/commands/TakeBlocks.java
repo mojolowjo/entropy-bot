@@ -137,6 +137,7 @@ public final class TakeBlocks {
         if (current != null) current.stop("replaced by " + job.label());
         var b = Jobs.baritone();
         if (b != null && !Jobs.baritoneIdle(b)) Jobs.cancelBaritone(b);
+        if (job.cells().isEmpty()) throw new IllegalArgumentException("a take of no cells: " + job.label());
         TakeBlocks t = new TakeBlocks(p, job, allowed);
         current = t;
         LOG.info("[entropybot] take: {} - {} cell(s), {} known so far, from {}", job.label(), job.mode().name().toLowerCase(Locale.ROOT), t.plan.leftCount(), Jobs.fmt(Jobs.here(p)));
@@ -411,6 +412,7 @@ public final class TakeBlocks {
     /** Gives a cell up; with {@code keep} every step and the planner know it ({@link TakeFails}): the reason is about the cell, not the moment. */
     private void giveUp(int[] c, End kind, String reason, boolean keep) {
         plan.drop(c, kind, reason);
+        oneOnly = false;
         if (keep && !(job.mode() == TakePlan.Mode.TREE && kind == End.NO_WAY)) TakeFails.LIVE.put(dim, c, TakePlan.words(kind) + ": " + reason);
         LOG.info("[entropybot] take: {}: {} given up, {}: {}", job.label(), Jobs.fmt(c), TakePlan.words(kind), reason);
     }

@@ -188,6 +188,9 @@ public final class Tunnel {
     /** Job-tunnel2: the key prefix of a held tunnel heading ("tunnel heading x y z north"), a source the order holds. */
     public static final String HOLD = "tunnel heading ";
 
+    /** The heading word of a hold on all four: the step found each one used from there, so the planner takes another peak. */
+    public static final String EVERY = "every";
+
     /** Job-tunnel2: the source key of the heading {@code heading} from {@code start}. */
     public static String holdKey(int[] start, String heading) {
         return HOLD + start[0] + " " + start[1] + " " + start[2] + " " + heading;
@@ -212,6 +215,7 @@ public final class Tunnel {
             if (p.length != 4) continue;                                     // structural: x y z heading
             try {
                 int x = Integer.parseInt(p[0]), y = Integer.parseInt(p[1]), z = Integer.parseInt(p[2]);
+                if (p[3].equals(EVERY) && y >> 3 == at[1] >> 3 && Math.hypot(x - at[0], z - at[2]) <= nearM) for (Heading e : HEADINGS) out.add(e.name());   // structural: the 8-block cell the step counts headings by
                 if (y == at[1] && Math.hypot(x - at[0], z - at[2]) <= nearM && heading(p[3]) != null) out.add(p[3]);
             } catch (NumberFormatException e) {
                 continue;   // silent: not a cell, not a tunnel hold; the held line itself is said where it was written

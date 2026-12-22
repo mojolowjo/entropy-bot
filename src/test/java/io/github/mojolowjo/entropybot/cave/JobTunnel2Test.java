@@ -50,6 +50,17 @@ class JobTunnel2Test {
         assertNull(Tunnel.pick(START, 51, 64, (cx, cz) -> true, every, null, null).heading(), "every heading held: no pick, said");
     }
 
+    /** Off-baritone step 1, diamonds: held at y 9 and 10, asked at y 8 and 9 - the step knew every heading was used, the planner did not, and the order parked. */
+    @Test
+    void everyHeadingUsedDropsThePeakWhateverTheFeetsLevel() {
+        String key = FactChange.ownSourceKey(FactChange.tunnelHeldFact(new int[]{-49, 8, -69}, Tunnel.EVERY, "every heading was tunnelled this order"));
+        List<String> held = List.of(key + ": why");
+        assertEquals(4, Tunnel.heldHeadings(held, new int[]{-49, 9, -69}, 8).size());
+        assertEquals(4, Tunnel.heldHeadings(held, new int[]{-47, 11, -69}, 8).size());
+        assertTrue(Tunnel.heldHeadings(held, new int[]{-49, 16, -69}, 8).isEmpty(), "another level");
+        assertTrue(Tunnel.heldHeadings(held, new int[]{-80, 9, -69}, 8).isEmpty(), "far away");
+    }
+
     @Test
     void theGoalIsCappedAtTheLoadedEdge() {
         assertEquals(18, Tunnel.loadedSteps(51, i -> i <= 18));
