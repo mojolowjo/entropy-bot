@@ -32,7 +32,7 @@ public sealed interface Step {
         public String text() { return "goto " + x + " " + y + " " + z + " (the " + name + ", priced path)"; }
     }
 
-    /** Mine one known ore cell (and its vein) of {@code family}: the mine verb's per-ore step over Baritone's MineProcess. */
+    /** Mine one known ore cell (and its vein) of {@code family}: the mine verb's per-ore step over TakeBlocks. */
     record MineAt(String family, int x, int y, int z, boolean dig) implements Step {
         public String text() { return "mine " + family + " 1 at " + x + " " + y + " " + z + (dig ? " dig" : " walk"); }
     }
@@ -199,8 +199,7 @@ public sealed interface Step {
 
     /**
      * 0.39.z48 (run J 12:05:35, S63): break and pick up the KNOWN station block at x y z (the furnace the bot placed): the
-     * walk before it went there on the priced path; the fork's component break from beside it (never Baritone's mine for
-     * that block kind, which searches the whole cache for any such block).
+     * walk before it went there on the priced path; TakeBlocks breaks that block and no other.
      */
     record TakeStation(String item, int x, int y, int z) implements Step {
         public String text() { return "take " + item + " at " + x + " " + y + " " + z; }
@@ -246,7 +245,7 @@ public sealed interface Step {
     }
 
     /**
-     * Baritone's MineProcess on the blocks that give {@code item} until {@code n} more are in the bag (cobblestone from
+     * TakeBlocks on the blocks that give {@code item} until {@code n} more are in the bag (cobblestone from
      * stone: the game's drop data says which blocks).
      */
     /**
@@ -268,10 +267,10 @@ public sealed interface Step {
         public String spot() { return at == null ? null : at[0] + " " + at[1] + " " + at[2]; }
 
         /**
-         * 0.39.z77 wood: the legit mine's sight - Baritone's MineProcess.addNearby takes blocks in view within this many
-         * blocks of the feet on each axis (its {@code searchDist}, not a setting).
+         * 0.39.z77 wood: a collect with no spot named takes the nearest block within this many blocks of the feet
+         * on each axis.
          */
-        public static final int MINE_SIGHT = 10;     // structural: the fork's MineProcess.addNearby searchDist
+        public static final int MINE_SIGHT = 10;     // structural: a collect works where it stands; a farther spot is walked to first
 
         /** The straight metres from {@code feet} to the priced spot (NaN: none named). */
         public double dist(int[] feet) {
@@ -480,7 +479,7 @@ public sealed interface Step {
         public String text() { return timed() ? "fish " + minutes + "m" : "fish " + n + " fish"; }
     }
 
-    /** Cut {@code n} kelp over Baritone's MineProcess on the game's kelp blocks (counted in the bag). */
+    /** Cut {@code n} kelp over TakeBlocks on the game's kelp blocks (counted in the bag). */
     record KelpCut(int n) implements Step {
         public String text() { return "gather kelp " + n; }
     }
@@ -629,7 +628,7 @@ public sealed interface Step {
 
     /**
      * A staircase down from x y z heading {@code dir} ({dx, dz}) for {@code levels} levels: per level the 3-high cell is dug
-     * (Baritone's builder, ores kept) and walked into; {@code mark}: a strip mine is marked at the bottom.
+     * (the dig job, ores kept) and walked into; {@code mark}: a strip mine is marked at the bottom.
      */
     record StripLeg(int x, int y, int z, String dir, int dx, int dz, int levels, boolean mark) implements Compound {
         public String text() { return "stairs down " + dir + " " + levels + " from " + x + " " + y + " " + z + (mark ? " and mark a mine" : ""); }
@@ -654,7 +653,7 @@ public sealed interface Step {
     }
 
     /**
-     * Dig the box {@code from}-{@code to} (a staircase leg): the dig job on Baritone's builder ({@code ores}: keep the
+     * Dig the box {@code from}-{@code to} (a staircase leg): the dig job ({@code ores}: keep the
      * ores it meets; {@code viaEngine}: the engine's own break order).
      */
     record Dig(int[] from, int[] to, boolean ores, boolean viaEngine) implements Step {

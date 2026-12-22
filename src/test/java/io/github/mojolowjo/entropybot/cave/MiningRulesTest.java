@@ -141,7 +141,7 @@ class MiningRulesTest {
         List<Box> prot = List.of(new Box("base", "minecraft:overworld", -40, -64, 170, -10, 120, 200));
         MineRules.Near n = MineRules.protectNear(prot, "minecraft:overworld", -27, 53, 187, 16);
         assertEquals(0, n.gap());
-        assertEquals("I won't mine here: I am inside the protected base (Baritone's mine digs where it likes, so I keep 16 blocks away from protect boxes)", MineRules.protectNearText(n));
+        assertEquals("I won't mine here: I am inside the protected base (I keep 16 blocks away from protect boxes)", MineRules.protectNearText(n));
         n = MineRules.protectNear(prot, "minecraft:overworld", 0, 53, 187, 16);
         assertEquals(10, n.gap());
         assertTrue(MineRules.protectNearText(n).startsWith("I won't mine here: the protected base is 10 blocks away"));

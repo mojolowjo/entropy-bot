@@ -28,13 +28,13 @@ import java.util.Map;
 
 /**
  * rm-execution: {@link Steps.Hands} in the game. Baritone underneath: a walk is the travel job's one Baritone goal
- * (GoalNear when the step asks for it); a tree (blocks the game tags as logs) is the fork's ChopProcess (the whole tree,
- * its own end reason), any other block to collect Baritone's MineProcess, on the blocks the game data names (logs: the
+ * (GoalNear when the step asks for it); a tree (blocks the game tags as logs), an ore's vein and any other block to
+ * collect are {@link TakeBlocks}, on the blocks the game data names (logs: the
  * block tag; a collected item: the blocks whose loot gives it), with the count and placing on, counted in the bag; a hunt
  * walks with GoalNear to the animal and hands it to the strike input (the reflexes' fight loop); a build is the builder
  * leg ({@code JobHands.build}); the item actions (craft, smelt, cook, scan) and the mine verb's per-ore and discovery
  * steps start their own job with one command and are followed through its request. Nothing here picks a stand spot, a
- * face or a click target. Loader notes: Baritone API (MineProcess, GoalNear, GoalXZ, BlockOptionalMetaLookup), vanilla
+ * face or a click target. Loader notes: Baritone API (GoalNear, GoalXZ, BlockOptionalMetaLookup), vanilla
  * registries, block tags; the loot book read on the integrated server. Client thread only. Never throws (a failure is a
  * FAILED status with its reason).
  */
@@ -748,7 +748,7 @@ public final class StepHands implements Steps.Hands {
         return st;
     }
 
-    // ---- mine at: one ore cell and its vein over Baritone's MineProcess ----
+    // ---- mine at: one ore cell and its vein over TakeBlocks ----
 
     private VeinMine vein;
 
@@ -955,7 +955,7 @@ public final class StepHands implements Steps.Hands {
     /**
      * Starts the caving step at the known cave's entry (the chain's walk brought the bot there): its record's cells from
      * the cave index, the "cave: enters" line. Rule 15: sightings not loaded, or no known cave there, is a named error.
-     * Loader notes: Baritone's custom goal process (GoalNear), VeinMine (Baritone's MineProcess), vanilla Level reads.
+     * Loader notes: Baritone's custom goal process (GoalNear), VeinMine (TakeBlocks), vanilla Level reads.
      */
     private String caveStart(LocalPlayer p, Step.Cave k) {
         var pass = io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE;
@@ -1404,7 +1404,7 @@ public final class StepHands implements Steps.Hands {
         return Car.Status.failed(line);
     }
 
-    // ---- kelp: Baritone's MineProcess on the game's kelp blocks, counted in the bag ----
+    // ---- kelp: TakeBlocks on the game's kelp blocks, counted in the bag ----
 
     private String kelpCut(LocalPlayer p, Step.KelpCut k) {
         List<Block> blocks = new ArrayList<>();
@@ -1839,7 +1839,7 @@ public final class StepHands implements Steps.Hands {
         return t.name() + " at " + Jobs.fmt(at) + " out for this order: " + why;
     }
 
-    // ---- Baritone's MineProcess: a tree, a block to collect ----
+    // ---- TakeBlocks: a tree, a block to collect ----
 
     /**
      * The cut's start. w058-2 (cloud tester 2, probe round 3, 2026-11-23: "aa want acacia_log 16" ran "cut 1 logs - Baritone's

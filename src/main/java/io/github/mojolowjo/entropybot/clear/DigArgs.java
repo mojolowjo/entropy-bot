@@ -1,31 +1,17 @@
 package io.github.mojolowjo.entropybot.clear;
 
 /**
- * The words of {@code dig x1 y1 z1 x2 y2 z2 [force] [ores] [via baritone|engine]}, in any order after the six numbers.
+ * The words of {@code dig x1 y1 z1 x2 y2 z2 [force] [ores] [via engine]}, in any order after the six numbers.
  * The floor, junk drop and water words, and the {@code ~} coordinates, are gone (rm-ungated). Game-free.
  *
  * <p>The surface form {@code dig x1 z1 x2 z2 -N|+N [words]} ({@link SurfaceDig}; AA's DigArea step writes it): {@code n}
  * then holds x1 z1 x2 z2, {@code surface} is "down" or "up" and {@code depth} is N (clamped to 1..{@link SurfaceDig#MAX_N}).
  *
- * <p>0.29.0: {@code via baritone} (or just {@code baritone}) sets {@link #viaBaritone}: Baritone's builder breaks the box
- * and the mod's rules decide per cell ({@link BaritoneMask}). Box form only (the verb refuses it with the other forms).
- *
- * <p>0.30.0: the builder is the default ({@link #builder}); {@code via engine} (or {@code engine}) selects the old
- * ClearEngine path ({@link #viaEngine}); both at once is not a dig.
+ * <p>{@code via engine} (or {@code engine}) selects the old ClearEngine path; else {@code commands/SmallDig} digs.
  */
-public record DigArgs(int[] n, boolean force, boolean ores, String surface, int depth, boolean viaBaritone, boolean viaEngine) {
+public record DigArgs(int[] n, boolean force, boolean ores, String surface, int depth, boolean viaEngine) {
     public static final String USAGE = "error: usage dig x1 z1 x2 z2 -N|+N [force] [ores] [via engine] (N down or up from the surface)"
             + " | dig x1 y1 z1 x2 y2 z2 [force] [ores] [via engine]";
-
-    /** Baritone's builder digs unless the words say {@code via engine}. Whether the builder is there at all is the verb's check. */
-    public static boolean useBuilder(boolean viaEngine) {
-        return !viaEngine;
-    }
-
-    /** {@link #useBuilder(boolean)} for these words. */
-    public boolean builder() {
-        return useBuilder(viaEngine);
-    }
 
     /** True for {@code dig x1 z1 x2 z2 +N|-N}. */
     public boolean surfaceForm() { return surface != null; }
@@ -87,26 +73,21 @@ public record DigArgs(int[] n, boolean force, boolean ores, String surface, int 
             }
             from = 6;
         }
-        boolean force = false, ores = false, via = false, engine = false;
+        boolean force = false, ores = false, engine = false;
         for (int i = from; i < w.length; i++) {
             String t = w[i].toLowerCase();
             switch (t) {
                 case "force" -> force = true;
                 case "ores" -> ores = true;
                 case "via" -> {
-                    // 0.29.0: "via baritone" (also "baritone" alone, below)
-                    if (i + 1 >= w.length) return null;
-                    if (w[i + 1].equalsIgnoreCase("baritone")) via = true;
-                    else if (w[i + 1].equalsIgnoreCase("engine")) engine = true;       // 0.30.0
-                    else return null;
+                    if (i + 1 >= w.length || !w[i + 1].equalsIgnoreCase("engine")) return null;
+                    engine = true;
                     i++;
                 }
-                case "baritone" -> via = true;
                 case "engine" -> engine = true;
                 default -> { return null; }
             }
         }
-        if (via && engine) return null;                  // one or the other
-        return new DigArgs(n, force, ores, surface, depth, via, engine);
+        return new DigArgs(n, force, ores, surface, depth, engine);
     }
 }

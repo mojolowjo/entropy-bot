@@ -187,7 +187,6 @@ public final class Seq {
         stageTick += held;
         if (idx >= steps.size()) return;
         Crafting.afterHold(steps.get(idx));
-        BuilderDig.afterHold(steps.get(idx), held);            // 0.29.0: the builder may have been cancelled by the hold
         String t = steps.get(idx).type;
         if ((t.equals("ops") || t.equals("put") || t.equals("note") || t.equals("rsmove") || t.equals("rsread") || t.equals("rsdisks")
                 || t.equals("smeltput") || t.equals("smelttake") || t.equals("ownfurnaceempty")) && !Gui.open(p)) {
@@ -256,7 +255,7 @@ public final class Seq {
             case "diskshere": return storage.disksHereStep(this, st, p);           // package F: the RS disk drives
             case "rsdisks": return storage.rsDisksStep(this, st, p, elapsed);
 
-            case "veinmine": return VeinMine.step(this, st, p);     // rm-final: a vein over Baritone's MineProcess
+            case "veinmine": return VeinMine.step(this, st, p);     // rm-final: a vein over TakeBlocks
             case "clear":
             case "placeblock": return Clearing.step(this, st, p, elapsed);
             case "sleep": return SleepJob.step(this, st, p);                    // C4: in bed until morning

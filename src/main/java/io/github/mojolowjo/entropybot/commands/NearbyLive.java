@@ -1,6 +1,5 @@
 package io.github.mojolowjo.entropybot.commands;
 
-import baritone.api.BaritoneAPI;
 import io.github.mojolowjo.entropybot.aa.Nearby;
 import io.github.mojolowjo.entropybot.aa.NeedChain.Spot;
 import io.github.mojolowjo.entropybot.aa.StationBlocks;
@@ -489,14 +488,7 @@ final class NearbyLive {
             // STRUCTURE_BLOCKS: the owner's areas decide which stations are options (Scan.stationUse asks BreakPolicy.stationUse)
             @Override public io.github.mojolowjo.entropybot.guard.Policy stationPolicy() { return io.github.mojolowjo.entropybot.guard.Guard.INSTANCE.core.policy(); }
             @Override public String stationDim() { return adim; }
-            @Override public int treeCap() {
-                try {
-                    return BaritoneAPI.getSettings().chopComponentMax.value;      // the fork's chop: one tree is at most this many logs
-                } catch (LinkageError e) {
-                    io.github.mojolowjo.entropybot.Quiet.warn("nearby: this Baritone has no chopComponentMax (not the Entropy fork), trees counted uncapped", e);
-                    return Nearby.Scan.super.treeCap();
-                }
-            }
+            @Override public int treeCap() { return Tuning.i("take.treeMax"); }
             @Override public Boolean open(int x, int y, int z) {
                 BlockPos q = new BlockPos(x, y, z);
                 if (!mc.level.isLoaded(q)) return null;

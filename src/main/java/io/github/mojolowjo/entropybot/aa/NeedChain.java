@@ -6312,7 +6312,7 @@ public final class NeedChain {
                     c.steps.add(new Step.Walk(sp.x(), sp.y(), sp.z(), Step.Collect.MINE_SIGHT));
                     c.note(() -> "walk to the spot first: " + Math.round(sp.dist()) + " m is beyond the mine's sight (" + Step.Collect.MINE_SIGHT + ")");
                 }
-                // job-sight (run JAH 00:29): a covered spot is dug to first - the cover column over it on Baritone's builder
+                // job-sight (run JAH 00:29): a covered spot is dug to first - the cover column over it on the dig job
                 // (the dig hand: its own lease, keep-out / no-break refuse, water or lava end it "blocked by"), then the mine
                 // sees it. The price: each cover block's break (Baritone's cost, breakS) by the stored depth
                 if (!log && sp.isCovered()) {
@@ -6871,7 +6871,7 @@ public final class NeedChain {
         return Math.max(0, take - sp.open() - (sp.isCovered() ? 1 : 0));
     }
 
-    /** job-sight: the step that digs the cover column over a covered spot (Baritone's builder, the dig hand). */
+    /** job-sight: the step that digs the cover column over a covered spot (the dig job). */
     static Step.Dig digTo(Spot sp) {
         return new Step.Dig(new int[]{sp.x(), sp.y() + 1, sp.z()}, new int[]{sp.x(), sp.y() + sp.cover(), sp.z()}, false, false);
     }

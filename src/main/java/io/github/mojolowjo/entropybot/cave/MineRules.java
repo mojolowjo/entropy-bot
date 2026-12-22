@@ -181,7 +181,7 @@ public final class MineRules {
         return "mining " + count + " " + id + (dig ? " (digging allowed)" : " (exposed only)");
     }
 
-    // ---- the protect boxes (wave 1 item 8): Baritone's mine digs where it likes ----
+    // ---- the protect boxes (wave 1 item 8) ----
 
     public record Near(Box box, int gap) {}
 
@@ -206,7 +206,7 @@ public final class MineRules {
     public static String protectNearText(Near n) {
         String name = n.box().name != null ? n.box().name : "box";
         return "I won't mine here: " + (n.gap() == 0 ? "I am inside the protected " + name : "the protected " + name + " is " + n.gap() + " blocks away")
-                + " (Baritone's mine digs where it likes, so I keep " + protectMargin() + " blocks away from protect boxes)";
+                + " (I keep " + protectMargin() + " blocks away from protect boxes)";
     }
 
     // ---- the leases: 32 x 33 x 32 around the bot, clipped to the areas, minus the protect boxes, sliced ----

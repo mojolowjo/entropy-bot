@@ -23,8 +23,8 @@ public final class StairPlan {
 
     /**
      * 0.30.0 (P2): the dig steps of a staircase (down, up, climb) stay on my own engine: each is a 2-3 block cut next to
-     * where I stand, dug and walked one at a time; Baritone's builder (the dig default now) digs top layer first and
-     * would path-dig toward the top of an up-staircase from the bottom.
+     * where I stand, dug and walked one at a time; the small dig takes the top layer first and
+     * would dig toward the top of an up-staircase from the bottom.
      */
     /** 0.32.1 (P1): stairs and climbs break an ore in their way (the "ores left in place" rule is for jobs, not escapes). */
     public static final String ORES = " ores";

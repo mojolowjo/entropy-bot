@@ -31,7 +31,7 @@ import java.util.Set;
  * its start (FactChange.tunnelHeldFact, a source fact). Each tick:
  * <ul>
  * <li>a seen ore of the family within the mine's sight (Step.Collect.MINE_SIGHT, the fair filter) pauses the walk and the
- * vein mine (VeinMine, Baritone's MineProcess) takes it, as the caving step does since D15 pass three;</li>
+ * vein mine (VeinMine, TakeBlocks) takes it, as the caving step does since D15 pass three;</li>
  * <li>air round the feet (tunnel.caveSeeM) that was not air at the start and is not a cell of the walk's own route ends the
  * tunnel: "cave air at x y z: the cave step takes over" - a price fact, the order re-plans with the new cave;</li>
  * <li>water or lava ahead (tunnel.fluidAheadM) ends it with the reason, its heading held for the order.</li>

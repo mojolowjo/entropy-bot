@@ -22,11 +22,11 @@ import java.util.Set;
 public final class TakePlan {
     /**
      * TREE: every log that touches, corners included; VEIN: the same ore by a face or an edge, never by a corner alone; PATCH:
-     * stone, sand, plants: the nearest of the set around the named cell, as many as are needed; ONE and CELLS: the given
-     * cells, nothing added.
+     * stone, sand, plants: the nearest of the set around the named cell, as many as are needed; ONE, CELLS and TOP_DOWN:
+     * the given cells, nothing added; TOP_DOWN takes the highest first.
      */
     public enum Mode {
-        TREE(1, 3), VEIN(1, 2), PATCH(2, 6), ONE(0, 0), CELLS(0, 0);           // structural: how far a neighbour may be: a side, all three together
+        TREE(1, 3), VEIN(1, 2), PATCH(2, 6), ONE(0, 0), CELLS(0, 0), TOP_DOWN(0, 0);           // structural: how far a neighbour may be: a side, all three together
 
         final int side, sum;
 
@@ -111,10 +111,11 @@ public final class TakePlan {
         if (c != null) dropped.put(key(cell), new Dropped(c, kind, why));
     }
 
-    /** The cells still to take, nearest to {@code from} first. */
+    /** The cells still to take, nearest to {@code from} first (TOP_DOWN: the highest before that). */
     public List<int[]> left(int[] from) {
         List<int[]> out = new ArrayList<>(left.values());
-        out.sort(Comparator.comparingDouble(c -> dist2(c, from)));
+        Comparator<int[]> near = Comparator.comparingDouble(c -> dist2(c, from));
+        out.sort(mode == Mode.TOP_DOWN ? Comparator.<int[]>comparingInt(c -> -c[1]).thenComparing(near) : near);
         return out;
     }
 

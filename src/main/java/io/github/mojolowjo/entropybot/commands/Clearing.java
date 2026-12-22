@@ -254,7 +254,6 @@ public final class Clearing {
      * the clear hears how it ended and carries on (the bridge's finishJob -> resume). False when no clear waits on it.
      */
     static boolean caught(Seq seq, String r) {
-        if (BuilderDig.caught(seq, r)) return true;             // 0.29.0: a trip of a dig via baritone
         for (int j = seq.idx + 1; j < seq.steps.size(); j++) {
             Seq.Step c = seq.steps.get(j);
             if (!c.type.equals("clear") || !(c.state instanceof ClearState s) || !s.inTrip) continue;
@@ -314,8 +313,8 @@ public final class Clearing {
                 if (ps.leases != null) ps.leases.releaseAll();
                 // clicked on a free cell, then the job ended before the table showed up (or before the step saw it)
                 if (ps.pickup != null && ps.clicked) tables.add(ps.pickup);
-            } else if (st.state instanceof BuilderDig.State ds) {
-                BuilderDig.ended(ds);                   // 0.29.0: the builder off, its settings back, its leases
+            } else if (st.state instanceof SmallDig.State ds) {
+                SmallDig.ended(ds);
             }
             if (st.state instanceof ClearState s) tables.addAll(s.tablesLeft);
             if (armedPickup(st)) tables.add(st);
@@ -371,7 +370,7 @@ public final class Clearing {
     /** Seq hands "clear" and "placeblock" steps here. */
     static String step(Seq seq, Seq.Step st, LocalPlayer p, long elapsed) {
         if (st.type.equals("placeblock")) return placeRun(seq, st, p, elapsed);
-        if (BuilderDig.KIND.equals(st.kind)) return BuilderDig.run(seq, st, p);                  // 0.29.0: dig ... via baritone
+        if (SmallDig.KIND.equals(st.kind)) return SmallDig.run(seq, st, p);
         return clearRun(seq, st, p);
     }
 

@@ -356,7 +356,6 @@ final class DigCommands {
         if (areaName != null) return digArea(c, p, areaName, rest, from);
         DigArgs a = DigArgs.parse(rest);
         if (a == null) return DIG_USAGE;
-        // 0.30.0 (P2): Baritone's builder is the default (box, surface form, area); "via engine" the old path
         if (a.surfaceForm()) return digSurface(c, p, a, rest, from);
         int[] n = a.n();
         boolean force = a.force(), ores = a.ores();
@@ -378,10 +377,7 @@ final class DigCommands {
         String label = "digging " + n[0] + " " + n[1] + " " + n[2] + " to " + n[3] + " " + n[4] + " " + n[5] + (force ? " (force)" : "") + (ores ? " (ores too)" : "");
         ClearJob.Options o = new ClearJob.Options().box(box).force(force).collect(ores).label(label).explainSpots(true)
                 .liquidBlocks(true);           // water or lava in the way ends it as "blocked by ..."
-        // 0.29.0 (P1): Baritone's builder breaks the box, the same rules as its mask (BuilderDig, clear/BaritoneMask);
-        // 0.30.0 (P2): the default, "via engine" for the old path
-        // 0.33.0 (A3): a force dig over a station of mine goes through my engine (Baritone's builder keeps every block
-        // entity on its never-break list)
+        // 0.33.0 (A3): a force dig over a station of mine goes through the engine (DigMask keeps every block entity)
         boolean ownStation = force && hasOwnStation(p, box);
         if (ownStation) LOG.info("[entropybot] dig: a station of mine in {}: picked up via my engine", label);
         // 0.33.0 review: a station of mine that is not picked up (it holds items, or was replaced) is said, not skipped silently
@@ -390,8 +386,7 @@ final class DigCommands {
             LOG.info("[entropybot] dig {}: {}", label, keep);
             c.whisper(c.owner(), "dig " + label + ": " + keep);
         }
-        if (a.builder() && !ownStation) return BuilderDig.start(c, p, o.viaBaritone(true), restockSteps(c, p, box.volume()));
-        return startClear(c, p, o, restockSteps(c, p, box.volume()));
+        return a.viaEngine() || ownStation ? startClear(c, p, o) : SmallDig.start(c, p, o);
     }
 
     /** 0.33.0 (A3): the box holds a station I placed myself (OwnStations: the ledger). */
@@ -470,12 +465,10 @@ final class DigCommands {
         String label = "digging " + name + " (" + t.word() + ", " + box.volume() + " blocks)" + (destroy ? " (built blocks too)" : "") + (ores ? " (ores too)" : "");
         ClearJob.Options o = new ClearJob.Options().box(box).collect(ores).label(label).liquidBlocks(true);
         if (destroy) o.destroyArea(name);
-        // 0.30.0 (P2): Baritone's builder unless "via engine"; a destroy dig (built blocks too, a destroy lease) stays on
-        // the engine: the builder's mask keeps built blocks and takes a plain break lease
-        boolean builder = DigArgs.useBuilder(words.contains("engine")) && !destroy;
-        LOG.info("[entropybot] dig {}: {} area, destroy lease {}, {}", name, t.word(), destroy, builder ? "via baritone" : "via engine");
-        if (builder) return BuilderDig.start(c, p, o.viaBaritone(true), restockSteps(c, p, box.volume()));
-        return startClear(c, p, o, restockSteps(c, p, box.volume()));
+        // a destroy dig (built blocks too, a destroy lease) stays on the engine: SmallDig's mask keeps built blocks
+        boolean engine = words.contains("engine") || destroy;
+        LOG.info("[entropybot] dig {}: {} area, destroy lease {}, {}", name, t.word(), destroy, engine ? "via engine" : "the small dig");
+        return engine ? startClear(c, p, o) : SmallDig.start(c, p, o);
     }
 
     /**
@@ -519,51 +512,16 @@ final class DigCommands {
                 + (force ? " (force)" : "") + (ores ? " (ores too)" : "");
         ClearJob.Options o = new ClearJob.Options().only(plan.blocks()).force(force).collect(ores).label(label)
                 .liquidBlocks(true);
-        // 0.30.0 (P2): the per-column list through Baritone's builder (an only list), unless "via engine"
-        if (a.builder()) return BuilderDig.start(c, p, o.viaBaritone(true), restockSteps(c, p, plan.blocks().size()));
-        return startClear(c, p, o, restockSteps(c, p, plan.blocks().size()));
-    }
-
-    /**
-     * 18c: before a dig of more than {@link PlaceRules#BIG_DIG} blocks, stone pickaxes up to 3 (or what "supplies" says):
-     * from storage first, the rest crafted. Empty when it has enough. A trip that fails is reported and the dig goes on.
-     */
-    static List<Seq.Step> restockSteps(Commands c, LocalPlayer p, long volume) {
-        Map<String, Integer> inv = Gui.inventory(p);
-        String pick = "minecraft:stone_pickaxe";
-        int want = PlaceRules.picksToRestock(volume, inv.getOrDefault(pick, 0), c.suppliesMap().get(pick));
-        if (want <= 0) return List.of();
-        Crafting crafting = c.crafting;
-        List<Crafting.Source> src = crafting.sources(p);
-        CraftTexts.Restock r = CraftTexts.restock(Map.of(pick, want), inv, Crafting.totals(src));
-        if (r.reply() != null) return List.of();
-        List<Seq.Step> steps = new ArrayList<>(Crafting.takeTrips(src, new java.util.LinkedHashMap<>(r.take())).steps());
-        if (!r.craftText().isEmpty()) {
-            Seq.Step craft = new Seq.Step("craftitem");
-            craft.text = r.craftText();
-            craft.optional = true;
-            steps.add(craft);
-        }
-        if (!steps.isEmpty()) LOG.info("[entropybot] dig: restocking stone pickaxes to {} first ({} steps)", want, steps.size());
-        return steps;
+        return a.viaEngine() ? startClear(c, p, o) : SmallDig.start(c, p, o);
     }
 
     /** startClear for a verb: the leases now (a refusal is the reply), the job in the mod's slot, "started: ...". */
-    static String startClear(Commands c, LocalPlayer p, ClearJob.Options o, List<Seq.Step> before) {
+    static String startClear(Commands c, LocalPlayer p, ClearJob.Options o) {
         Seq.Step st = Clearing.finishingClearStep(o);
         String err = Clearing.prepare(st, p, c);
         if (err != null) return err;
         Clearing.ClearState s = (Clearing.ClearState) st.state;
-        List<Seq.Step> steps = new ArrayList<>();
-        Seq seq = new Seq(c.jobs, c.storage, s.job.label, List.of(), "always");
-        if (before != null && !before.isEmpty()) {
-            // station-race (0.39.z17): the pickaxe craft uses the known table wherever it is (no table of my own here)
-            steps.addAll(before);
-            s.inTrip = true;
-            s.tripKind = "restock";
-        }
-        steps.add(st);
-        seq.splice(0, steps);
+        Seq seq = new Seq(c.jobs, c.storage, s.job.label, List.of(st), "always");
         c.jobs.startSeq(seq, "always");
         try {                                       // P1: someone's build next to the dig? (a whisper, never a box)
             io.github.mojolowjo.entropybot.clear.ClearBox bb = s.job.breakLeaseBox();

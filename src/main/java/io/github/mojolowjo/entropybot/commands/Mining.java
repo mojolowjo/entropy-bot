@@ -335,7 +335,7 @@ final class Mining {
         return pass().chunksSeen(d, me[0], me[2], io.github.mojolowjo.entropybot.memory.Limits.SENSE_MINE_R, (x, y, z) -> commands.workAllowed(d, x, y, z));
     }
 
-    /** One face of the block at q is open (air, water, a plant): Baritone's mine without "dig" can reach it. */
+    /** One face of the block at q is open (air, water, a plant): the mine without "dig" can reach it. */
     static boolean exposed(Level level, BlockPos q) {
         for (net.minecraft.core.Direction dir : net.minecraft.core.Direction.values()) {
             BlockPos n = q.relative(dir);
@@ -1505,7 +1505,7 @@ final class Mining {
         ex.targetAt = now();
     }
 
-    // ==== mine <block> [n] [dig]: the per-ore steps, or Baritone's mine (no index, or not an ore) ====
+    // ==== mine <block> [n] [dig]: the per-ore steps, or the nearest one (no index, or not an ore) ====
 
     static final class MineRun {
         String target, text, need, phase = "mining", toolNote, heldBy;
@@ -1560,7 +1560,7 @@ final class Mining {
         int[] me = Jobs.here(p);
         if (!commands.workAllowed(d, me[0], me[2])) return "error: I am " + commands.policy.blockedText(d, me[0], me[2]) + " - I mine nothing here";
         if (Jobs.baritone() == null) return "error: baritone not loaded";
-        // wave 1, item 8: Baritone's mine digs where it likes, so never inside or near a protect box (the base)
+        // wave 1, item 8: never inside or near a protect box (the base)
         MineRules.Near pn = MineRules.protectNear(boxes(pol, "protect"), d, me[0], me[1], me[2], MineRules.protectMargin());
         if (pn != null) return "error: " + MineRules.protectNearText(pn) + " - walk me further away first";
         MineRun r = new MineRun();
@@ -1660,19 +1660,19 @@ final class Mining {
     }
 
     /**
-     * The mine's policy intent. 0.39.z8 (owner 2026-10-22): no Baritone setting here; the fork's mine run
-     * ({@code mineWith}) owns breaking for its run and the policy prices which blocks (the protected blocks never).
+     * The mine's policy intent. 0.39.z8 (owner 2026-10-22): no Baritone setting here; the policy says which
+     * blocks (the protected blocks never).
      */
     private static void mineSettings(MineRun j) {
         try {
-            // mining plan phase 1: Baritone's mine digs under the MINE intent
+            // mining plan phase 1: the mine digs under the MINE intent
             io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.guard.BreakPolicy.Intent.MINE, "mine");
         } catch (Throwable t) {
-            LOG.warn("[entropybot] mine: Baritone's mine settings could not be set: {}", t.toString());
+            LOG.warn("[entropybot] mine: the policy intent could not be set: {}", t.toString());
         }
     }
 
-    /** The job's hooks: a fight holds it (Baritone's mine stops, breaking off), and however it ends, breaking goes off. */
+    /** The job's hooks: a fight holds it (the take stops), and however it ends, breaking goes off. */
     private void hooks(Jobs.Job job, MineRun j) {
         job.holdOnFight = true;
         // P1: with dig, every block but the target that Baritone breaks is a path break the restore ledger puts back
@@ -1814,7 +1814,7 @@ final class Mining {
         }
         long now = now();
         if (j.afterTool || j.held) {
-            // back from a pickaxe trip or a fight: the per-ore step looks where it got to; Baritone's mine starts again from here
+            // back from a pickaxe trip or a fight: the per-ore step looks where it got to; the nearest-one mine starts again from here
             j.afterTool = false;
             j.held = false;
             j.lastAct = now;

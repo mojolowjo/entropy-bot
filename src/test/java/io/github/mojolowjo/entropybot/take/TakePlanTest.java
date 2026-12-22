@@ -17,7 +17,8 @@ class TakePlanTest {
 
     private void put(int... xyz) { for (int i = 0; i < xyz.length; i += 3) blocks.add(xyz[i] + " " + xyz[i + 1] + " " + xyz[i + 2]); }
     private void gone(int x, int y, int z) { blocks.remove(x + " " + y + " " + z); }
-    private TakePlan plan(TakePlan.Mode m, int max, int... at) { return new TakePlan(m, List.of(at), (x, y, z) -> blocks.contains(x + " " + y + " " + z), max); }
+    private TakePlan plan(TakePlan.Mode m, int max, int... at) { return plan(m, max, new int[][]{at}); }
+    private TakePlan plan(TakePlan.Mode m, int max, int[]... at) { return new TakePlan(m, List.of(at), (x, y, z) -> blocks.contains(x + " " + y + " " + z), max); }
 
     @Test void aTreeIsEveryLogThatTouchesCornersToo() {
         put(0, 64, 0, 0, 65, 0, 0, 66, 0, 1, 67, 1, 2, 68, 2, 5, 64, 0);
@@ -52,6 +53,18 @@ class TakePlanTest {
         gone(1, 30, 0);                                                        // someone else took it: off the list all the same
         p.refresh();
         assertEquals(TakePlan.End.DONE, p.none());
+    }
+
+    /** A dig takes the highest cells first, whatever is nearest: nothing falls into a cell already dug. */
+    @Test void aDigGoesFromTheTopDown() {
+        put(0, 60, 0, 0, 61, 0, 0, 62, 0, 3, 62, 0);
+        TakePlan p = plan(TOP_DOWN, 64, new int[]{0, 60, 0}, new int[]{0, 61, 0}, new int[]{0, 62, 0}, new int[]{3, 62, 0});
+        assertEquals(List.of("0 62 0", "3 62 0", "0 61 0", "0 60 0"), p.left(new int[]{0, 60, 1}).stream().map(c -> c[0] + " " + c[1] + " " + c[2]).toList());
+    }
+
+    /** One coal vein was tried six times because the step monitor ended the step before the job knew which cell held it up. */
+    @Test void theJobsClockRunsOutBeforeTheStepsOwn() {
+        assertTrue(io.github.mojolowjo.entropybot.aa.brain.Tuning.get("take.stallS") < io.github.mojolowjo.entropybot.aa.brain.Tuning.get("monitor.stallS"));
     }
 
     /** Item 02, armor game: "collect oak planks" at -1 28 -40, others 40 away: Baritone went for those, six failed steps. */

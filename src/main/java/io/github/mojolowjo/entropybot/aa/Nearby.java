@@ -76,7 +76,7 @@ public final class Nearby {
          * a scan that knows no kind leaves nothing out.
          */
         default String cutLeftOut(String block) { return null; }
-        /** The most logs one chop takes as one tree (Baritone's chopComponentMax); unknown: no cap. */
+        /** The most logs one chop takes as one tree (take.treeMax); unknown: no cap. */
         default int treeCap() { return Integer.MAX_VALUE; }  // structural: no cap known
         /** station-memory: the stations I placed myself (the ledger), any distance, loaded or not, as {x, y, z} with their block. */
         default List<Mine> own() {
@@ -879,7 +879,7 @@ public final class Nearby {
 
     /**
      * S20: the tree's log count, the fork chop's own rule (its ChopTree.component): the log cells of Baritone's scan connected to
-     * {@code start} through the 26 neighbours, at most {@code cap} (Baritone's chopComponentMax). At least 1 (the start).
+     * {@code start} through the 26 neighbours, at most {@code cap} (take.treeMax). At least 1 (the start).
      */
     public static int treeLogs(List<int[]> logs, int[] start, int cap) {
         Set<String> cells = new java.util.HashSet<>();
@@ -903,7 +903,7 @@ public final class Nearby {
 
     /**
      * S26 (owner 2026-10-22, "a cluster of coal ore is one job; we know its block count from the scan"): an ore spot's cluster,
-     * the fork's component rule (ChopTree.component, 26 neighbours, cap chopComponentMax) over the scan's cells of the same
+     * a tree take's rule (TakePlan TREE, 26 neighbours, cap take.treeMax) over the scan's cells of the same
      * block set that fair play lets me count. At least 1.
      */
     public static int clusterSize(Scan s, Set<String> blocks, int[] start) {

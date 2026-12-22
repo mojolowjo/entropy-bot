@@ -7,28 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The words of dig: via baritone | engine, force, ores; the water, junk and floor words are gone. */
+/** The words of dig: via engine, force, ores; the water, junk and floor words are gone. */
 class DigArgsTest {
     @Test
-    void viaBaritone() {
-        DigArgs a = DigArgs.parse("0 83 -3 5 83 2 via baritone");
-        assertTrue(a.viaBaritone());
+    void theBoxAndTheWordsInAnyOrderAndCase() {
+        DigArgs a = DigArgs.parse("0 83 -3 5 83 2 VIA Engine ores force");
         assertArrayEquals(new int[]{0, 83, -3, 5, 83, 2}, a.n());
-        assertFalse(a.force());
-    }
-
-    @Test
-    void baritoneAloneAndAnyOrderAndCase() {
-        assertTrue(DigArgs.parse("0 83 -3 5 83 2 baritone").viaBaritone());
-        DigArgs a = DigArgs.parse("0 83 -3 5 83 2 VIA Baritone ores");
-        assertTrue(a.viaBaritone());
-        assertTrue(a.ores());
-        assertTrue(DigArgs.parse("0 83 -3 5 83 2 force via baritone").force());
-    }
-
-    @Test
-    void plainDigIsNotVia() {
-        assertFalse(DigArgs.parse("0 83 -3 5 83 2").viaBaritone());
+        assertTrue(a.viaEngine() && a.ores() && a.force());
+        assertFalse(DigArgs.parse("0 83 -3 5 83 2").viaEngine());
     }
 
     @Test
@@ -39,6 +25,7 @@ class DigArgsTest {
 
     @Test
     void theRemovedWordsAreNoDig() {
+        assertNull(DigArgs.parse("0 83 -3 5 83 2 via baritone"));
         assertNull(DigArgs.parse("0 83 -3 5 83 2 floor"));
         assertNull(DigArgs.parse("0 83 -3 5 83 2 junk drop"));
         assertNull(DigArgs.parse("0 83 -3 5 83 2 water"));
@@ -49,23 +36,7 @@ class DigArgsTest {
 
     @Test
     void surfaceFormParsesTheWordToo() {
-        DigArgs a = DigArgs.parse("0 0 5 5 -3 via baritone");
-        assertTrue(a.surfaceForm());
-        assertTrue(a.viaBaritone(), "parsed; the verb refuses it for the surface form");
-    }
-
-    // 0.30.0 (P2): the builder is the default; "via engine" the old path
-    @Test
-    void builderIsTheDefault() {
-        assertTrue(DigArgs.parse("0 83 -3 5 83 2").builder());
-        assertTrue(DigArgs.parse("0 83 -3 5 83 2 via baritone").builder());
-        assertTrue(DigArgs.parse("0 0 5 5 -3").builder(), "the surface form too");
-        assertFalse(DigArgs.parse("0 83 -3 5 83 2 via engine").builder());
-        assertFalse(DigArgs.parse("0 83 -3 5 83 2 engine").builder());
-        assertFalse(DigArgs.parse("0 0 5 5 -3 ores via engine").builder());
-        assertNull(DigArgs.parse("0 83 -3 5 83 2 via baritone via engine"), "one or the other");
-        assertNull(DigArgs.parse("0 83 -3 5 83 2 via"));
-        assertTrue(DigArgs.useBuilder(false));
-        assertFalse(DigArgs.useBuilder(true));
+        DigArgs a = DigArgs.parse("0 0 5 5 -3 via engine");
+        assertTrue(a.surfaceForm() && a.viaEngine());
     }
 }

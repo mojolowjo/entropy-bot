@@ -10,24 +10,20 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 0.29.0 (docs/DIG_VIA_BARITONE_PLAN.md): {@code dig ... via baritone} hands the box to Baritone's builder, whose break
- * click ignores every Baritone rule (blocksToDisallowBreaking, allowBreak). So this mask is the only filter: the builder's
- * schematic asks it per cell ({@code MaskSchematic.partOfMask}) and a cell it refuses is "not part of the schematic",
- * never clicked. The rules are the plain dig's ({@link ClearEngine#clearableState} plus its hazard, liquid and ore rules)
- * and the guard's (a safe area or a protect box, through {@link Fence}).
- *
- * <p>Fail-closed: any exception while deciding a cell refuses it and is counted ({@link #errors}, the first one kept in
- * {@link #firstError}). Game-free: the adapter (commands/BuilderDig) feeds it the live {@link ClearWorld}.
+ * Which cells of a dig's box (or of its list) may be broken: not a container, a built block (unless forced), bedrock, a cell in
+ * a safe area or a protect box ({@link Fence}), a hazard, a block with water or lava above or beside it, nor an ore the dig
+ * leaves in place. An exception while deciding a cell refuses it and is counted ({@link #errors}, the first one kept in
+ * {@link #firstError}). Pure (JUnit: DigMaskTest); commands/SmallDig feeds it the live {@link ClearWorld}.
  */
-public final class BaritoneMask {
+public final class DigMask {
     /** The guard's per-cell veto: null when the cell may be dug, else why not ("safe area", "protect box home"). */
     public interface Fence {
         String refuse(int x, int y, int z);
     }
 
-    /** What the mask says about one cell. Only {@link #DIG} is handed to the builder. */
+    /** What the mask says about one cell. Only {@link #DIG} is broken. */
     public enum Verdict {
-        /** a block the builder may break */
+        /** a block that may be broken */
         DIG,
         /** air or a liquid: nothing to break (liquids are the water round's) */
         EMPTY,
@@ -53,88 +49,20 @@ public final class BaritoneMask {
     public final boolean force, keepOres;
     private final Fence fence;
 
-    /**
-     * Mask calls, the cells it refused (anything but DIG and EMPTY/OUTSIDE), the exceptions. Atomic: Baritone asks
-     * {@link #partOf} from its path-calculation thread while the client thread refreshes the snapshot.
-     */
-    public final java.util.concurrent.atomic.AtomicLong calls = new java.util.concurrent.atomic.AtomicLong(),
-            refused = new java.util.concurrent.atomic.AtomicLong(), errors = new java.util.concurrent.atomic.AtomicLong();
+    /** The exceptions. */
+    public final java.util.concurrent.atomic.AtomicLong errors = new java.util.concurrent.atomic.AtomicLong();
     public volatile String firstError;
 
-    /**
-     * The cells the builder may break, as {@link #packed} cells: computed on the client thread ({@link #refresh}) and
-     * swapped in whole, so {@link #partOf} never touches the world (Baritone calls it off the client thread, during A*).
-     */
-    private volatile Set<Long> snapshot = Set.of();
-
-    /** The client thread: the DIG cells of the box now ({@link #digCells}), swapped in. Returns how many. */
-    public int refresh(ClearWorld w) {
-        long[] ref = new long[1];
-        Set<Long> s = digCells(w, ref);
-        snapshot = Set.copyOf(s);
-        refused.set(ref[0]);
-        return s.size();
-    }
-
-    public Set<Long> snapshot() {
-        return snapshot;
-    }
-
-    /**
-     * Baritone's question from any thread: is the cell at origin (ox, oy, oz) + (x, y, z) in the snapshot? Never
-     * throws (anything odd: false, counted).
-     */
-    public boolean partOf(int ox, int oy, int oz, int x, int y, int z) {
-        try {
-            calls.incrementAndGet();
-            return snapshot.contains(packed(ox + x, oy + y, oz + z));
-        } catch (Throwable t) {
-            errors.incrementAndGet();
-            if (firstError == null) firstError = t.toString();
-            return false;
-        }
-    }
-
-    /**
-     * 0.30.3 (plan section 12): Baritone's question with the state it sees. A cell of the dig area (the box, or the only
-     * list) that Baritone sees as air is always part of the schematic: the air fill wants air there, so it counts as done
-     * and is never clicked. Without this, a cell dropped from the snapshot once broken stays in the builder's
-     * incorrectPositions forever (recalcNearby skips cells outside the schematic), so at the end of a layer recalc still
-     * says "work left", assemble finds only air and the builder pauses ("Unable to do it") instead of starting the next
-     * layer. Any other state: the snapshot decides, as before.
-     */
-    public boolean partOf(int ox, int oy, int oz, int x, int y, int z, boolean currentAir) {
-        if (currentAir) {
-            try {
-                int ax = ox + x, ay = oy + y, az = oz + z;
-                if (box.contains(ax, ay, az) && (only == null || only.contains(packed(ax, ay, az)))) {
-                    calls.incrementAndGet();
-                    return true;
-                }
-            } catch (Throwable t) {
-                errors.incrementAndGet();
-                if (firstError == null) firstError = t.toString();
-                return false;
-            }
-        }
-        return partOf(ox, oy, oz, x, y, z);
-    }
-
-    /** The size of the air fill over the box: {x2-x1+1, y2-y1+1, z2-z1+1}. */
-    public static int[] size(ClearBox b) {
-        return new int[]{b.x2() - b.x1() + 1, b.y2() - b.y1() + 1, b.z2() - b.z1() + 1};
-    }
-
-    public BaritoneMask(ClearBox box, boolean force, boolean keepOres, Fence fence) {
+    public DigMask(ClearBox box, boolean force, boolean keepOres, Fence fence) {
         this(box, force, keepOres, fence, null);
     }
 
     /**
      * 0.30.0 (P2): an explicit cell list ({@code ClearJob.Options.only}: the staircase quarry, a surface dig). The box is
      * the list's bounding box ({@link #onlyBox}); a cell of the box that is not listed is {@link Verdict#OUTSIDE}, never
-     * part of the schematic. only null: the whole box.
+     * broken. only null: the whole box.
      */
-    public BaritoneMask(ClearBox box, boolean force, boolean keepOres, Fence fence, Set<Long> only) {
+    public DigMask(ClearBox box, boolean force, boolean keepOres, Fence fence, Set<Long> only) {
         this.box = box;
         this.force = force;
         this.keepOres = keepOres;
@@ -158,19 +86,17 @@ public final class BaritoneMask {
         return cells == null || cells.isEmpty() ? null : ClearBox.around(cells);
     }
 
-    /** The builder's question: may it break x y z (absolute coordinates)? Never throws. */
-    public boolean allows(ClearWorld w, int x, int y, int z) {
-        calls.incrementAndGet();
-        Verdict v;
+    /** May x y z be broken? Never throws. */
+    public boolean allows(ClearWorld w, int x, int y, int z) { return safe(w, x, y, z) == Verdict.DIG; }
+
+    private Verdict safe(ClearWorld w, int x, int y, int z) {
         try {
-            v = verdict(w, x, y, z);
+            return verdict(w, x, y, z);
         } catch (RuntimeException e) {
             errors.incrementAndGet();
             if (firstError == null) firstError = x + " " + y + " " + z + ": " + e;
-            v = Verdict.ERROR;
+            return Verdict.ERROR;
         }
-        if (v != Verdict.DIG && v != Verdict.EMPTY && v != Verdict.OUTSIDE) refused.incrementAndGet();
-        return v == Verdict.DIG;
     }
 
     /** The rule for one cell (may throw on a broken world; {@link #allows} catches). */
@@ -243,14 +169,7 @@ public final class BaritoneMask {
         for (int y = box.y2(); y >= box.y1(); y--) {
             for (int x = box.x1(); x <= box.x2(); x++) {
                 for (int z = box.z1(); z <= box.z2(); z++) {
-                    Verdict v;
-                    try {
-                        v = verdict(w, x, y, z);
-                    } catch (RuntimeException e) {
-                        errors.incrementAndGet();
-                        if (firstError == null) firstError = x + " " + y + " " + z + ": " + e;
-                        v = Verdict.ERROR;
-                    }
+                    Verdict v = safe(w, x, y, z);
                     if (v == Verdict.EMPTY || v == Verdict.OUTSIDE) continue;
                     out.add(v, x, y, z);
                     if (v == Verdict.WATER) {
@@ -260,7 +179,7 @@ public final class BaritoneMask {
                                 out.liquid = liquidNext(w, x, y, z);
                                 if (out.liquid == null && w.fluid(x, y, z)) out.liquid = new Pos(x, y, z);     // waterlogged itself
                                 if (out.liquid != null) out.liquidKind = w.fluidKind(out.liquid.x(), out.liquid.y(), out.liquid.z());
-                            } catch (RuntimeException caught) { Quiet.warn("BaritoneMask.leftover failed, carrying on with the fallback", caught); }
+                            } catch (RuntimeException caught) { Quiet.warn("DigMask.leftover failed, carrying on with the fallback", caught); }
                         }
                     }
                 }
@@ -269,38 +188,17 @@ public final class BaritoneMask {
         return out;
     }
 
-    /** The cells the builder may break now ({@link Verdict#DIG}), as {@link #packed} cells (the start snapshot the count uses). */
-    public Set<Long> digCells(ClearWorld w) {
-        return digCells(w, new long[1]);
+    /** The cells that may be broken now, the top ones first. */
+    public List<int[]> digCells(ClearWorld w) {
+        List<int[]> out = new ArrayList<>();
+        for (int y = box.y2(); y >= box.y1(); y--) for (int x = box.x1(); x <= box.x2(); x++) for (int z = box.z1(); z <= box.z2(); z++)
+            if (safe(w, x, y, z) == Verdict.DIG) out.add(new int[]{x, y, z});
+        return out;
     }
 
-    private Set<Long> digCells(ClearWorld w, long[] refusedOut) {
-        Set<Long> s = new java.util.HashSet<>();
-        for (int y = box.y1(); y <= box.y2(); y++)
-            for (int x = box.x1(); x <= box.x2(); x++)
-                for (int z = box.z1(); z <= box.z2(); z++) {
-                    Verdict v;
-                    try {
-                        v = verdict(w, x, y, z);
-                    } catch (RuntimeException e) {
-                        errors.incrementAndGet();
-                        if (firstError == null) firstError = x + " " + y + " " + z + ": " + e;
-                        v = Verdict.ERROR;
-                    }
-                    if (v == Verdict.DIG) s.add(packed(x, y, z));
-                    else if (v != Verdict.EMPTY && v != Verdict.OUTSIDE) refusedOut[0]++;
-                }
-        return s;
-    }
-
-    /** A cell as one long (26 bits x, 26 bits z, 12 bits y), for the start snapshot. */
+    /** A cell as one long (26 bits x, 26 bits z, 12 bits y). */
     public static long packed(int x, int y, int z) {
         return ((long) (x & 0x3ffffff) << 38) | ((long) (z & 0x3ffffff) << 12) | (y & 0xfff);
     }
 
-    /** The counters for status and debug lines: "mask calls N, refused K, errors E". */
-    public String counters() {
-        long e = errors.get();
-        return "mask calls " + calls.get() + ", refused " + refused.get() + (e > 0 ? ", mask errors " + e : "");
-    }
 }

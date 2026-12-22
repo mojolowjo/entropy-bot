@@ -208,12 +208,6 @@ final class TuningDefs {
         Tuning.def("buildSpotter.grow", 2, "rm-constants 0.39.u2 (was BuildSpotter.GROW)", "the grow of BuildSpotter");
         Tuning.def("buildSpotter.link", 3, "rm-constants 0.39.u2 (was BuildSpotter.LINK)", "the link of BuildSpotter");
         Tuning.def("buildSpotter.homeRadius", 24, "rm-constants 0.39.u2 (was BuildSpotter.HOME_RADIUS)", "0.24.3: how far from the bot's spawn point or a bed it used a build hint never fires");
-        // builderDig
-        Tuning.def("builderDig.maxRestarts", 5, "rm-constants 0.39.u2 (was BuilderDig.MAX_RESTARTS)", "Restarts after the builder went idle while blocks were left and it had broken some since its last start (a hold)");
-        Tuning.def("builderDig.outsideNear", 2, "rm-constants 0.39.u2 (was BuilderDig.OUTSIDE_NEAR)", "How far outside the box a break still counts as the way in");
-        Tuning.def("builderDig.outsideCap", 20000, "rm-constants 0.39.u2 (was BuilderDig.OUTSIDE_CAP)", "the outside cap of BuilderDig");
-        // builderReport
-        Tuning.def("builderReport.stallSeconds", 60, "rm-constants 0.39.u2 (was BuilderReport.STALL_SECONDS)", "the stall seconds of BuilderReport");
         // campCommands
         // caveRules
         // caveSearch
@@ -298,11 +292,6 @@ final class TuningDefs {
         Tuning.def("discovery.stairLeg", 30, "rm-constants 0.39.u2 (was Discovery.STAIR_LEG)", "aa-switch2: staircase levels per chain");
         // door
         Tuning.def("door.repeatMs", 30_000, "rm-constants 0.39.u2 (was Door.REPEAT_MS)", "The same driver and action are counted and logged again only after this long");
-        // dropSweep
-        Tuning.def("dropSweep.maxWalks", 20, "rm-constants 0.39.u2 (was DropSweep.MAX_WALKS)", "the max walks of DropSweep");
-        Tuning.def("dropSweep.maxTicks", 1200, "rm-constants 0.39.u2 (was DropSweep.MAX_TICKS)", "60 s");
-        Tuning.def("dropSweep.walkTicks", 80, "rm-constants 0.39.u2 (was DropSweep.WALK_TICKS)", "4 s per drop");
-        Tuning.def("dropSweep.idleAfter", 15, "rm-constants 0.39.u2 (was DropSweep.IDLE_AFTER)", "a walk that went idle this early without the drop gone has given up */");
         // drownRisk
         Tuning.def("drownRisk.swimUp", 2.0, "rm-constants 0.39.u2 (was DrownRisk.SWIM_UP)", "the swim up of DrownRisk");
         Tuning.def("drownRisk.margin", 1.5, "rm-constants 0.39.u2 (was DrownRisk.MARGIN)", "the margin of DrownRisk");
@@ -515,8 +504,6 @@ final class TuningDefs {
         Tuning.def("placeRules.emptyCorpseWaitTicks", 1800, "rm-constants 0.39.u2 (was PlaceRules.EMPTY_CORPSE_WAIT_TICKS)", "0.30.7 (live probe): an emptied corpse the client still lists is waited for this long");
         Tuning.def("placeRules.leaseMax", 4096, "rm-constants 0.39.u2 (was PlaceRules.LEASE_MAX)", "The most one lease may cover (GuardCore.MAX_LEASE_VOLUME), and a force lease (MAX_FORCE_VOLUME)");
         Tuning.def("placeRules.forceMax", 64, "rm-constants 0.39.u2 (was PlaceRules.FORCE_MAX)", "The most one lease may cover (GuardCore.MAX_LEASE_VOLUME), and a force lease (MAX_FORCE_VOLUME)");
-        Tuning.def("placeRules.bigDig", 300, "rm-constants 0.39.u2 (was PlaceRules.BIG_DIG)", "A dig bigger than this restocks its stone pickaxes first");
-        Tuning.def("placeRules.stonePicksDefault", 3, "rm-constants 0.39.u2 (was PlaceRules.STONE_PICKS_DEFAULT)", "the stone picks default of PlaceRules");
         // placedPlan
         Tuning.def("placedPlan.defaultRadius", 24, "rm-constants 0.39.u2 (was PlacedPlan.DEFAULT_RADIUS)", "The walk-back limit of 'restore placed' without a radius");
         // planner

@@ -84,10 +84,6 @@ buildSpotter.homeRadius	24.0
 buildSpotter.link	3.0
 buildSpotter.minBlocks	6.0
 buildSpotter.radius	8.0
-builderDig.maxRestarts	5.0
-builderDig.outsideCap	20000.0
-builderDig.outsideNear	2.0
-builderReport.stallSeconds	60.0
 campCommands.near	8.0
 cave.dearerTimes	5.0
 cave.doneExplored	0.9
@@ -244,10 +240,6 @@ discovery.seenCaveWithin	64.0
 discovery.slab	4.0
 discovery.stairLeg	30.0
 door.repeatMs	30000.0
-dropSweep.idleAfter	15.0
-dropSweep.maxTicks	1200.0
-dropSweep.maxWalks	20.0
-dropSweep.walkTicks	80.0
 drownRisk.defaultTier	2.0
 drownRisk.dropS	0.4
 drownRisk.k	60.0
@@ -562,12 +554,10 @@ pathCost.segmentRetryS	30.0
 place.failedNearM	8.0
 place.roomNear	1.0
 place.roomsKept	8.0
-placeRules.bigDig	300.0
 placeRules.emptyCorpseWaitTicks	1800.0
 placeRules.forceMax	64.0
 placeRules.leaseMax	4096.0
 placeRules.mobWaitTicks	200.0
-placeRules.stonePicksDefault	3.0
 placedPlan.defaultRadius	24.0
 planner.askPacing	1.0
 planner.awaitedPrices	1.0

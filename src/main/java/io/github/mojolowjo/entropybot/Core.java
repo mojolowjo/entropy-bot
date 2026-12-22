@@ -343,7 +343,6 @@ public final class Core {
         if (terrain != null) a.add("terrain");
         if (baritone.engineRegistered() && !engine.disabled()) a.add("engine");
         if (baritone.hooked()) a.add("settings:fixed");
-        try { if (baritone.hooked() && io.github.mojolowjo.entropybot.commands.BuilderDig.checkLine().equals("builder: ok")) a.add("builder"); } catch (Throwable caught) { Quiet.warn("Core.features failed, carrying on with the fallback", caught); }
         return a;
     }
 
