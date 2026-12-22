@@ -28,7 +28,7 @@ public final class JobHands {
     /** One right-click on block {@code on} with item {@code item} (null = the hand); Baritone picks the face it sees. */
     public record Click(int[] on, String item) {}
 
-    /** What JobHands asks Baritone for. The real one is {@link BaritoneHand}. */
+    /** What JobHands asks Baritone for. The real one is {@code hands.OwnHand}. */
     public interface Hand {
         void start(List<int[]> dig, List<Click> clicks, int timeoutTicks);
 
@@ -86,11 +86,11 @@ public final class JobHands {
 
     private static JobHands live;
 
-    /** The game's one (on Baritone). */
+    /** The game's one: our own hands (off-baritone step 5). */
     public static synchronized JobHands get() {
         if (live == null) {
-            live = new JobHands(new BaritoneHand());
-            warn = BaritoneHand::warn;
+            live = new JobHands(io.github.mojolowjo.entropybot.commands.HandsLive.hand());
+            warn = line -> io.github.mojolowjo.entropybot.Quiet.line(line.replaceFirst("^\\[entropybot\\] ", ""));
         }
         return live;
     }
@@ -178,7 +178,7 @@ public final class JobHands {
     private int[] useCell;
 
     /** The use's timeout: none (a reflex pause resumes it whenever it ends). */
-    static final int NO_CLOCK = -1;   // structural: a marker, not a limit
+    public static final int NO_CLOCK = -1;   // structural: a marker, not a limit
 
     /**
      * Builder placements: put block item {@code item} into cell x y z as a one-block schematic leg (Baritone picks

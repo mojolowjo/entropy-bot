@@ -214,6 +214,40 @@ public final class DriveLive {
     /** Stops a running break; the button goes up. */
     public void stopBreak(String why) { if (breaking()) stopTrip(why); }
 
+    private HandTouch touch;
+    private HandTouch.Result touched;
+
+    /** Off-baritone step 5: the hands' look and click for the next tick; asked again each tick, else the keys go up. A trip or a task goes first. */
+    public void touch(HandTouch t) { touch = t; }
+
+    /** What came of the last {@link #touch}; null before the first. A click is told once. */
+    public HandTouch.Result touched() {
+        HandTouch.Result r = touched;
+        if (r != null && r.clicked()) touched = new HandTouch.Result(false, false, r.under());
+        return r;
+    }
+
+    /** One tick of the hands: the turn, then the click, only when the crosshair is on the asked block, the sneak has reached the game and no menu is open. */
+    private void touchTick(Minecraft mc, LocalPlayer p, HandTouch t) {
+        if (baritoneDriving()) { touched = new HandTouch.Result(false, false, "nothing: Baritone is driving"); return; }
+        keys.set(t.sneak() ? java.util.EnumSet.of(Keys.Key.SNEAK) : java.util.EnumSet.noneOf(Keys.Key.class));
+        if (keys.moving() && !(p.input instanceof NavInput)) p.input = new NavInput(keys);
+        else if (!keys.moving() && p.input instanceof NavInput) p.input = new KeyboardInput(mc.options);
+        LookMath.Turn to = LookMath.toward(p.getX(), p.getEyeY(), p.getZ(), t.at().x, t.at().y, t.at().z);
+        LookMath.Turn n = LookMath.step(p.getYRot(), p.getXRot(), to.yaw(), to.pitch(), config.maxTurn(), mc.options.sensitivity().get());
+        p.setYRot(n.yaw());
+        p.setXRot(n.pitch());
+        if (t.on() == null) return;
+        BlockHitResult hr = crosshair(p);
+        boolean on = hr != null && hr.getBlockPos().equals(t.on()) && (t.face() == null || hr.getDirection() == t.face());
+        boolean menu = p.containerMenu != p.inventoryMenu || mc.screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>;
+        String under = menu ? "a menu is open" : describe(mc, hr);
+        if (!t.click() || !on || menu || p.isShiftKeyDown() != t.sneak()) { touched = new HandTouch.Result(false, false, under); return; }
+        InteractionResult r = mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, hr);
+        if (r.consumesAction()) p.swing(InteractionHand.MAIN_HAND);
+        touched = new HandTouch.Result(true, r.consumesAction(), under);
+    }
+
     private boolean afloat;
 
     /** Off-baritone step 3: with no trip of its own the body is kept at the top of the water (jump held) while the bot takes a breath. */
@@ -738,6 +772,8 @@ public final class DriveLive {
     public void preTick() {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
+        HandTouch t = touch;
+        touch = null;                                                            // asked anew each tick
         if (SimShow.on) {
             SimShow.tick();
             if (SimShow.trip != null && !pilot.steerOnly()) SimShow.trip = null;   // review: the steer trip's track goes when the trip ends
@@ -748,6 +784,10 @@ public final class DriveLive {
         }
         if (pilot.driving()) {
             pilotTick(mc, p);
+            return;
+        }
+        if (t != null && driver.task() == null && p != null && mc.level != null && mc.gameMode != null && !mc.isPaused()) {
+            touchTick(mc, p, t);
             return;
         }
         if (afloat && driver.task() == null && p != null && mc.level != null) {
