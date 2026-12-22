@@ -170,6 +170,8 @@ public final class ItemWorth {
         default java.util.Set<String> fishingFish() { return java.util.Set.of(); }
         /** An item that blocks attacks when used (a shield: the game's BLOCK use animation). */
         default boolean shield(String id) { return false; }
+        /** todo 3: a craft gives the item's container back (the game's crafting remainder: a bucket), so it is not used up. */
+        default boolean keptInCraft(String id) { return false; }
         /** one-planner: item -> ticks it burns in a furnace (the game's fuel table); empty: none loaded. */
         default Map<String, Integer> fuels() { return Map.of(); }
         /** one-planner: the block item a recipe kind is made at (the recipe's toast symbol: the crafting table, the furnace); null unknown. */
@@ -407,6 +409,7 @@ public final class ItemWorth {
 
     /** The mob kind's facts from the game (null: no data for it, or no data loaded). */
     public static Mob mob(String id) { Source s = source; return s == null || id == null ? null : s.mob(full(id)); }
+    public static boolean keptInCraft(String id) { Source s = source; return s != null && id != null && s.keptInCraft(full(id)); }
     public static boolean shield(String id) { Source s = source; return s != null && s.shield(full(id)); }
 
     /** Mob id -> the food its loot table drops (empty without data: said once). */

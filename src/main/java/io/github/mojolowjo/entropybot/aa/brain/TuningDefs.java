@@ -980,5 +980,8 @@ final class TuningDefs {
         Tuning.def("recipeMap.on", 1, "brain plan step 1 (m0j 2026-11-28)", "1: an item's recipes are trimmed by the bottom-up recipe map (the cheapest recipeMap.ways by the map's price kept, ties too; ones it cannot price kept after) before the planner prices them; 0: every recipe, the old search");
         Tuning.def("recipeMap.ways", 4, "brain plan step 1, a guess (keeps coal and charcoal both in for a torch)", "recipes of one item the planner still prices by time after the recipe map's trim");
         Tuning.def("strip.areaMinFactor", 0.5, "0.39.z64 review 5 (a vein is several ore blocks together - 1.21 ore_iron_middle size 9 - so one vein in few faces is clumping, not a richer area)", "the lowest an area's seen yield may scale the band's blocks per ore: 0.5 = at most twice as rich as the band says, so one vein cannot make a strip look 30x richer");
+        // Code work 5 (todo 3, todo 4)
+        Tuning.def("planner.pruneNeverCheaper", 1, "todo 3 (m0j 2026-12-16; game 2026-12-22: 'burn 11 light_gray_banner <- 66 wool <- 66 dye <- 66 oxeye_daisy')", "1: a crafting route to a fuel is not priced when it uses up an input that burns at least as long by itself (from the joined world's recipes and burn times), and an item never made that way sets no wood measure for its class; 0: every route priced, as before");
+        Tuning.def("data.cacheFiles", 8, "todo 4 (one data file per fingerprint)", "files kept per kind (recipe-map-, lootbook-, worldgen-<hash>); past it the least recently used are removed, never the one in use");
     }
 }

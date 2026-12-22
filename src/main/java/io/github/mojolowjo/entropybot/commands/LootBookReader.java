@@ -5,6 +5,8 @@ import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import io.github.mojolowjo.entropybot.aa.brain.LootBook;
 import io.github.mojolowjo.entropybot.aa.brain.LootFiles;
+import io.github.mojolowjo.entropybot.aa.brain.Tuning;
+import io.github.mojolowjo.entropybot.io.CacheFiles;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
 import org.slf4j.Logger;
@@ -183,6 +185,7 @@ final class LootBookReader {
                 int tradesBad = trades(all);
                 var book = new LootBook(all, "cache");
                 LOG.info("[entropybot] aa: loot book: {}; {} trades skipped; {} ms ({})", book.counts(), tradesBad, (System.nanoTime() - t0) / 1_000_000, cacheFile.getFileName());  // structural: nanoseconds to milliseconds
+                used(cacheFile);
                 return book;
             } catch (IOException | RuntimeException e) {
                 LOG.warn("[entropybot] aa: loot book cache {} ignored ({}) - reading the jars again", cacheFile.getFileName(), e.getMessage());
@@ -218,6 +221,7 @@ final class LootBookReader {
             try {
                 Files.createDirectories(dir);
                 Files.writeString(cacheFile, LootFiles.toCache(hash, new LootFiles.Read(r.sources(), r.tables(), bad + r.bad(), null)));
+                used(cacheFile);
             } catch (IOException e) {
                 LOG.warn("[entropybot] aa: loot book cache {} not written ({}) - the next join reads the jars again", cacheFile.getFileName(), e.toString());
             }
@@ -228,6 +232,11 @@ final class LootBookReader {
         LOG.info("[entropybot] aa: loot book: {}; {} packs, {} tables and {} trades skipped{}; {} ms", book.counts(), idv.size(), bad + r.bad(), tradesBad,
                 firstBad == null ? "" : " (first: " + firstBad + ")", (System.nanoTime() - t0) / 1_000_000);  // structural: nanoseconds to milliseconds
         return book;
+    }
+
+    /** todo 4: the least recently used lootbook-<hash>.json past data.cacheFiles go. */
+    private static void used(Path cacheFile) {
+        CacheFiles.used(cacheFile, "lootbook-", ".json", Tuning.i("data.cacheFiles"), line -> LOG.info("[entropybot] {}", line));
     }
 
     // ---- both: trades, the override ----

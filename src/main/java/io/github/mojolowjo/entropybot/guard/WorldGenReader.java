@@ -3,6 +3,8 @@ package io.github.mojolowjo.entropybot.guard;
 import com.mojang.logging.LogUtils;
 import io.github.mojolowjo.entropybot.JarPacks;
 import io.github.mojolowjo.entropybot.aa.brain.LootFiles;
+import io.github.mojolowjo.entropybot.aa.brain.Tuning;
+import io.github.mojolowjo.entropybot.io.CacheFiles;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import org.slf4j.Logger;
@@ -93,6 +95,7 @@ public final class WorldGenReader {
                 if (cache != null && Files.isRegularFile(cache)) {
                     try {
                         r = WorldGenFiles.fromCache(Files.readString(cache), hash);
+                        used(cache);
                     } catch (IOException | RuntimeException e) {
                         LOG.warn("[entropybot] structure facts: world-gen cache {} ignored ({}) - reading the jars again", cache.getFileName(), e.getMessage());
                     }
@@ -109,6 +112,7 @@ public final class WorldGenReader {
                         try {
                             Files.createDirectories(dir);
                             Files.writeString(cache, WorldGenFiles.toCache(hash, r));
+                            used(cache);
                         } catch (IOException e) {
                             LOG.warn("[entropybot] structure facts: world-gen cache {} not written ({}) - the next join reads the jars again", cache.getFileName(), e.toString());
                         }
@@ -160,6 +164,11 @@ public final class WorldGenReader {
         l.addAll(WorldGenFiles.PLACEMENT_DIRS);
         l.addAll(WorldGenFiles.CARVER_DIRS);
         return l;
+    }
+
+    /** todo 4: the least recently used worldgen-<hash>.json past data.cacheFiles go. */
+    private static void used(Path cache) {
+        CacheFiles.used(cache, "worldgen-", ".json", Tuning.i("data.cacheFiles"), line -> LOG.info("[entropybot] {}", line));
     }
 
     private static void add(Map<ResourceLocation, Resource> found, List<WorldGenFiles.Entry> out) {

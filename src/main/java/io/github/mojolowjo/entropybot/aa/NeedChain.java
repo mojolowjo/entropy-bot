@@ -10,6 +10,7 @@ import io.github.mojolowjo.entropybot.aa.moves.Step;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -1453,6 +1454,8 @@ public final class NeedChain {
         Map<String, Integer> upBag;
         /** 0.39.z75 item 1: a need is being priced before going down ({@link #beforeDown}): no second leg to another level in it. */
         boolean hoisting;
+        /** todo 3: the word of the burn class being asked for now ({@link #burn}): its members' never-cheaper routes are not priced. */
+        String burnWord;
 
         /** 0.39.z75 item 3 (run AE 8): bag items an outer need has counted as had - set aside while its ways are priced. */
         final Map<String, Integer> aside = new LinkedHashMap<>();
@@ -4173,7 +4176,7 @@ public final class NeedChain {
         int have = have(c, w);
         if (have >= n) return new Got(bagName(c, w, n), n, null);
         // 0.39.z78 D6: the need is a node (kept with what it read; reused while that holds)
-        if (c.caching()) return (Got) node(c, "tag", List.of(w.word, n), () -> tagWays(c, w, n));
+        if (c.caching()) return (Got) node(c, "tag", w.word.equals(c.burnWord) ? List.of(w.word, n, "burn") : List.of(w.word, n), () -> tagWays(c, w, n));
         return tagWays(c, w, n);
     }
 
@@ -4209,8 +4212,9 @@ public final class NeedChain {
     /** The ways of a tag need: its members' recipe groups, its known sources, the animals, the strip, the cave, the base block. */
     private static List<Alt> tagAlts(Ctx c, Want w, int lack) {
         List<Alt> alts = new ArrayList<>();
-        for (Group g : groups(w, ItemWorth.CRAFT)) alts.add(asideAlt(c, w, groupAlt(c, w, lack, g)));
-        for (Group g : groups(w, ItemWorth.SMELT)) alts.add(asideAlt(c, w, groupAlt(c, w, lack, g)));
+        java.util.function.BiPredicate<String, ItemWorth.Recipe> out = neverCheaper(c, w.word, w.members(), lack);
+        for (Group g : groups(w, ItemWorth.CRAFT, out)) alts.add(asideAlt(c, w, groupAlt(c, w, lack, g)));
+        for (Group g : groups(w, ItemWorth.SMELT, out)) alts.add(asideAlt(c, w, groupAlt(c, w, lack, g)));
         alts.addAll(tagSourceAlts(c, w, lack));
         alts.addAll(tagHuntAlts(c, w, lack));
         if (c.w.seenAll().apply(w.word).isEmpty()) alts.addAll(stripAlts(c, w.word, w.word, lack));   // 0.39.z43
@@ -4265,12 +4269,12 @@ public final class NeedChain {
      * different tags are different ways ({@code #coals}: charcoal from #logs_that_burn, coal from #coal_ores); others group
      * by their exact need words.
      */
-    private static List<Group> groups(Want w, String kind) {
+    private static List<Group> groups(Want w, String kind, java.util.function.BiPredicate<String, ItemWorth.Recipe> never) {
         // pass 1: the one-ingredient recipes' words by shape (out count, pieces)
         Map<String, Set<String>> shapeWords = new LinkedHashMap<>();
         for (String m : w.members()) {
             for (ItemWorth.Recipe r : ItemWorth.recipes(m, kind)) {
-                if (takesItself(w, r)) continue;
+                if (takesItself(w, r) || never.test(m, r)) continue;
                 Map<String, Integer> sw = slotWords(r);
                 if (sw.size() == 1) shapeWords.computeIfAbsent(r.outCount() + " x" + sw.values().iterator().next(), k -> new TreeSet<>()).add(sw.keySet().iterator().next());
             }
@@ -4285,7 +4289,7 @@ public final class NeedChain {
         Map<String, Map<String, Integer>> slots = new LinkedHashMap<>();
         for (String m : w.members()) {
             for (ItemWorth.Recipe r : ItemWorth.recipes(m, kind)) {
-                if (takesItself(w, r)) continue;
+                if (takesItself(w, r) || never.test(m, r)) continue;
                 Map<String, Integer> sw = slotWords(r);
                 String key;
                 if (sw.size() == 1) {
@@ -4507,7 +4511,9 @@ public final class NeedChain {
         if (have >= n) return null;
         // 0.39.z78 D6: the need is a node (kept with what it read; reused while that holds)
         // J6c run ET (B): a need asked while caves give their shares is another node (those caves are not its ways)
-        if (c.caching()) return (String) node(c, "obtain", c.cavesTaking.isEmpty() ? List.of(item, n) : List.of(item, n, List.copyOf(c.cavesTaking)), () -> obtainWays(c, item, n));
+        // todo 3: asked as a burn it leaves its never-cheaper routes out: another node
+        Object key = c.cavesTaking.isEmpty() ? List.of(item, n) : List.of(item, n, List.copyOf(c.cavesTaking));
+        if (c.caching()) return (String) node(c, "obtain", item.equals(c.burnWord) ? List.of(key, "burn") : key, () -> obtainWays(c, item, n));
         return obtainWays(c, item, n);
     }
 
@@ -4564,10 +4570,12 @@ public final class NeedChain {
      * {@code recipeMap.ways} kept (ties too), the ones it cannot price after them. Off, or no
      * map yet: every recipe, in the old order (the old search).
      */
-    private static List<ItemWorth.Recipe> mapTrimmed(Ctx c, String item) {
+    private static List<ItemWorth.Recipe> mapTrimmed(Ctx c, String item, int lack) {
         List<ItemWorth.Recipe> all = new ArrayList<>();
         for (ItemWorth.Recipe r : ItemWorth.recipes(item, ItemWorth.CRAFT)) if (!packing(item, r)) all.add(r);
         all.addAll(ItemWorth.recipes(item, ItemWorth.SMELT));
+        var never = neverCheaper(c, item, Set.of(item), lack);
+        all.removeIf(r -> never.test(item, r));               // todo 3: before the trim, so a cut route takes no other's place
         if (Tuning.i("recipeMap.on") != 1) return all;
         // review 1: only the recipes' own ingredients are read from the bag (a tracked read each), never the whole bag,
         // so the plan node stays reusable when something else in the bag changes
@@ -4588,7 +4596,7 @@ public final class NeedChain {
     private static List<Alt> itemAlts(Ctx c, String item, int lack) {
         List<Alt> alts = new ArrayList<>();
         Want self = new Want(item);
-        for (ItemWorth.Recipe r : mapTrimmed(c, item)) {
+        for (ItemWorth.Recipe r : mapTrimmed(c, item, lack)) {
             if (ItemWorth.SMELT.equals(r.kind())) alts.add(new Alt("smelting " + sh(item) + " from " + ingredients(r), aside(c, self, () -> smelt(c, item, lack, r))));
             else alts.add(new Alt(sh(item) + " from " + ingredients(r), aside(c, self, () -> craft(c, item, lack, r))));
         }
@@ -5066,7 +5074,10 @@ public final class NeedChain {
                 String one = oneKind(c, e.getValue(), count);
                 int mixed = have(c, new Want(cw));
                 int ask = one != null ? count : mixed + count;
-                Got g = needWord(c, cw, ask);
+                String outer = c.burnWord;
+                Got g;
+                c.burnWord = word(cw);
+                try { g = needWord(c, cw, ask); } finally { c.burnWord = outer; }
                 if (g == null) return null;
                 a.id = g.id();
                 if (c.fail != null || c.stuck) return "burn " + g.part();
@@ -5087,8 +5098,10 @@ public final class NeedChain {
             // for this burn (FuelWood: the recipe data and the burn ticks; its least-wood member); a class with a member made
             // of no wood (coal in #coals) is had without wood and stays a plain way
             double wd = Double.POSITIVE_INFINITY;
+            boolean someMade = e.getValue().stream().anyMatch(m -> !neverMadeOfWood(m));
             for (String m : e.getValue()) {
                 double pm = io.github.mojolowjo.entropybot.craft.FuelWood.planks(m);
+                if (someMade && neverMadeOfWood(m)) continue;    // todo 3: a member never made sets no wood
                 if (Double.isInfinite(pm)) {                     // z53 review 1 (rule 15): unknown wood is "not known", never free
                     if (UNKNOWN_WOOD_SAID.add(cw))
                         com.mojang.logging.LogUtils.getLogger().info("[aa] fuel {}: wood not known ({}: recipe cycle or depth cut); stands as a plain way", cw, m);
@@ -5149,7 +5162,7 @@ public final class NeedChain {
         for (String m : items) {
             double p = io.github.mojolowjo.entropybot.craft.FuelWood.planks(m);
             wood.put(m, p);
-            if (p > 0 && !Double.isInfinite(p)) least = Math.min(least, p);
+            if (p > 0 && !Double.isInfinite(p) && !neverMadeOfWood(m)) least = Math.min(least, p);
         }
         if (Double.isInfinite(least)) return items;
         Set<String> kept = new TreeSet<>();
@@ -5168,6 +5181,70 @@ public final class NeedChain {
         drop(c, "burn " + ticks + " ticks", String.format(java.util.Locale.ROOT,
                 "%d items left out by the planks of wood a piece vs %.1f (the least of the class): %s", out.size(), least, String.join(", ", said)));
         return kept;
+    }
+
+    /** The left out routes one line names. */
+    private static final int SAID_ROUTES = 4;   // structural: the line's length
+
+    /** todo 3 ({@code planner.pruneNeverCheaper}): the fuel table's routes that are never cheaper ({@link RoutePrune}). */
+    private static RoutePrune prune() { return Tuning.i("planner.pruneNeverCheaper") == 1 ? RoutePrune.fuel() : RoutePrune.NONE; }
+
+    /**
+     * todo 3 (game 2026-12-22: a banner's one stick, 0.5 planks, put all 97 other wooden members of 300 ticks out of the
+     * class, planks first): a burning item of known wood whose every recipe is never cheaper is not made for a burn, so its
+     * wood is no measure for the members that are.
+     */
+    private static boolean neverMadeOfWood(String m) {
+        double p = io.github.mojolowjo.entropybot.craft.FuelWood.planks(m);
+        return p > 0 && !Double.isInfinite(p) && prune().neverMade(m);
+    }
+
+    /**
+     * todo 3: which routes of {@code members} are left out of the need {@code word} for {@code lack} pieces: none unless it is
+     * the burn asked for now ({@code c.burnWord}); then those {@link RoutePrune} cut, but for one whose input the bag holds
+     * more of than the route's slack (then the route may take less than the input asked anew: priced as before). The inputs of
+     * recipes of one shape count together, since {@link #groups} may join them under one tag. Said in the dropped list.
+     */
+    private static java.util.function.BiPredicate<String, ItemWorth.Recipe> neverCheaper(Ctx c, String word, Set<String> members, int lack) {
+        if (!word.equals(c.burnWord)) return (m, r) -> false;
+        RoutePrune p = prune();
+        record Shape(int out, int perBatch) {}
+        Map<Shape, Set<String>> inputs = new HashMap<>();
+        Map<String, List<ItemWorth.Recipe>> cut = new TreeMap<>();
+        for (String m : members) for (ItemWorth.Recipe r : RoutePrune.planned(m)) {
+            RoutePrune.Cut k = p.cut(m, r);
+            if (k == null) continue;
+            cut.computeIfAbsent(m, x -> new ArrayList<>()).add(r);
+            inputs.computeIfAbsent(new Shape(r.outCount(), k.perBatch()), x -> new TreeSet<>()).addAll(k.inputs());
+        }
+        if (cut.isEmpty()) return (m, r) -> false;
+        Map<Shape, Integer> held = new HashMap<>();
+        for (var e : inputs.entrySet()) {
+            int n = 0;
+            Map<String, Double> from = new HashMap<>();
+            for (String in : e.getValue()) {
+                n += c.have(in);
+                p.madeFrom(in).forEach((x, each) -> from.merge(x, each, Math::max));
+            }
+            // review: two kinds in the bag the inputs are made from (2 oak and 2 birch logs) mix in the recipe, while the
+            // input burned alone must be one kind: what they give counts as held. One kind serves the input just as well
+            int kinds = 0;
+            double gives = 0;
+            for (var f : from.entrySet()) { int h = c.have(f.getKey()); if (h > 0) { kinds++; gives += h * f.getValue(); } }
+            held.put(e.getKey(), kinds > 1 ? n + (int) Math.ceil(gives) : n);
+        }
+        List<String> said = new ArrayList<>();
+        Map<String, Set<ItemWorth.Recipe>> out = new HashMap<>();
+        int n = 0;
+        for (var e : cut.entrySet()) for (ItemWorth.Recipe r : e.getValue()) {
+            RoutePrune.Cut k = p.cut(e.getKey(), r);
+            if (held.get(new Shape(r.outCount(), k.perBatch())) > p.slack(e.getKey(), r, k, lack)) continue;
+            if (!out.computeIfAbsent(e.getKey(), x -> new java.util.HashSet<>()).add(r)) continue;
+            if (n++ < SAID_ROUTES) said.add(sh(e.getKey()) + " (uses " + k.perBatch() + " " + sh(k.inputs().iterator().next()) + ", which burns as long by itself)");
+        }
+        if (n > 0) drop(c, "making " + (members.size() == 1 ? shw(word) : members.size() + " kinds of fuel") + " to burn",
+                n + " routes never cheaper than burning their input: " + String.join(", ", said) + (n > SAID_ROUTES ? ", +" + (n - SAID_ROUTES) + " more" : ""));
+        return (m, r) -> out.getOrDefault(m, Set.of()).contains(r);
     }
 
     /**
@@ -8645,7 +8722,7 @@ public final class NeedChain {
         if (path.contains(word)) return Double.POSITIVE_INFINITY;
         Want w = new Want(word);
         if (!w.item()) {
-            List<Group> gs = groups(w, ItemWorth.CRAFT);
+            List<Group> gs = groups(w, ItemWorth.CRAFT, (m, r) -> false);
             if (gs.isEmpty()) return 1;
             double best = Double.POSITIVE_INFINITY;
             path.add(w.word);

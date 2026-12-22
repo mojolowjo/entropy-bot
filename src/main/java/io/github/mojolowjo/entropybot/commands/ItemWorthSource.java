@@ -67,6 +67,7 @@ final class ItemWorthSource implements ItemWorth.Source {
             try {                                               // one-planner: the game's fuel table (the burn-time data map)
                 int burn = item.getDefaultInstance().getBurnTime(RecipeType.SMELTING);
                 if (burn > 0) s.fuels.put(id, burn);
+                if (burn > 0 && item.getDefaultInstance().hasCraftingRemainingItem()) s.keptInCraft.add(id);   // todo 3
             } catch (RuntimeException e) { s.failed++; }
         }
         for (Item item : BuiltInRegistries.ITEM) {
@@ -343,6 +344,9 @@ final class ItemWorthSource implements ItemWorth.Source {
     private final Map<String, String> kindStations = new HashMap<>();
     private final java.util.Set<String> edible = new java.util.HashSet<>();
     @Override public Map<String, Integer> fuels() { return fuels; }
+    /** todo 3: the burning items a craft gives back in part (the lava bucket's bucket). */
+    private final java.util.Set<String> keptInCraft = new java.util.HashSet<>();
+    @Override public boolean keptInCraft(String id) { return keptInCraft.contains(id); }
     @Override public String stationOf(String kind) { return kindStations.get(kind); }
     @Override public java.util.Set<String> edible() { return edible; }
     int itemsWithFacts() { return facts.size(); }
