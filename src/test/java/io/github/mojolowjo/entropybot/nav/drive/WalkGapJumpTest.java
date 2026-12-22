@@ -38,7 +38,7 @@ class WalkGapJumpTest {
         g.fill(20, 64, 0, 20, 66, 0, Blocks.BARRIER.defaultBlockState());
         g.fill(3, 61, 0, 2 + gap, 63, 0, Blocks.AIR.defaultBlockState());     // the gap, x 3 .. 2+gap, 3 deep
         g.fill(3, 60, 0, 2 + gap, 60, 0, Blocks.STONE.defaultBlockState());   // a floor down there it cannot climb out of
-        NavConfig cfg = LiveRoute.config(parkour, true, false);
+        NavConfig cfg = LiveRoute.config(parkour, false, false, false);
         SearchContext c = new SearchContext(cfg, new BlockRules(cfg), g, BodySnapshot.bare(), null);
         c.parkourReach = reach;
         Path p = new AStarPathFinder(new BetterBlockPos(0, 64, 0), 0, 64, 0, new GoalBlock(12, 64, 0), Favoring.none(), c)
@@ -76,7 +76,7 @@ class WalkGapJumpTest {
         g.fill(20, 64, 0, 20, 66, 0, Blocks.BARRIER.defaultBlockState());
         g.fill(3, 61, 0, 6, 63, 0, Blocks.AIR.defaultBlockState());
         g.fill(3, 60, 0, 6, 60, 0, Blocks.STONE.defaultBlockState());
-        NavConfig cfg = LiveRoute.config(true, true, false);
+        NavConfig cfg = LiveRoute.config(true, false, false, false);
         SearchContext c = new SearchContext(cfg, new BlockRules(cfg), g, BodySnapshot.bare(), null);
         c.parkourReach = 5;
         Path p = new AStarPathFinder(new BetterBlockPos(2, 64, 0), 2, 64, 0, new GoalBlock(12, 64, 0), Favoring.none(), c)
@@ -93,7 +93,7 @@ class WalkGapJumpTest {
         g.fill(20, 64, 0, 20, 66, 0, Blocks.BARRIER.defaultBlockState());
         g.fill(3, 61, 0, 6, 63, 0, Blocks.AIR.defaultBlockState());
         g.fill(3, 60, 0, 6, 60, 0, Blocks.STONE.defaultBlockState());
-        NavConfig cfg = LiveRoute.config(true, true, false);
+        NavConfig cfg = LiveRoute.config(true, false, false, false);
         SearchContext c = new SearchContext(cfg, new BlockRules(cfg), g, BodySnapshot.bare(), null);
         c.parkourReach = 5;
         c.startX = 2; c.startY = 64; c.startZ = 0;

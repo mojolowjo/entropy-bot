@@ -18,8 +18,20 @@ public final class AskSweep {
     /** 0.39.z76: the prefix of an ask whose feet end IN the cell (a band walk, GoalBlock), not by it. */
     public static final String INTO = "in:";
 
-    /** 0.39.z76: an ask's goal key - "x,y,z" (stand by the block), "in:x,y,z" (the feet in the cell); the running walk uses the same. */
-    public static String key(int x, int y, int z, boolean into) { return (into ? INTO : "") + x + "," + y + "," + z; }
+    /** The prefix of an ask whose feet end anywhere on a level ("lvl:16"), off-baritone step 1g. */
+    public static final String LEVEL = "lvl:";
+
+    /** The prefix of the tunnel's own ask into a cell: Baritone prices and walks it until step 2 moves the tunnel. */
+    public static final String TUNNEL = "tun:";
+
+    /** An ask's goal key - "x,y,z" (stand by the block), "in:x,y,z" (the feet in the cell), "lvl:y" (the feet on the level); the running walk uses the same. */
+    public static String key(int x, int y, int z, io.github.mojolowjo.entropybot.aa.PathPrice.End end) {
+        return switch (end) {
+            case BESIDE -> x + "," + y + "," + z;
+            case INTO -> INTO + x + "," + y + "," + z;
+            case LEVEL -> LEVEL + y;
+        };
+    }
 
     /** One pending ask: its goal key ("x,y,z") and the feet cell it was asked from (null: not known). */
     public record Ask(String key, int[] from) {}

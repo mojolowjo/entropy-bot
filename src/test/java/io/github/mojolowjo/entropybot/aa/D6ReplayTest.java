@@ -217,6 +217,7 @@ class D6ReplayTest {
             PathPrice paths = new PathPrice() {
                 @Override public Answer price(int x, int y, int z, double dist) { return walk(x, y, z, dist); }
                 @Override public Answer priceInto(int x, int y, int z, double dist) { return walk(x, y, z, dist); }
+                @Override public Answer priceLevel(int y, double dist) { return walk(at[0], y, at[2], dist); }
             };
             World w = new World(b, table != null, furnace != null, word -> ScenariosTest.lookup(seen, word), x -> List.of(), book, null, 0, paths,
                     kind -> {

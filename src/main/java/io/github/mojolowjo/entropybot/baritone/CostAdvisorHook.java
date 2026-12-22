@@ -40,10 +40,9 @@ public final class CostAdvisorHook {
      * keep-out box walks out by the shortest way: that box is dear, not impassable, for this calculation).
      */
     public record Token(BreakPolicy.Snapshot snapshot, Intent intent, String dim, BreakPolicy.Where me,
-                        io.github.mojolowjo.entropybot.guard.Policy areas, int[] at, int lavaReach, double lavaPenalty,
-                        String noBreakBy) {
+                        io.github.mojolowjo.entropybot.guard.Policy areas, int[] at, int lavaReach, double lavaPenalty) {
         public Token(BreakPolicy.Snapshot snapshot, Intent intent, String dim, BreakPolicy.Where me) {
-            this(snapshot, intent, dim, me, null, null, 0, 0, null);
+            this(snapshot, intent, dim, me, null, null, 0, 0);
         }
 
         /** The token has keep-out or danger boxes to price (moveMultiplier). */
@@ -176,7 +175,7 @@ public final class CostAdvisorHook {
         private static Token travelToken() {
             try {
                 Token t = begin();
-                return new Token(t.snapshot(), Intent.TRAVEL, t.dim(), t.me(), t.areas(), t.at(), t.lavaReach(), t.lavaPenalty(), t.noBreakBy());
+                return new Token(t.snapshot(), Intent.TRAVEL, t.dim(), t.me(), t.areas(), t.at(), t.lavaReach(), t.lavaPenalty());
             } catch (Throwable e) {
                 PolicyRuntime.INSTANCE.stats.error("our advisor begin: " + e);
                 Quiet.warn("CostAdvisorHook.Ours: no policy token, our search plans without the guard's prices this part", e);
@@ -271,7 +270,7 @@ public final class CostAdvisorHook {
             reach = io.github.mojolowjo.entropybot.guard.LavaNear.reach();
             pen = io.github.mojolowjo.entropybot.guard.LavaNear.penalty();
         } catch (RuntimeException caught) { Quiet.warn("CostAdvisorHook.begin: the lava Tuning could not be read, no lava price this calculation", caught); }
-        return new Token(pr.snapshot(), pr.intentNow(), dim, pr.where(), areas, at, reach, pen, pr.noBreakBy());
+        return new Token(pr.snapshot(), pr.intentNow(), dim, pr.where(), areas, at, reach, pen);
     }
 
     /**
@@ -336,12 +335,6 @@ public final class CostAdvisorHook {
         if (in == null || in == Intent.NONE) {
             bs.earlyDeny(pr.stats, "walking only");
             return COST_INF;   // the route map's context
-        }
-        // job-climb: a walk run with breaks off (the trail's pillar leg, PolicyRuntime.noBreaks) refuses every break for its run
-        String nb = t != null ? t.noBreakBy() : pr.noBreakBy();
-        if (nb != null) {
-            bs.earlyDeny(pr.stats, "a no-break run: " + nb);
-            return COST_INF;
         }
         // STRUCTURE_BLOCKS (RULES 16): every intent's path refuses the cell BreakPolicy refuses for a structure block
         // (Baritone's blocksToDisallowBreaking stays empty: block types never refuse by themselves, this hook does per cell);

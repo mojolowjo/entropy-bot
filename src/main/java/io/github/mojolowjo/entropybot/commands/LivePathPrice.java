@@ -59,14 +59,6 @@ public final class LivePathPrice implements PathPrice {
 
     public long started() { return started; }
 
-    /** job-dig2: the "into" cells whose priced path landed complete (game thread; newest last). */
-    private final java.util.ArrayDeque<int[]> landedInto = new java.util.ArrayDeque<>();
-    /** structural: a memory bound on the landed dig columns kept */
-    private static final int LANDED_INTO_MAX = 32;
-
-    /** job-dig2: a copy of the landed dig columns (BandDirect#reuse). Game thread. */
-    public java.util.List<int[]> landedInto() { return new java.util.ArrayList<>(landedInto); }
-
     /** 0.39.z56 item 3 (load probe): searches in flight now (game thread). */
     public int inFlight() { return inFlight.size() + pending.size(); }
 
@@ -74,32 +66,39 @@ public final class LivePathPrice implements PathPrice {
     public String lastLanded() { return lastLanded; }
 
     @Override
-    public Answer price(int x, int y, int z, double dist) { return ask(x, y, z, false); }
+    public Answer price(int x, int y, int z, double dist) { return ask(AskSweep.key(x, y, z, End.BESIDE)); }
 
     /** 0.39.z76 send-back 2 (run AN: the band walk ended one above a one-high band): priced with the goal of that exact cell. */
     @Override
-    public Answer priceInto(int x, int y, int z, double dist) { return ask(x, y, z, true); }
+    public Answer priceInto(int x, int y, int z, double dist) { return ask(AskSweep.key(x, y, z, End.INTO)); }
+
+    /** Off-baritone step 1g: the dig down to level {@code y}, whatever the column. */
+    @Override
+    public Answer priceLevel(int y, double dist) { return ask(AskSweep.key(0, y, 0, End.LEVEL)); }
+
+    /** The tunnel's walk into its cell: Baritone walks it (until off-baritone step 2), so Baritone prices it. */
+    Answer priceTunnel(int x, int y, int z) { return ask(AskSweep.TUNNEL + x + "," + y + "," + z); }
 
     /**
      * 0.39.z76 send-back 3 (rule 18 amended, rule 22): every ask, then its first-answer clock - a walk still COMPUTING after
      * pathCost.firstAnswerWaitS of asks from the same start (within failures.moved) is answered by Baritone's estimate
      * ({@link PricedAnswers#afterWait}); any other answer, or a move off that start, starts the clock again.
      */
-    private Answer ask(int x, int y, int z, boolean into) {
+    private Answer ask(String key) {
         Minecraft mc = Minecraft.getInstance();
         // job-stand2 (run JAS): a walk whose ask timed out is held - Baritone's estimate, no new ask, until the hold ends
         if (mc != null && mc.isSameThread() && mc.player != null && mc.level != null) {
-            Answer h = notKnown.answer(key(x, y, z, into), mc.level.getGameTime(), Jobs.here(mc.player),
+            Answer h = notKnown.answer(key, mc.level.getGameTime(), Jobs.here(mc.player),
                     io.github.mojolowjo.entropybot.aa.brain.Tuning.get("pathCost.notKnownHoldS"),
-                    io.github.mojolowjo.entropybot.aa.brain.Tuning.get("pathCost.notKnownMoveM"), estimate(x, y, z));
+                    io.github.mojolowjo.entropybot.aa.brain.Tuning.get("pathCost.notKnownMoveM"), estimateOf(key));
             if (h != null) return h;
         }
-        Answer a = ask0(x, y, z, into);
+        Answer a = ask0(key);
         if (mc == null || mc.player == null || mc.level == null) return a;
         // 0.39.z77 round fix 1: CHUNKS keeps the clock too (run BH); 0.39.z78 ea (run EA 20:19:51-20:20:48): the clock is the
         // walk's, wherever the bot stands - a move no longer starts it again (FirstAnswerClock)
-        return firstAsked.answer(key(x, y, z, into), a, mc.level.getGameTime(), io.github.mojolowjo.entropybot.aa.NeedChain.firstAnswerWaitS(),
-                () -> estimate(x, y, z), Jobs.here(mc.player));     // job-deposit-park-wake: a no-progress answer is held by the cell
+        return firstAsked.answer(key, a, mc.level.getGameTime(), io.github.mojolowjo.entropybot.aa.NeedChain.firstAnswerWaitS(),
+                () -> estimateOf(key), Jobs.here(mc.player));     // job-deposit-park-wake: a no-progress answer is held by the cell
     }
 
     /** 0.39.z76 send-back 3 / 0.39.z78 ea: the walks' first-answer clocks. */
@@ -144,16 +143,15 @@ public final class LivePathPrice implements PathPrice {
     /** structural: a memory bound on the clocks kept (a chain asks a few dozen) */
     private static final int ASKED_AT_MAX = 1024;
 
-    private Answer ask0(int x, int y, int z, boolean into) {
+    private Answer ask0(String key) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || !mc.isSameThread()) return none("the chain was priced off the game thread: the path search is started on it only");
         if (mc.player == null || mc.level == null) return Answer.none("no player or level");
         IBaritone b = Jobs.baritone();
         if (b == null) return none("Baritone is not loaded");
-        BlockPos pos = new BlockPos(x, y, z);
+        BlockPos pos = posOf(key);
         // 0.39.z46 (S57): with the priced path, "chunks not loaded" is Baritone's own world view's answer (the fork's)
-        if (!PathPrice.pricedPathOn() && !mc.level.isLoaded(pos)) return Answer.chunks("not loaded: the target's chunk is not loaded");
-        String key = key(x, y, z, into);
+        if (!PathPrice.pricedPathOn() && !key.startsWith(AskSweep.LEVEL) && !mc.level.isLoaded(pos)) return Answer.chunks("not loaded: the target's chunk is not loaded");
         int[] me = Jobs.here(mc.player);
         window.asked(key);                               // 0.39.z76 J3-mod item 2: asked in this sweep window (kept, not withdrawn)
         if (PathPrice.pricedPathOn()) return pricedAsk(mc, b, posOf(key), key, me);
@@ -187,8 +185,8 @@ public final class LivePathPrice implements PathPrice {
     /** Our nav's pricing, spoken to as the fork's. */
     private static final NavPricedPath NAV = new NavPricedPath(() -> io.github.mojolowjo.entropybot.nav.drive.NavPricing.INSTANCE.queue());
 
-    /** Our nav prices this ask: {@code nav.price} 1 and a walk to stand by the cell (the walk INTO one is Baritone's to walk). */
-    static boolean ours(String key) { return io.github.mojolowjo.entropybot.nav.drive.NavPricing.on() && !key.startsWith(INTO); }
+    /** Our nav prices this ask: every one but the tunnel's, which Baritone walks until off-baritone step 2 (and none with {@code nav.price} 0). */
+    static boolean ours(String key) { return io.github.mojolowjo.entropybot.nav.drive.NavPricing.on() && !key.startsWith(AskSweep.TUNNEL); }
 
     private static baritone.api.pathing.calc.IPricedPath priced(IBaritone b, String key) { return ours(key) ? NAV : b.getPricedPath(); }
 
@@ -214,37 +212,33 @@ public final class LivePathPrice implements PathPrice {
     public long withdrawn() { return withdrawn; }
 
     /**
-     * Baritone's estimate of the walk from the feet to stand by x y z: the fork's {@code IBaritone.getPathEstimate()} (its goal
-     * heuristic, no search) in seconds; NaN with no player or Baritone, or an older fork (said once). Game thread.
+     * The estimate of the walk from the feet to stand by x y z: the search's own goal heuristic, no search, in seconds; NaN with
+     * no player. Game thread.
      */
     @Override
     public double estimate(int x, int y, int z) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null) return Double.NaN;
-        IBaritone b = Jobs.baritone();
-        if (b == null) return Double.NaN;
-        try {
-            double t = b.getPathEstimate().estimate(goal(new BlockPos(x, y, z)), mc.player.blockPosition());
-            return Double.isNaN(t) || Double.isInfinite(t) ? Double.NaN : TickPrice.walkS(t);
-        } catch (LinkageError e) {
-            none("this Baritone has no IBaritone.getPathEstimate (an older fork? install the entropy fork J3): ways are ranked by the straight metres; " + e);
-            return Double.NaN;
-        }
+        return estimate(new io.github.mojolowjo.entropybot.nav.search.goals.GoalGetToBlock(new BlockPos(x, y, z)), mc.player.blockPosition());
     }
 
-    /** J6d: as {@link #estimate}, from the cell {@code from} instead of the feet (the fork's IPathEstimate takes any start). Game thread. */
+    /** The estimate for an ask's own goal, from the feet. */
+    private static double estimateOf(String key) {
+        Minecraft mc = Minecraft.getInstance();
+        return mc == null || mc.player == null ? Double.NaN : estimate(NavPricedPath.goal(goalOf(key)), mc.player.blockPosition());
+    }
+
+    /** Our search's own goal heuristic from {@code from}, in seconds: no search; NaN: none. */
+    private static double estimate(io.github.mojolowjo.entropybot.nav.search.goals.Goal goal, BlockPos from) {
+        double t = io.github.mojolowjo.entropybot.nav.price.IPathEstimate.HEURISTIC.estimate(goal, from);
+        return Double.isNaN(t) || Double.isInfinite(t) ? Double.NaN : TickPrice.walkS(t);
+    }
+
+    /** J6d: as {@link #estimate}, from the cell {@code from} instead of the feet. Game thread. */
     @Override
     public double estimateFrom(int[] from, int x, int y, int z) {
         if (from == null || from.length < 3) return Double.NaN;                 // structural: x y z
-        IBaritone b = Jobs.baritone();
-        if (b == null) return Double.NaN;
-        try {
-            double t = b.getPathEstimate().estimate(goal(new BlockPos(x, y, z)), new BlockPos(from[0], from[1], from[2]));
-            return Double.isNaN(t) || Double.isInfinite(t) ? Double.NaN : TickPrice.walkS(t);
-        } catch (LinkageError e) {
-            none("this Baritone has no IBaritone.getPathEstimate (an older fork? install the entropy fork J3): the walk inside a cave is ranked by the straight metres; " + e);
-            return Double.NaN;
-        }
+        return estimate(new io.github.mojolowjo.entropybot.nav.search.goals.GoalGetToBlock(new BlockPos(x, y, z)), new BlockPos(from[0], from[1], from[2]));
     }
 
     @Override public void rankedOut(int x, int y, int z) { window.rankedOut(x + "," + y + "," + z); }
@@ -332,7 +326,7 @@ public final class LivePathPrice implements PathPrice {
             if (wait != null) { holdIfResearchAgain(mc, key, a); return wait; }
             notKnown.researchEnded(key);
             holdIfTimedOut(mc, key, a);
-            return told(mc, pos, key, answer(mc, b, a, key, pos));
+            return told(mc, key, answer(mc, b, a, key, pos));
         }
         pending.put(key, new Pending(f, me));
         started++;                                       // 0.39.z56 item 3: the load probe's count (game thread)
@@ -364,18 +358,21 @@ public final class LivePathPrice implements PathPrice {
      * fork's queue gives its price the first slot (and the pathCost.reserveForRunning ones). Told on a change only; game thread.
      * The scorer still picks the way (rule 1): this only orders searches.
      */
-    public void running(BlockPos at) { running(at, false); }
+    public void running(BlockPos at) { running(at, End.BESIDE); }
 
     /**
-     * 0.39.z76 review (the band walk is keyed "in:x,y,z" and walked with GoalBlock): {@code into} - the running walk's feet end
-     * IN the cell; the fork is told that goal ({@link #goalOf}) and the sweep spares that key, as the ask itself is keyed.
+     * {@code end}: how the running walk ends at its cell; the queue is told that goal ({@link #goalOf}) and the sweep spares
+     * that key, as the ask itself is keyed.
      */
-    public void running(BlockPos at, boolean into) {
+    public void running(BlockPos at, End end) {
         if (!PathPrice.pricedPathOn()) return;
         IBaritone b = Jobs.baritone();
         if (b == null) return;
         // review 3: told again when the fork instance changed (a world change or reconnect gives a new Baritone)
-        String p = at == null ? null : key(at.getX(), at.getY(), at.getZ(), into);
+        runningKey(at == null ? null : AskSweep.key(at.getX(), at.getY(), at.getZ(), end), b);
+    }
+
+    private void runningKey(String p, IBaritone b) {
         Object fork = p == null ? b.getPricedPath() : priced(b, p);
         String k = p;
         if (runningSet && fork == runningFork && java.util.Objects.equals(k, runningTold)) return;
@@ -477,7 +474,7 @@ public final class LivePathPrice implements PathPrice {
         } else {
             Answer wait = a == null ? null : PricedAnswers.notYet(a.reason, baritone.api.pathing.calc.IPricedPath.QUEUED, baritone.api.pathing.calc.IPricedPath.RESEARCH_WAIT,
                     baritone.api.pathing.calc.IPricedPath.WITHDRAWN, PathPrice.maxPending());
-            out = wait != null ? wait : told(mc, goal, key, answer(mc, b, a, key, goal));
+            out = wait != null ? wait : told(mc, key, answer(mc, b, a, key, goal));
             if (wait == null) { notKnown.researchEnded(key); holdIfTimedOut(mc, key, a); }
             else holdIfResearchAgain(mc, key, a);
         }
@@ -488,12 +485,6 @@ public final class LivePathPrice implements PathPrice {
         }
         lastLanded = "walk to " + key.replace(',', ' ') + ": " + (out.walk() != null ? Math.round(out.walk().seconds()) + " s, complete" : out.kind() + " (" + out.reason() + ")");
         LOG.debug("[entropybot] path cost: {}", lastLanded);
-        if (key.startsWith(INTO) && out.kind() == Kind.PRICED) {     // job-dig2: a landed dig column, reused by the band leg
-            BlockPos c = posOf(key);
-            landedInto.removeIf(q -> q[0] == c.getX() && q[1] == c.getY() && q[2] == c.getZ());
-            landedInto.addLast(new int[]{c.getX(), c.getY(), c.getZ()});
-            while (landedInto.size() > LANDED_INTO_MAX) landedInto.removeFirst();
-        }
         if (out.kind() == Kind.NONE || out.kind() == Kind.UNREACHABLE) noPath.put(key, out.reason() == null ? "no path" : out.reason());
         else noPath.remove(key);
         landed++;
@@ -544,8 +535,7 @@ public final class LivePathPrice implements PathPrice {
         final String pk = pick;
         final int tr = tier;
         String best = SegmentPicks.cheapest(open, k -> {
-            BlockPos p = posOf(k);
-            return SegmentPicks.wayS(estimate(p.getX(), p.getY(), p.getZ()), feetY, p.getY(), pk, tr);
+            return SegmentPicks.wayS(estimateOf(k), feetY, posOf(k).getY(), pk, tr);
         });
         if (best == null) return null;
         if (ours(best)) return null;                     // todo 2: only Baritone walks a first segment, and it is not the one that prices this way
@@ -580,7 +570,7 @@ public final class LivePathPrice implements PathPrice {
             none("this Baritone has no IPricedPath.walkFirstSegment (an older fork? install the entropy fork job-seg): " + e);
             return false;
         }
-        if (ok) running(posOf(key), key.startsWith(INTO));
+        if (ok) runningKey(key, b);
         return ok;
     }
 
@@ -612,10 +602,10 @@ public final class LivePathPrice implements PathPrice {
         return Answer.priced(new Walk(TickPrice.walkS(a.ticks), TickPrice.walkS(lava), count(dug), dug));
     }
 
-    /** todo 2: the answer the chain gets for a walk to stand by a cell, told to the "priced, then no route" counter. */
-    private static Answer told(Minecraft mc, BlockPos pos, String key, Answer a) {
-        if (mc.level != null && !key.startsWith(INTO))
-            io.github.mojolowjo.entropybot.nav.drive.NavPricing.INSTANCE.walks.answered(pos.getX(), pos.getY(), pos.getZ(), a.walk() == null ? Double.NaN : a.walk().seconds(), mc.level.getGameTime());
+    /** todo 2: the answer the chain gets for a walk of ours, told to the "priced, then no route" counter. */
+    private static Answer told(Minecraft mc, String key, Answer a) {
+        if (mc.level != null && ours(key))
+            io.github.mojolowjo.entropybot.nav.drive.NavPricing.INSTANCE.walks.answered(NavPricedPath.goal(goalOf(key)), a.walk() == null ? Double.NaN : a.walk().seconds(), mc.level.getGameTime());
         return a;
     }
 
@@ -626,23 +616,25 @@ public final class LivePathPrice implements PathPrice {
     public static GoalGetToBlock goal(BlockPos pos) { return new GoalGetToBlock(pos); }
 
     /**
-     * 0.39.z76 send-back 2 (run AN 23:16:18 "to y 56..56: Baritone's goal ended at y 57"; 13x in AK, 32x in AL): the band walk's
-     * goal - the feet IN this cell (GoalBlock). The stand-by goal ({@link #goal}) is reached from the cell above and two below,
-     * so a one-high band's walk stopped one block over it. DigDownGoal / ClimbGoal steer it as any priced goal.
+     * 0.39.z76 send-back 2: the goal with the feet IN this cell (GoalBlock). The stand-by goal ({@link #goal}) is reached from the
+     * cell above and two below. DigDownGoal / ClimbGoal steer it as any priced goal.
      */
     public static baritone.api.pathing.goals.GoalBlock into(BlockPos pos) { return new baritone.api.pathing.goals.GoalBlock(pos); }
 
-    /** 0.39.z76 send-back 2: the ask's key: "x,y,z" (stand by), "in:x,y,z" (feet in the cell). */
-    static String key(int x, int y, int z, boolean into) { return AskSweep.key(x, y, z, into); }
-
-    private static final String INTO = AskSweep.INTO;
-
+    /** The ask's cell (a level: 0 y 0, read for its height only). */
     static BlockPos posOf(String key) {
-        String[] q = (key.startsWith(INTO) ? key.substring(INTO.length()) : key).split(",");
+        if (key.startsWith(AskSweep.LEVEL)) return new BlockPos(0, Integer.parseInt(key.substring(AskSweep.LEVEL.length())), 0);
+        String[] q = key.substring(key.indexOf(':') + 1).split(",");
         return new BlockPos(Integer.parseInt(q[0]), Integer.parseInt(q[1]), Integer.parseInt(q[2]));
     }
 
-    static baritone.api.pathing.goals.Goal goalOf(String key) { return key.startsWith(INTO) ? into(posOf(key)) : goal(posOf(key)); }
+    static baritone.api.pathing.goals.Goal goalOf(String key) {
+        if (key.startsWith(AskSweep.LEVEL)) return new baritone.api.pathing.goals.GoalYLevel(posOf(key).getY());
+        return key.startsWith(AskSweep.INTO) || key.startsWith(AskSweep.TUNNEL) ? into(posOf(key)) : goal(posOf(key));
+    }
+
+    /** The tunnel's walk into its cell on Baritone's priced path. */
+    static boolean walkTunnel(IBaritone b, BlockPos pos) { return walk(b, pos, into(pos)); }
 
     /**
      * 0.39.z46: walk to stand by the block at pos: the fork's priced path walks the path its price kept (one search) when
@@ -651,34 +643,6 @@ public final class LivePathPrice implements PathPrice {
      * True: the kept path is walked.
      */
     public static boolean walk(IBaritone b, BlockPos pos) { return walk(b, pos, goal(pos)); }
-
-    /** 0.39.z76 send-back 2: the band walk - the feet end IN the cell ({@link #into}), on its priced path. */
-    public static boolean walkInto(IBaritone b, BlockPos pos) { return walk(b, pos, into(pos)); }
-
-    /**
-     * job-steermod: the dig leg's direct dig - the fork's IPricedPath.walk(goal, steerDig=true) read by name, so a goal straight
-     * under the feet is searched with DigDownGoal even when its ask timed out or never landed. A jar without the two-argument
-     * walk falls back to {@link #walkInto} (said once, rule 7).
-     */
-    public static boolean walkIntoSteered(IBaritone b, BlockPos pos) {
-        if (!PathPrice.pricedPathOn()) return walkInto(b, pos);
-        baritone.api.pathing.goals.Goal g = into(pos);
-        Boolean kept = steeredWalk(b.getPricedPath(), g);
-        if (kept == null) {
-            if (!steerMissingSaid) {
-                steerMissingSaid = true;
-                LOG.info("[entropybot] path: this fork jar has no IPricedPath.walk(goal, steerDig) - the dig leg walks with walkInto (a timed-out ask searches the bare goal); install fork 95ce6474 or newer");
-            }
-            return walkInto(b, pos);
-        }
-        drops(b);
-        WalkProbe.walked(kept);
-        LOG.info("[entropybot] path: steered dig walk to {} {} {}: {}", pos.getX(), pos.getY(), pos.getZ(),
-                kept ? "the priced path (one search)" : "Baritone searches with DigDownGoal (steerDig)");
-        return kept;
-    }
-
-    private static boolean steerMissingSaid;
 
     private static Boolean steeredWalk(Object pricedPath, baritone.api.pathing.goals.Goal g) { return ProbeLines.steeredWalk(pricedPath, g); }
 

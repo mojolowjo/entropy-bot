@@ -114,6 +114,6 @@ class NavPricedPathTest {
     }
 
     @Test void theSettingAndTheKeyDecideWhoPrices() {
-        assertFalse(LivePathPrice.ours("in:1,2,3"), "a walk into a cell is Baritone's, whatever the setting");
+        assertFalse(LivePathPrice.ours("tun:1,2,3"), "the tunnel's walk is Baritone's until it moves, whatever the setting");
     }
 }

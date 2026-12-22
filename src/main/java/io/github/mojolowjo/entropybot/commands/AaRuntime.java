@@ -799,7 +799,7 @@ public final class AaRuntime implements JobPort {
      */
     private static int[] feetNow() {
         LocalPlayer p = Minecraft.getInstance().player;
-        return p == null ? null : StepHands.searchStart(Jobs.baritone(), p).cell();
+        return p == null ? null : StepHands.searchStart(p).cell();
     }
 
     /** 0.39.z68: a supplier read once per world snapshot (the sky scan runs only when an explore leaf asks). */
@@ -2413,9 +2413,8 @@ public final class AaRuntime implements JobPort {
             orderRunTold = st.runId();
             LivePathPrice.INSTANCE.orderStarted();
         }
-        // 0.39.z76 review: the running band walk too (feet IN its cell, keyed "in:x,y,z" as its ask)
         var w = typedRun && st.running() ? st.ahead() : null;
-        LivePathPrice.INSTANCE.running(w == null ? null : new net.minecraft.core.BlockPos(w.cell()[0], w.cell()[1], w.cell()[2]), w != null && w.into());
+        LivePathPrice.INSTANCE.running(w == null ? null : new net.minecraft.core.BlockPos(w.cell()[0], w.cell()[1], w.cell()[2]), w == null ? io.github.mojolowjo.entropybot.aa.PathPrice.End.BESIDE : w.end());
         LivePathPrice.INSTANCE.sweep();          // 0.39.z76 J3-mod item 2: withdraw the asks nobody wants (ranked out / the bot left their start)
     }
 

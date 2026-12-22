@@ -33,28 +33,29 @@ final class WalkRules {
     private WalkRules() {}
 
     /** The configs and the rules built for each (the search context wants rules built for its own config). */
-    private static final NavConfig[] CONFIGS = new NavConfig[8];                // structural: parkour x walk x under water
-    private static final BlockRules[] RULESETS = new BlockRules[8];
+    private static final NavConfig[] CONFIGS = new NavConfig[16];               // structural: parkour x breaks x under water x places
+    private static final BlockRules[] RULESETS = new BlockRules[16];
     static {
-        for (int i = 0; i < 8; i++) {                                         // structural: parkour x walk x under water
-            CONFIGS[i] = LiveRoute.config((i & 1) != 0, (i & 2) != 0, (i & 4) != 0);
+        for (int i = 0; i < 16; i++) {                                        // structural: the four bits of index
+            CONFIGS[i] = LiveRoute.config((i & 1) != 0, (i & 2) == 0, (i & 8) == 0, (i & 4) != 0);
             RULESETS[i] = new BlockRules(CONFIGS[i], BlockRules.Cells.NONE, (i & 4) != 0);   // S4: steering swims flowing water too
         }
     }
 
-    private static int index(boolean parkour, boolean walk) {
-        return (parkour ? 1 : 0) | (walk ? 2 : 0) | (Tuning.i("steer.on") != 0 ? 4 : 0);   // structural: the CONFIGS index bits
+    private static int index(boolean parkour, boolean breaks, boolean places) {
+        return (parkour ? 1 : 0) | (breaks ? 0 : 2) | (places ? 0 : 8) | (Tuning.i("steer.on") != 0 ? 4 : 0);   // structural: the CONFIGS index bits
     }
 
     /** The block rules of {@link #context} for these walk settings. */
-    static BlockRules rules(boolean parkour, boolean walk) { return RULESETS[index(parkour, walk)]; }
+    static BlockRules rules(boolean parkour, boolean breaks, boolean places) { return RULESETS[index(parkour, breaks, places)]; }
 
     /** One search's context: a walk's (LiveRoute) and a price's (NavPricing) are both made here and nowhere else. */
-    static SearchContext context(BlockView view, BodySnapshot body, float health, CostAdvisor advisor, boolean parkour, boolean walk) {
-        int k = index(parkour, walk);
+    static SearchContext context(BlockView view, BodySnapshot body, float health, CostAdvisor advisor, boolean parkour, boolean breaks, boolean places) {
+        int k = index(parkour, breaks, places);
         SearchContext c = new SearchContext(CONFIGS[k], RULESETS[k], view, body, advisor);
         // judgment step 4: no planned drop may leave under judge.keepHp (the task stack is the one brain, m0j 2026-12-16)
         c.maxFallHeightNoWater = io.github.mojolowjo.entropybot.aa.judge.DeathLine.maxDrop(c.maxFallHeightNoWater, health);
+        c.placeBlockCost(Tuning.get("walk.placePenalty"));                    // step 1e: what a placement costs a walk, as Baritone's walks had it
         if (parkour && Tuning.i("nav.longJump") != 0) c.parkourReach = 5;     // structural: 4-block jumps (m0j 2026-11-29): a 4-air gap
         if (parkour && Tuning.i("nav.diagJump") != 0) c.diagJump = true;      // diagonal jumps (m0j 2026-11-29)
         return c;
@@ -108,6 +109,16 @@ final class WalkRules {
         }
         return feet;
     }
+
+    /** Off-baritone step 1d: the feet are still where a route that was searched off the game thread starts: within a block of one of its first cells. */
+    static boolean atStart(Path p, int[] feet) {
+        if (p == null || p.positions().isEmpty()) return true;                // no route: the answer stands wherever the feet are
+        for (BetterBlockPos c : p.positions().subList(0, Math.min(FIRST_CELLS, p.positions().size())))
+            if (Math.abs(c.x - feet[0]) <= 1 && Math.abs(c.y - feet[1]) <= 1 && Math.abs(c.z - feet[2]) <= 1) return true;
+        return false;
+    }
+
+    private static final int FIRST_CELLS = 3;                                 // structural: a route's start, for a body that bobs or slides a little
 
     private static double sq(double v) { return v * v; }
 

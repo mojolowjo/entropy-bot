@@ -296,8 +296,8 @@ final class DepositLeg {
         return Car.Status.running("deposit: placed a chest at " + DepositRule.at(chest));
     }
 
-    private boolean walking;
-    /** Run JAC: the chest was chosen on Baritone's estimate (its chunks not loaded); the walk is Baritone's own, segment by segment. */
+    private GoalWalk walk;
+    /** Run JAC: the chest was chosen on Baritone's estimate (its chunks not loaded); the walk goes segment by segment. */
     private boolean estimated;
     private BlockPos walkFrom;
     private int walkStarts;
@@ -305,28 +305,32 @@ final class DepositLeg {
     /**
      * Run HU (2026-11-02, the HS world: the deposit's price found the chest 31 s away - a full path out of the cave - yet the
      * use's own walk searched fresh with Baritone's 2 s budget from the same cell three times and found nothing): the
-     * known chest is walked on its PRICED path first (LivePathPrice.walk: the path the price kept, the same goal, one
-     * search; Baritone walks it, rule 2), the use's own short walk to a stand follows from beside it. A priced walk that
+     * known chest is walked on its PRICED path first (the path the price kept, the same goal; our nav walks it), the use's own short walk to a stand follows from beside it. A priced walk that
      * ends short hands over to the use from where it stopped (its named end then says why).
      */
     private Car.Status walk(LocalPlayer p) {
         BlockPos at = new BlockPos(chest[0], chest[1], chest[2]);
-        IBaritone b = Jobs.baritone();
-        if (b == null) { phase = Phase.USE; return Car.Status.running("deposit: baritone not loaded - the use walks itself"); }
-        if (LivePathPrice.goal(at).isInGoal(p.blockPosition())) {
-            if (walking) Jobs.cancel(b);
+        if (StepHands.beside(at, p)) {
+            if (walk != null) walk.cancel("by the chest");
+            walk = null;
             phase = Phase.USE;
             return Car.Status.running("deposit: by the chest at " + DepositRule.at(chest));
         }
-        if (!walking) {
+        if (walk == null) {
             io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.guard.BreakPolicy.Intent.TRAVEL, "deposit");
-            boolean kept = LivePathPrice.walk(b, at);
-            walking = true;
+            walk = GoalWalk.start(p, GoalWalk.Ask.beside(at), "deposit");
             walkFrom = p.blockPosition();
             walkStarts++;
-            return Car.Status.running("deposit: to the chest at " + DepositRule.at(chest) + (kept ? " on its priced path" : " (no kept path from here: Baritone searches)"));
+            return Car.Status.running("deposit: to the chest at " + DepositRule.at(chest));
         }
-        if (!b.getCustomGoalProcess().isActive() && !Core.INSTANCE.reflexes.hold()) {
+        if (walk.state() != GoalWalk.State.RUNNING) {
+            String how = walk.end() == null ? "arrived" : walk.end().text();
+            if (walk.end() != null && walk.end().kind() == GoalWalk.Kind.STOPPED) {
+                if (io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.driving()) return Car.Status.running("deposit: waiting, another walk drives (" + walk.end().why() + ")");
+                walk = null;                                                   // stopped from outside: no failure, it starts again
+                walkStarts--;
+                return Car.Status.running("deposit: the walk to the chest at " + DepositRule.at(chest) + " starts again");
+            }
             // Run JAC (rule 15): a walk toward a chest 360 m off in unloaded chunks ends at the edge of what Baritone could
             // path; while it still got nearer and the chest is not in reach, the walk starts again from here (the next segment)
             BlockPos here = p.blockPosition();
@@ -335,11 +339,12 @@ final class DepositLeg {
             if (estimated && nearer && here.distSqr(at) > 36 && walkStarts < maxStarts) {
                 LOG.info("[entropybot] deposit: the walk toward the chest at {} ended at {} ({} m off), nearer than its start - the next segment starts (start {})",
                         DepositRule.at(chest), Jobs.fmt(Jobs.here(p)), Math.round(Math.sqrt(here.distSqr(at))), walkStarts + 1);
-                walking = false;
+                walk = null;
                 return Car.Status.running("deposit: toward the chest at " + DepositRule.at(chest) + " - next segment");
             }
             if (estimated && walkStarts >= maxStarts) LOG.info("[entropybot] deposit: {} walk segments toward the chest at {} and still {} m off - the use walks from here", walkStarts, DepositRule.at(chest), Math.round(Math.sqrt(here.distSqr(at))));
-            LOG.info("[entropybot] deposit: the walk to the chest at {} ended at {} short of it - the use walks from here", DepositRule.at(chest), Jobs.fmt(Jobs.here(p)));
+            LOG.info("[entropybot] deposit: the walk to the chest at {} ended at {} short of it ({}) - the use walks from here", DepositRule.at(chest), Jobs.fmt(Jobs.here(p)), how);
+            walk = null;
             phase = Phase.USE;
             return Car.Status.running("deposit: the walk ended short of the chest at " + DepositRule.at(chest) + " - the use walks from here");
         }

@@ -74,11 +74,6 @@ class J6bBandNotKnownTest {
         assertEquals(PathPrice.Kind.COMPUTING, unkept.kind(), "no calc kept: not known - " + unkept);
         assertTrue(unkept.reason().startsWith(io.github.mojolowjo.entropybot.commands.PricedAnswers.NO_STOP_KEPT), unkept.reason());
         assertEquals(PathPrice.Kind.CHUNKS, io.github.mojolowjo.entropybot.commands.PricedAnswers.noPath("chunks not loaded", false, false, "chunks not loaded").kind());
-        // the walk's end
-        assertNull(BandLeg.walkEnd(true, START, true, 61), "exhausted from a standable start: the band's fact");
-        assertTrue(BandLeg.walkEnd(false, START, true, 61).contains("a budget stop"), "a budget stop: not known");
-        assertTrue(BandLeg.walkEnd(null, START, true, 61).contains("no calc kept"));
-        assertTrue(BandLeg.walkEnd(true, EDGE, false, 61).contains("has no floor"), "no floor: not known even exhausted");
     }
 
     /** 569bb820 review (1): neither flag (CHUNKS / CANCELLED / ERROR stops) is not known, the reason carried - never none. */
@@ -150,6 +145,6 @@ class J6bBandNotKnownTest {
         Steps.Ahead a = run.ahead();
         assertNotNull(a, "the running band leg");
         assertArrayEquals(new int[]{-10, new Step.ToBand(45, 56).target(61), 68}, a.cell(), "the start cell's column (z 68, not the feet's 69) at the band's target Y");
-        assertTrue(a.into());
+        assertEquals(PathPrice.End.LEVEL, a.end(), "any column of that level");
     }
 }

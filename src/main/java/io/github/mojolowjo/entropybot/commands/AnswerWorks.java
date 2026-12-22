@@ -148,7 +148,7 @@ public final class AnswerWorks {
     }
 
     private static String cellWords(Object key) {
-        if (key instanceof NeedChain.PathKey k) return k.x() + " " + k.y() + " " + k.z();
+        if (key instanceof NeedChain.PathKey k) return k.end() == io.github.mojolowjo.entropybot.aa.PathPrice.End.LEVEL ? "level y " + k.y() : k.x() + " " + k.y() + " " + k.z();
         return String.valueOf(key);
     }
 }

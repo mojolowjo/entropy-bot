@@ -27,7 +27,6 @@ public final class TrailRuntime {
     private static BlockPos lastFeet;
     private static long lastSave;
     private static long forkSaved = -1;
-    private static boolean forkSaidMissing;
     private static long probeLast = -1;
 
     /** The board's trails (null: no AA runtime yet). */
@@ -104,32 +103,26 @@ public final class TrailRuntime {
                 + " | " + t.state() + ", " + t.segs().size() + " segments" + (t.broken() == null ? "" : ", " + t.broken());
     }
 
-    /** D11 build 2: a route the fork saved while a walk segment was walked marks that segment's fork route. */
+    /** D11 build 2: a route our pricing saved while a walk segment was walked marks that segment's stored route. */
     private static void noteForkRoute(Trail t) {
-        var b = Jobs.baritone();
-        if (b == null) return;
-        long[] r = ProbeLines.routeCounts(b.getPricedPath());
-        if (r == null) {
-            if (!forkSaidMissing) { forkSaidMissing = true; LOG.info("[entropybot] trail: the fork's saved routes are not readable in this fork jar; segments are recorded by the mod alone"); }
-            return;
-        }
+        long[] r = io.github.mojolowjo.entropybot.nav.drive.NavPricing.INSTANCE.queue().routeCounts();
         long saved = r[4];                                  // structural: {asked, reused, changed, not loaded, saved}
         if (forkSaved >= 0 && saved > forkSaved) t.forkSaved();
         forkSaved = saved;
     }
 
     /**
-     * One level up in the chain's seconds, from Baritone's own costs: a pillar level (JUMP_ONE_BLOCK_COST + the walk lease's
+     * One level up in the chain's seconds, from our search's own costs: a pillar level (JUMP_ONE_BLOCK_COST + the walk lease's
      * blockPlacementPenalty, walk.placePenalty) and a dug stair level (ReflexGoals.digLevelTicks over the dearest of the
-     * cells round the feet as Baritone prices a break: the best hotbar item's mining ticks + blockBreakAdditionalPenalty).
+     * cells round the feet as the search prices a break: the best hotbar item's mining ticks + blockBreakAdditionalPenalty).
      */
     static Trail.Climb climb(LocalPlayer p) {
-        double pillar = TickPrice.walkS(baritone.api.pathing.movement.ActionCosts.JUMP_ONE_BLOCK_COST + Tuning.get("walk.placePenalty"));
+        double pillar = TickPrice.walkS(io.github.mojolowjo.entropybot.nav.cost.ActionCosts.JUMP_ONE_BLOCK_COST + Tuning.get("walk.placePenalty"));
         double stair = Double.NaN;
         try {
             var lv = p.level();
             BlockPos f = p.blockPosition();
-            double penalty = baritone.api.BaritoneAPI.getSettings().blockBreakAdditionalPenalty.value;
+            double penalty = io.github.mojolowjo.entropybot.nav.config.NavConfig.defaults().breaking().blockBreakAdditionalPenalty();
             double dearest = 0;
             for (BlockPos q : new BlockPos[]{f.above(2), f.north().above(), f.south().above(), f.east().above(), f.west().above()}) {
                 if (!lv.isLoaded(q)) continue;
@@ -155,39 +148,24 @@ public final class TrailRuntime {
         return new Trail.Climb(pillar, stair, throwaway);
     }
 
-    private static boolean routesSaidMissing;
-
     /**
-     * D4 pass two: the trail's return price from the feet, on to {@code target} from the trail's start, added once: the fork's
-     * stored route from the start to the target when one exists (IPricedPath.routeList, read by name; not readable: said once,
-     * rule 7) or Baritone's estimate from the start. {@code target} null: nothing on (the target is chosen at the start).
+     * D4 pass two: the trail's return price from the feet, on to {@code target} from the trail's start, added once: the
+     * stored route from the start to the target when one exists, or the estimate from the start. {@code target} null: nothing on (the target is chosen at the start).
      */
     static Trail.Price priced(LocalPlayer p, Trail t, int[] target) {
         Trail.Price pr = t.price(climb(p), Core.INSTANCE.tick());
         if (pr == null || !pr.whole() || target == null || t.start() == null) return pr;
         double ticks = Trail.routeTicks(routeList(), t.start(), target, Tuning.i("trail.routeReach"));
-        if (!Double.isNaN(ticks)) return pr.on(TickPrice.walkS(ticks), "the fork's stored route");
+        if (!Double.isNaN(ticks)) return pr.on(TickPrice.walkS(ticks), "a stored route");
         double e = LivePathPrice.INSTANCE.estimateFrom(t.start().arr(), target[0], target[1], target[2]);
-        return pr.on(e, Double.isNaN(e) ? "no stored route and no estimate from " + t.start().text() : "Baritone's estimate, no stored route");
+        return pr.on(e, Double.isNaN(e) ? "no stored route and no estimate from " + t.start().text() : "the estimate, no stored route");
     }
 
-    /** The fork's stored routes (IPricedPath.routeList by name); empty: none or not readable (said once). */
-    @SuppressWarnings("unchecked")
-    static java.util.List<String> routeList() {
-        var b = Jobs.baritone();
-        if (b == null) return java.util.List.of();
-        try {
-            Object pp = b.getPricedPath();
-            Object o = pp.getClass().getMethod("routeList").invoke(pp);
-            if (o instanceof java.util.List<?> l) return (java.util.List<String>) l;
-        } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
-            if (!routesSaidMissing) { routesSaidMissing = true; LOG.info("[entropybot] trail: the fork's stored routes (routeList) are not readable in this fork jar ({}); the way on is Baritone's estimate", e.toString()); }
-        }
-        return java.util.List.of();
-    }
+    /** The routes our pricing keeps in this world. */
+    static java.util.List<String> routeList() { return io.github.mojolowjo.entropybot.nav.drive.NavPricing.INSTANCE.queue().routeList(); }
 
     /**
-     * D4: the walk back by the trail, one Baritone goal at a time (GoalGetToBlock, its own path, rule 2), newest first. One that
+     * D4: the walk back by the trail, one goal of our nav at a time, newest first. One that
      * ends short breaks the trail there with its reason (rule 7). Shared by the deposit and the walk up to the surface.
      */
     static final class Walker {
@@ -199,10 +177,8 @@ public final class TrailRuntime {
         /** job-climb: how the price climbs the one-way segments (null: no climb, or no level price). */
         private final Trail.ClimbHow how;
         private int idx;
-        private boolean walking;
+        private GoalWalk walk;
         private Trail.Leg leg = Trail.Leg.WALK;
-        private boolean leaseHeld;
-        private long lines0;
 
         Walker(String who, Trail t) {
             this.who = who;
@@ -214,7 +190,7 @@ public final class TrailRuntime {
             if (levels > 0 && p != null) {
                 h = climb(p).how(levels);
                 LOG.info("[entropybot] trail: {} climbs {} one-way level{} as priced: {}", who, levels, levels == 1 ? "" : "s",
-                        h == null ? "no level price (a plain walk up)" : h == Trail.ClimbHow.PILLAR ? "a pillar (Baritone places the bag's throwaway, no breaks)" : "dug stairs (Baritone breaks)");
+                        h == null ? "no level price (a plain walk up)" : h == Trail.ClimbHow.PILLAR ? "a pillar (placing the bag's spare blocks, no breaks)" : "dug stairs");
             }
             this.how = h;
         }
@@ -222,38 +198,17 @@ public final class TrailRuntime {
         int size() { return goals.size(); }
 
         void cancel() {
-            var b = Jobs.baritone();
-            if (walking && b != null) Jobs.cancel(b);
-            walking = false;
-            letGo();
-        }
-
-        /** job-climb: the leg's lease back (the throwaway run, breaks back as the intent prices them). */
-        private void letGo() {
-            if (!leaseHeld) return;
-            leaseHeld = false;
-            io.github.mojolowjo.entropybot.engine.RunThrowaway.end(this);
-            if (Boolean.FALSE.equals(leg.breaks())) io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.noBreaks(null);
+            if (walk != null) walk.cancel("the trail leg is over");
+            walk = null;
         }
 
         private boolean arrived(Trail.Leg l, BlockPos at, LocalPlayer p) {
-            return l.exact() ? p.blockPosition().equals(at) : LivePathPrice.goal(at).isInGoal(p.blockPosition());
-        }
-
-        private static io.github.mojolowjo.entropybot.aa.moves.WalkEndText.Calc forkCalc(baritone.api.IBaritone b) {
-            try {
-                var wc = b.getCustomGoalProcess().lastCalc();
-                return wc == null ? io.github.mojolowjo.entropybot.aa.moves.WalkEndText.Calc.NONE
-                        : new io.github.mojolowjo.entropybot.aa.moves.WalkEndText.Calc(true, wc.exhausted(), wc.budget(), String.valueOf(wc.stop()));
-            } catch (LinkageError e) {
-                return io.github.mojolowjo.entropybot.aa.moves.WalkEndText.Calc.NONE;     // an older fork: Baritone's line alone
-            }
+            return l.exact() ? p.blockPosition().equals(at) : StepHands.beside(at, p);
         }
 
         Tick tick(LocalPlayer p) {
             Trail t = here();
-            baritone.api.IBaritone b = Jobs.baritone();
-            if (t == null || b == null || t.state() != Trail.State.OPEN || idx >= goals.size()) {
+            if (t == null || t.state() != Trail.State.OPEN || idx >= goals.size()) {
                 cancel();
                 if (t != null && t.state() == Trail.State.OPEN) {
                     String line = t.clear("back at its start by the walk back");
@@ -263,7 +218,7 @@ public final class TrailRuntime {
             }
             var g = goals.get(idx);
             BlockPos at = new BlockPos(g.at().x(), g.at().y(), g.at().z());
-            Trail.Leg l = walking ? leg : Trail.leg(g, how);
+            Trail.Leg l = walk != null ? leg : Trail.leg(g, how);
             if (arrived(l, at, p)) {
                 cancel();
                 idx++;
@@ -271,29 +226,21 @@ public final class TrailRuntime {
                 if (probe()) LOG.info("[entropybot] probe trail: walked to {} ({} of {}) | {}", g.at().text(), idx, goals.size(), counts(t));
                 return new Tick(State.RUNNING, who + ": by the trail, at " + g.at().text());
             }
-            if (!walking) {
-                var pr = io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE;
-                pr.setIntent(io.github.mojolowjo.entropybot.guard.BreakPolicy.Intent.TRAVEL, who);     // keep-out and the stations judged as travel
+            if (walk == null) {
+                io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.guard.BreakPolicy.Intent.TRAVEL, who);     // keep-out and the stations judged as travel
                 leg = l;
-                lines0 = io.github.mojolowjo.entropybot.baritone.BaritoneHook.lines();
-                if (Boolean.TRUE.equals(l.place())) {
-                    // the walk's placement price back (an explore may have left it at COST_INF) and the bag's placeable blocks as throwaway
-                    io.github.mojolowjo.entropybot.engine.RunThrowaway.walkPenalty();
-                    io.github.mojolowjo.entropybot.engine.RunThrowaway.add(this, io.github.mojolowjo.entropybot.engine.RunThrowaway.bagBlocks(p));
-                    leaseHeld = true;
-                }
-                if (Boolean.FALSE.equals(l.breaks())) { pr.noBreaks(who + " pillar to " + g.at().text()); leaseHeld = true; }
-                if (l.exact()) b.getCustomGoalProcess().setGoalAndPath(new baritone.api.pathing.goals.GoalBlock(at));
-                else LivePathPrice.walk(b, at);
-                walking = true;
+                // the leg as the price chose it: a pillar places and breaks nothing, stairs and plain walks as any walk
+                var ask = l.exact() ? GoalWalk.Ask.into(at) : GoalWalk.Ask.beside(at);
+                walk = GoalWalk.start(p, ask.hands(!Boolean.FALSE.equals(l.breaks()), !Boolean.FALSE.equals(l.place())), who + " by the trail");
                 String as = l == Trail.Leg.WALK ? "" : " as " + l.how();
                 return new Tick(State.RUNNING, who + ": by the trail to " + g.at().text() + as + " (" + (idx + 1) + " of " + goals.size() + ")");
             }
-            if (!b.getCustomGoalProcess().isActive() && !Core.INSTANCE.reflexes.hold()) {
-                walking = false;
-                letGo();
-                String why = io.github.mojolowjo.entropybot.aa.moves.WalkEndText.reason(forkCalc(b), lines0,
-                        io.github.mojolowjo.entropybot.baritone.BaritoneHook.lines(), io.github.mojolowjo.entropybot.baritone.BaritoneHook.lastLine());
+            if (walk.state() != GoalWalk.State.RUNNING) {
+                var end = walk.end();
+                walk = null;
+                if (end != null && end.kind() == GoalWalk.Kind.STOPPED)      // stopped from outside: no fact about the trail, the leg starts again
+                    return new Tick(State.RUNNING, who + ": by the trail to " + g.at().text() + " - its walk was stopped (" + end.why() + ")");
+                String why = end == null ? "it arrived beside it" : end.text();
                 return new Tick(State.BROKEN, t.breakAt(g, Trail.breakText(g.at().text(), leg, Jobs.fmt(Jobs.here(p)), why)));
             }
             return new Tick(State.RUNNING, who + ": by the trail to " + g.at().text() + " - walking (" + Jobs.fmt(Jobs.here(p)) + ")");

@@ -74,7 +74,7 @@ public class SearchContext {
     public boolean isSearchStart(int x, int y, int z) {
         return x == startX && y == startY && z == startZ;
     }
-    protected final double placeBlockCost; // protected because you should call the function instead
+    protected double placeBlockCost; // protected because you should call the function instead
     public final boolean allowBreak;
     public final List<Block> allowBreakAnyway;
     public final boolean allowParkour;
@@ -277,6 +277,11 @@ public class SearchContext {
 
     public void advisorSeesTheMap() {
         advisorView = null;
+    }
+
+    /** Entropy Bot 2026-12-22: the walk's own placement price (Tuning walk.placePenalty), set before the search starts. */
+    public void placeBlockCost(double ticks) {
+        placeBlockCost = ticks;
     }
 
     public double placeBucketCost() {

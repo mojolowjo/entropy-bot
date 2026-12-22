@@ -32,10 +32,8 @@ aaRuntime.waterNear	12.0
 aaRuntime.writeErrorMs	60000.0
 actionTable.budget	30000.0
 areaFacts.awayWeight	0.5
-band.askWaitS	5.0
 band.caveReachM	64.0
 band.caveSpanY	8.0
-band.columnReuseM	8.0
 band.dryLevels	4.0
 band.dryStepM	8.0
 band.facesPerBreak	3.0
@@ -230,8 +228,8 @@ debugRules.trailMax	200.0
 debugRules.trailMinutesDefault	10.0
 debugRules.trailMinutesMax	1440.0
 deposit.maxWalkSegments	30.0
-digCommands.forceBox	64.0
 dig.maxCells	64.0
+digCommands.forceBox	64.0
 discovery.caveBlocksMin	16.0
 discovery.defaultTunnelPerOre	60.0
 discovery.exploreMinutes	5.0
@@ -504,6 +502,8 @@ nav.plugTicks	40.0
 nav.plugWait	100.0
 nav.price	1.0
 nav.retries	3.0
+nav.searchFailMs	2000.0
+nav.searchMs	1000.0
 nearZone.defaultR	16.0
 nearZone.maxR	64.0
 nearZone.minR	4.0

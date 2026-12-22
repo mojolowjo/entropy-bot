@@ -192,8 +192,7 @@ public final class StepHands implements Steps.Hands {
             case Step.Collect k -> mining;
             case Step.ChopTree t -> mining;
             case Step.KelpCut k -> mining;
-            case Step.ToBand t -> bandWalking;
-            default -> false;
+            default -> false;                                    // a walk to a goal is our nav's (GoalWalk)
         };
     }
 
@@ -242,34 +241,48 @@ public final class StepHands implements Steps.Hands {
         return p == null ? null : Jobs.here(p);
     }
 
-    @Override public int[] standStart() {
-        LocalPlayer p = Minecraft.getInstance().player;
-        return p == null ? null : searchStart(Jobs.baritone(), p).cell();
+    // ---- off-baritone step 1h: the step's own walk on our nav ----
+
+    /** The running step's walk to a goal (dig down, dry column, surface, climb, the first walk to a vein); null: none. */
+    private GoalWalk goalWalk;
+
+    /** Starts the step's walk with travel's break rules; the one before it ends. */
+    private void goalWalk(LocalPlayer p, GoalWalk.Ask ask, String label) {
+        io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.guard.BreakPolicy.Intent.TRAVEL, label);
+        goalWalk = GoalWalk.start(p, ask, label);
     }
 
-    /** J6b item 14: the cell Baritone's searches start from and whether it has a floor under it. */
+    /**
+     * The step's walk was stopped from outside (another trip, a pause, Baritone took over): no failure of it. It starts again
+     * once nothing else walks; null: it was not stopped.
+     */
+    private Car.Status goalWalkStopped(LocalPlayer p, String text) {
+        if (goalWalk == null || goalWalk.state() != GoalWalk.State.ENDED || goalWalk.end().kind() != GoalWalk.Kind.STOPPED) return null;
+        if (io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE.driving()) return Car.Status.running(text + ": waiting, another walk drives (" + goalWalk.end().why() + ")");
+        goalWalk(p, goalWalk.ask(), goalWalk.label());
+        return Car.Status.running(text + ": its walk starts again (it was stopped from outside)");
+    }
+
+    @Override public int[] standStart() {
+        LocalPlayer p = Minecraft.getInstance().player;
+        return p == null ? null : searchStart(p).cell();
+    }
+
+    /** J6b item 14: the cell the searches start from and whether it has a floor under it. */
     record Start(int[] cell, boolean standable) {}
 
     /**
-     * 0.39.z78 J6b queue item 14 (run ER 07:37:48: the band leg's cell was the column of the floorless edge cell -10 61 69,
-     * the priced search stopped on its budget): the cell Baritone's searches start from - the fork's API,
-     * IPathingBehavior#searchStart (job-vein a2d4e1c8: its pathStart, the supporting block when the feet stand off an edge;
-     * rule 23 (2): one reader with the search itself) - and whether it is standable (a block with a collision shape under
-     * it). Not given (no Baritone, an older fork, no player): the feet. Loader notes: the fork's API; vanilla
-     * LocalPlayer#blockPosition, BlockState#getCollisionShape.
+     * 0.39.z78 J6b queue item 14 (run ER 07:37:48: the band leg's cell was the column of the floorless edge cell -10 61 69):
+     * the cell our searches start from (NavPricing.start: the supporting block when the feet stand off an edge) and whether it
+     * is standable (a block with a collision shape under it). Loader notes: vanilla BlockState#getCollisionShape.
      */
-    static Start searchStart(IBaritone b, LocalPlayer p) {
-        int[] cell = Jobs.here(p);
-        baritone.api.utils.BetterBlockPos s = null;
-        try {
-            s = b == null ? null : b.getPathingBehavior().searchStart();
-        } catch (LinkageError e) {
-            s = null;                                    // an older fork (no searchStart): the feet, said by the step's own line
-        }
-        if (s != null) cell = new int[]{s.x, s.y, s.z};
+    static Start searchStart(LocalPlayer p) {
+        var s = io.github.mojolowjo.entropybot.nav.drive.NavPricing.INSTANCE.start();
+        int[] cell = s == null ? Jobs.here(p) : new int[]{s.x, s.y, s.z};
         BlockPos under = new BlockPos(cell[0], cell[1] - 1, cell[2]);
         return new Start(cell, p.level().isLoaded(under) && !p.level().getBlockState(under).getCollisionShape(p.level(), under).isEmpty());
     }
+
     /** 0.39.z70: the step machine's decision lines (the re-plan's plan diff) at info level. */
     @Override public void log(String line) { LOG.info("[entropybot] steps: {}", line); }
 
@@ -302,14 +315,12 @@ public final class StepHands implements Steps.Hands {
 
     /**
      * The step waits on a clock of its own (the monitor's stall window does not run meanwhile), its words; null: none. The
-     * standing step (bounded by pathCost.firstAnswerWaitS, z76 rule 22), the band walk's priced path still computing
-     * (bounded by steps.stepMaxS), a smelt / cook whose furnace job (started by this step) is cooking - the furnace job's
+     * standing step (bounded by pathCost.firstAnswerWaitS, z76 rule 22), a smelt / cook whose furnace job (started by this step) is cooking - the furnace job's
      * own due time and its stall watch (furnaceJobs.stallMs). The game exposes no furnace progress to the client outside
      * its open menu, so the furnace job's clock is the smelt's signal (D2 risk 8), never a guess.
      */
     private String ownWait(Step s) {
         if (s instanceof Step.AwaitPaths a && stand.standing()) return "standing while the walks compute (its own bound pathCost.firstAnswerWaitS " + a.waitS() + " s; rule 22)";
-        if (s instanceof Step.ToBand && !bandWalking && bandCell != null) return "the priced path to " + Jobs.fmt(bandCell) + " is not known yet (its own bound steps.stepMaxS)";
         if (s instanceof Step.Smelt || s instanceof Step.Cook) {
             long now = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
             for (var j : c.crafting.furnaces().all())
@@ -526,10 +537,11 @@ public final class StepHands implements Steps.Hands {
 
     @Override public void cancel(String why) {
         try {
+            if (goalWalk != null) goalWalk.cancel(why);
             if (mining) {
                 IBaritone b = Jobs.baritone();
                 if (b != null && chopping) b.getChopProcess().cancel();
-                else if (b != null && veining && veinWalking) Jobs.cancel(b);     // 0.39.z78 vein: its walk to the priced spot
+                else if (veinWalking) { }                                        // its walk is the goal walk, over above
                 else if (b != null && veining) b.getVeinProcess().cancel();
                 else if (b != null) b.getMineProcess().cancel();
             }
@@ -550,10 +562,6 @@ public final class StepHands implements Steps.Hands {
                 if (b != null) Jobs.cancel(b);
             }
             if (step instanceof Step.Build || step instanceof Step.PlaceNear) io.github.mojolowjo.entropybot.aa.moves.JobHands.get().stop(why);
-            if (step instanceof Step.ToBand) {
-                IBaritone b = Jobs.baritone();
-                if (b != null) Jobs.cancel(b);
-            }
             if (step instanceof Step.Cave && caving != null) {
                 if (caving.vein != null) caving.vein.stop();
                 IBaritone b = Jobs.baritone();
@@ -563,11 +571,6 @@ public final class StepHands implements Steps.Hands {
             if (step instanceof Step.Tunnel) TunnelStep.cancel(why);   // job-tunnel
             if (step instanceof Step.ToCave && lip != null) {
                 lip = null;
-                IBaritone b = Jobs.baritone();
-                if (b != null) Jobs.cancel(b);
-            }
-            if (step instanceof Step.Climb && climbing) {
-                climbing = false;
                 IBaritone b = Jobs.baritone();
                 if (b != null) Jobs.cancel(b);
             }
@@ -623,9 +626,9 @@ public final class StepHands implements Steps.Hands {
         huntVisited = false;
         huntWalkAt = -1;
         huntWhy = null;
-        climbing = false;
+        goalWalk = null;
         bandCell = null;                        // 0.39.z65 item 3
-        bandWalking = false;
+        dryStepping = false;
         collectSpot = null;                      // 0.39.z76 send-back 2
         collectStartDist = Double.NaN;
         carGoal = null;                         // 0.39.z76 J3-mod item 0: the next step's car starts unseen
@@ -1620,55 +1623,40 @@ public final class StepHands implements Steps.Hands {
         return mine(p, blocks, ids, k.n(), "cut " + k.n() + " kelp");
     }
 
-    // ---- the climb: one Baritone goal - the feet under open sky (ReflexGoals.UnderSky); Baritone digs, pillars and walks ----
-
-    /**
-     * 0.39.z77 round fix (run BI 15:51 / 22:41: "climb: stopped at step 1 (goto -131 14 19): "goto" was deleted" - the climb
-     * ran the old climb verb's staircase as a chain of deleted owner verbs; rule 2, Baritone is the car): the climb is ONE
-     * Baritone goal, the feet and head open under open sky ({@link io.github.mojolowjo.entropybot.aa.moves.ReflexGoals.UnderSky},
-     * its heuristic pulling up toward the column's surface); Baritone picks every cell, dig, pillar and step. Done once the
-     * feet stand under open sky; Baritone's goal ending with the feet still under ground is the climb's fact (FactChange.climb,
-     * held for the order). Bounded by the step watch and the no-progress watch as every walk. Loader notes: vanilla
-     * Level#canSeeSky, heightmaps (Jobs.surfaceNoLeaves / underDepth); Baritone's custom goal process.
-     */
-    private boolean climbing;
+    // ---- the climb: one goal for our nav - the feet under open sky (GoalUnderSky); the route digs, pillars and walks ----
 
     private String climb(LocalPlayer p) {
         int[] me = Jobs.here(p);
         // EH review: done is ON THE SURFACE (the one reader: a sky-open shaft is not), only the goal is "open sky"
         int depth = io.github.mojolowjo.entropybot.aa.moves.ReflexGoals.climbDepth(Jobs.rockOverHeadKnown(p.level(), me[0], me[1], me[2]), Jobs.belowSurface(p.level(), me[0], me[1], me[2]));
         if (depth == 0) { instant = "ok: already on the surface at " + Jobs.fmt(me); return null; }
-        IBaritone b = Jobs.baritone();
-        if (b == null) return "error: climb: baritone not loaded";
         int top = Jobs.surfaceNoLeaves(p.level(), me[0], me[2]);
         // shape review 1 (rule 15): the surface not known (depth -1) - the goal still pulls up; "out" is only a known surface
         int upTo = io.github.mojolowjo.entropybot.world.SurfaceHeight.known(top) && top > me[1] ? top : me[1] + Math.max(1, depth);
-        io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.guard.BreakPolicy.Intent.TRAVEL, "climb");
         // 0.39.z77 climb (run CM 17:36-17:43): each level of the goal's heuristic is the column's own dearest dug level, so
-        // Baritone's search counts a level dug up as progress (ReflexGoals.UnderSky)
+        // Baritone's search counts a level dug up as progress (io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky)
         String[] dearest = new String[1];
         double cell = dearestClimbCell(p, me, upTo, dearest);
-        var goal = new io.github.mojolowjo.entropybot.aa.moves.ReflexGoals.UnderSky(SKY_CELLS, upTo, io.github.mojolowjo.entropybot.aa.moves.ReflexGoals.digLevelTicks(cell));
-        b.getCustomGoalProcess().setGoalAndPath(goal);
-        climbing = true;
-        LOG.info("[entropybot] steps: climb - Baritone's goal: the feet under open sky (pull up to y {}; {} over the feet at {}; a dug level priced {} ticks: {})",
+        var goal = new io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky(SKY_CELLS, upTo, io.github.mojolowjo.entropybot.aa.moves.ReflexGoals.digLevelTicks(cell));
+        goalWalk(p, GoalWalk.Ask.underSky(goal), "climb");
+        LOG.info("[entropybot] steps: climb - the goal: the feet under open sky (pull up to y {}; {} over the feet at {}; a dug level priced {} ticks: {})",
                 upTo, depth < 0 ? "the surface not known" : depth + " blocks", Jobs.fmt(me), Math.round(goal.levelTicks()), dearest[0]);
         return null;
     }
 
     /**
-     * 0.39.z77 climb: Baritone's price of the dearest cell to break in the column over the head (feet + 2 .. upTo + 1), as its
-     * search prices a break - the mining ticks with the best hotbar item (Baritone's ToolSet reads the hotbar) plus its
+     * 0.39.z77 climb: the price of the dearest cell to break in the column over the head (feet + 2 .. upTo + 1), as our
+     * search prices a break - the mining ticks with the best hotbar item (its ToolSet reads the hotbar) plus its
      * blockBreakAdditionalPenalty, times the cost hook's TRAVEL multiplier for that cell (BreakPolicy, the climb's intent);
-     * open, fluid, unbreakable and refused cells are left out (Baritone goes round them). {@code said[0]}: the words for the
+     * open, fluid, unbreakable and refused cells are left out (the route goes round them). {@code said[0]}: the words for the
      * log line. 0: no such cell. Loader notes: vanilla BlockState#getCollisionShape / getDestroySpeed, Inventory hotbar
-     * slots (getSelectionSize), GameTimesLive (ItemStack#getDestroySpeed); Baritone's Settings.
+     * slots (getSelectionSize), GameTimesLive (ItemStack#getDestroySpeed).
      */
     private static double dearestClimbCell(LocalPlayer p, int[] me, int upTo, String[] said) {
         var lv = p.level();
         var pr = io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE;
         String dim = io.github.mojolowjo.entropybot.guard.Guard.dimOf(lv);
-        double penalty = baritone.api.BaritoneAPI.getSettings().blockBreakAdditionalPenalty.value;
+        double penalty = io.github.mojolowjo.entropybot.nav.config.NavConfig.defaults().breaking().blockBreakAdditionalPenalty();
         java.util.Map<net.minecraft.world.level.block.state.BlockState, Double> ticksOf = new java.util.HashMap<>();
         double dearest = 0;
         said[0] = "no solid cell over the feet";
@@ -1704,21 +1692,22 @@ public final class StepHands implements Steps.Hands {
         if (instant != null) return Car.Status.done(instant);
         int[] me = Jobs.here(p);
         int depth = io.github.mojolowjo.entropybot.aa.moves.ReflexGoals.climbDepth(Jobs.rockOverHeadKnown(p.level(), me[0], me[1], me[2]), Jobs.belowSurface(p.level(), me[0], me[1], me[2]));
-        IBaritone b = Jobs.baritone();
-        if (b == null) { climbing = false; return Car.Status.failed("climb: baritone not loaded"); }
-        String end = io.github.mojolowjo.entropybot.aa.moves.ReflexGoals.climbEnd(depth, b.getCustomGoalProcess().isActive() || Core.INSTANCE.reflexes.hold(), Jobs.fmt(me));
+        boolean active = goalWalk != null && goalWalk.state() == GoalWalk.State.RUNNING;
+        String end = io.github.mojolowjo.entropybot.aa.moves.ReflexGoals.climbEnd(depth, active, Jobs.fmt(me));
         if (end == null) return Car.Status.running("climbing: y " + me[1] + ", " + (depth < 0 ? "the surface not known" : depth + " blocks over the feet"));
-        climbing = false;
         if (end.startsWith("ok")) {
-            Jobs.cancel(b);
+            if (goalWalk != null) goalWalk.cancel("on the surface");
             return Car.Status.done(end);
         }
+        Car.Status again = goalWalkStopped(p, "climbing");
+        if (again != null) return again;
+        if (goalWalk != null && goalWalk.end() != null) end += " (" + goalWalk.end().text() + ")";
         io.github.mojolowjo.entropybot.aa.moves.FactChange.climb(end);     // 0.39.z77 answers (2): the climb's own fact
         return Car.Status.failed("climb: " + end);
     }
 
-    /** The client level as the climb's goal reads it (Baritone calls it from its path thread, as the reflex goals' cells). */
-    private static final io.github.mojolowjo.entropybot.aa.moves.ReflexGoals.SkyCells SKY_CELLS = new io.github.mojolowjo.entropybot.aa.moves.ReflexGoals.SkyCells() {
+    /** The client level as the climb's goal reads it (called from the search's thread). */
+    private static final io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky.Cells SKY_CELLS = new io.github.mojolowjo.entropybot.nav.search.goals.GoalUnderSky.Cells() {
         @Override public boolean open(int x, int y, int z) {
             var lv = net.minecraft.client.Minecraft.getInstance().level;
             if (lv == null) return false;
@@ -1883,8 +1872,8 @@ public final class StepHands implements Steps.Hands {
     private Car.Status walkStatus(Step.Walk w) {
         Car.Status st = requestStatus();
         // job-walkend (run JBD 09:22:47: "goto -129 63 -26 near 1: couldn't get there (goal is walled in ...)" from the bot's own
-        // 1x1 shaft at y 61): from inside its shaft a walled-in goal is a dig, not a walk - once per walk step, the same cell
-        // asked of Baritone with breaks allowed (the ordinary dig lease, setGoalAndPath on a GoalBlock), said once
+        // 1x1 shaft at y 61): from inside its shaft a walled-in goal is a dig, not a walk - once per walk step, into the very cell
+        // (our nav breaks its way), said once
         if (st.state() == Car.State.FAILED && shaftDug != w) {
             LocalPlayer p = Minecraft.getInstance().player;
             int[] me = p == null ? null : Jobs.here(p);
@@ -1892,18 +1881,12 @@ public final class StepHands implements Steps.Hands {
             int hole = me == null ? 0 : Jobs.holeDepth(p.level(), me[0], me[1], me[2]);
             if (WalkEnd.shaftDig(st.why(), rock, hole)) {
                 shaftDug = w;
-                LOG.info("[entropybot] walk {}: the goal is walled in and I am in my shaft (rock over head {}, hole {}) - asking Baritone to dig to it (breaks allowed)", w.text(), rock, hole);
+                LOG.info("[entropybot] walk {}: the goal is walled in and I am in my shaft (rock over head {}, hole {}) - digging to it", w.text(), rock, hole);
                 instant = null;
                 req = null;
                 String r = follow(w.text() + " (dig)", () -> c.stepJob(w.text() + " (dig)", () -> c.walkNearTo(p, w.x(), w.y(), w.z())));
                 if (r == null && c.jobs.running() && "travel".equals(c.jobs.job.type)) {
                     walkJob = c.jobs.job;
-                    IBaritone b = Jobs.baritone();
-                    if (b != null) {
-                        baritone.api.pathing.goals.Goal g = new baritone.api.pathing.goals.GoalBlock(w.x(), w.y(), w.z());
-                        b.getCustomGoalProcess().setGoalAndPath(g);
-                        walkJob.goalObj = g;
-                    }
                     return Car.Status.running(w.text() + " (digging to it from the shaft)");
                 }
                 if (r != null) return Car.Status.failed(st.why() + "; the dig to it from the shaft did not start: " + r);
@@ -1955,28 +1938,16 @@ public final class StepHands implements Steps.Hands {
     private String toSurface(LocalPlayer p, Step.ToSurface t) {
         int[] me = Jobs.here(p);
         instant = null;
-        surfaceTicks = 0;
-        surfaceLines0 = io.github.mojolowjo.entropybot.baritone.BaritoneHook.lines();   // job-surface: Baritone's lines since the start
         if (me[0] == t.x() && me[1] == t.y() && me[2] == t.z()) { instant = "ok: already at the surface cell " + Jobs.fmt(me); return null; }   // run EI: the target reached, never a fact re-read
-        IBaritone b = Jobs.baritone();
-        if (b == null) return "error: " + surfaceRefused(t, "the walk up did not start: baritone not loaded");
-        // FN fix (run FN 20:23-20:44: "up to the surface at 55 53 3 ... arrived near 56 53 3" 686 times - the travel job's
-        // GoalGetToBlock is met BESIDE the cell, the bot stayed under a 9-block overhang and the explore said "under ground" each
-        // time): the walk up is an INTO walk - the feet end IN the cell (LivePathPrice.walkInto, the band walk's; NeedChain
-        // priced that very goal, rule 18); Baritone walks and picks the path (rule 2)
+        // FN fix (run FN 20:23-20:44: "arrived near 56 53 3" 686 times, the bot stayed under a 9-block overhang): the walk up is
+        // an INTO walk - the feet end IN the cell, the very goal NeedChain priced (rule 18)
         surfaceTrail = null;
         surfaceTrailTried = false;
         if (surfaceByTrail(p, t, null)) return null;        // D4 pass two: the trail home as a way up, priced against the fresh search
-        io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.guard.BreakPolicy.Intent.TRAVEL, "to the surface");
-        LivePathPrice.walkInto(b, new BlockPos(t.x(), t.y(), t.z()));
-        LOG.info("[entropybot] steps: {} - Baritone's walk into the cell (the feet end on it, never beside it)", t.text());
+        goalWalk(p, GoalWalk.Ask.into(new BlockPos(t.x(), t.y(), t.z())), "to the surface");
         return null;
     }
 
-    /** FN fix: the walk up's ticks since its start (Baritone's process is active from its next tick; structural). */
-    private int surfaceTicks;
-    /** job-surface: Baritone's line count when the walk up started (its end's reason reads the lines since). */
-    private long surfaceLines0;
     /** D4 pass two: the walk up by the trail (null: none), and whether the trail was taken already for this walk up. */
     private TrailRuntime.Walker surfaceTrail;
     private boolean surfaceTrailTried;
@@ -2012,49 +1983,35 @@ public final class StepHands implements Steps.Hands {
     private Car.Status toSurfaceStatus(LocalPlayer p, Step.ToSurface t) {
         if (instant != null) return Car.Status.done(instant);
         // 0.39.z78 J6b run EI (the manager's fix; 01:07:44.919 "on the surface at 9 64 4" mid-path, the walk's own cut at 9 65 3
-        // fooling the re-read): the walk up ends ONLY when the feet stand on its target cell, or Baritone's walk ends short (the
+        // fooling the re-read): the walk up ends ONLY when the feet stand on its target cell, or the walk ends short (the
         // walk up's fact, held for the order); never on a "below the surface" fact re-read mid-path
         int[] me = Jobs.here(p);
-        IBaritone b = Jobs.baritone();
         if (me[0] == t.x() && me[1] == t.y() && me[2] == t.z()) {
-            if (b != null) Jobs.cancel(b);
+            if (surfaceTrail != null) surfaceTrail.cancel();
+            if (goalWalk != null) goalWalk.cancel("at the surface cell");
             LOG.info("[entropybot] steps: {} - at the surface cell (feet {})", t.text(), Jobs.fmt(me));
             return Car.Status.done("ok: at the surface cell " + Jobs.fmt(me));
         }
-        if (b == null) return Car.Status.failed(surfaceRefused(t, "baritone not loaded"));
         if (surfaceTrail != null) {
             var r = surfaceTrail.tick(p);
             if (r.state() == TrailRuntime.Walker.State.RUNNING) return Car.Status.running(t.text() + ": " + r.line());
             surfaceTrail = null;
             if (r.state() == TrailRuntime.Walker.State.BROKEN) LOG.info("[entropybot] steps: {} - {} - the walk into the cell from here", t.text(), r.line());
-            io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.guard.BreakPolicy.Intent.TRAVEL, "to the surface");
-            LivePathPrice.walkInto(b, new BlockPos(t.x(), t.y(), t.z()));
-            surfaceTicks = 0;
-            LOG.info("[entropybot] steps: {} - Baritone's walk into the cell (the feet end on it, never beside it)", t.text());
+            goalWalk(p, GoalWalk.Ask.into(new BlockPos(t.x(), t.y(), t.z())), "to the surface");
             return Car.Status.running(t.text() + ": walking into " + t.x() + " " + t.y() + " " + t.z() + " (feet " + Jobs.fmt(me) + ")");
         }
-        surfaceTicks++;
-        if (b.getCustomGoalProcess().isActive() || Core.INSTANCE.reflexes.hold() || surfaceTicks <= 1) {   // structural: the process is active from the tick after its start
+        if (goalWalk != null && goalWalk.state() == GoalWalk.State.RUNNING)
             return Car.Status.running(t.text() + ": walking into " + t.x() + " " + t.y() + " " + t.z() + " (feet " + Jobs.fmt(me) + ")");
-        }
-        // J6b item 14 (rule 15): only an exhausted graph is "no path"; a budget or other stop is "not known" - either way this
-        // cell is out for the order and the next price takes another cell or the climb
-        // job-surface (run JAL: "(stop unknown)"; rule 7): the fork's path end and Baritone's last line since the start
-        io.github.mojolowjo.entropybot.aa.moves.WalkEndText.Calc calc;
-        try {
-            var wc = b.getCustomGoalProcess().lastCalc();
-            calc = wc == null ? io.github.mojolowjo.entropybot.aa.moves.WalkEndText.Calc.NONE
-                    : new io.github.mojolowjo.entropybot.aa.moves.WalkEndText.Calc(true, wc.exhausted(), wc.budget(), String.valueOf(wc.stop()));
-        } catch (LinkageError e) {
-            calc = io.github.mojolowjo.entropybot.aa.moves.WalkEndText.Calc.NONE;   // an older fork: Baritone's line alone
-        }
+        Car.Status again = goalWalkStopped(p, t.text());
+        if (again != null) return again;
+        // J6b item 14 (rule 15): "no way" and "not known" are said apart; either way this cell is out for the order and the next
+        // price takes another cell or the climb
+        String end = goalWalk == null ? "did not start" : goalWalk.end() == null ? "arrived beside it at " + Jobs.fmt(me) : "ended: " + goalWalk.end().text();
         // D4 pass two: the direct walk ended short (run JAL 01:44:06): the trail, if whole, against no path
         if (surfaceByTrail(p, t, io.github.mojolowjo.entropybot.aa.PathPrice.Kind.UNREACHABLE)) {
-            LOG.info("[entropybot] steps: {} - the walk into the cell ended short at {} ({}) - up by the trail", t.text(), Jobs.fmt(me), calc);
+            LOG.info("[entropybot] steps: {} - the walk into the cell {} - up by the trail", t.text(), end);
             return Car.Status.running(t.text() + ": up by the trail");
         }
-        String end = io.github.mojolowjo.entropybot.aa.moves.WalkEndText.of(Jobs.fmt(me), false, calc, surfaceLines0,
-                io.github.mojolowjo.entropybot.baritone.BaritoneHook.lines(), io.github.mojolowjo.entropybot.baritone.BaritoneHook.lastLine());
         return Car.Status.failed(surfaceRefused(t, "the walk up " + end));
     }
     private String surfaceRefused(Step.ToSurface t, String why0) {
@@ -2402,9 +2359,9 @@ public final class StepHands implements Steps.Hands {
                 // 0.39.z78 vein: the vein takes no spot and targets only blocks in view - the priced spot's walk first, on the
                 // goal the chain priced (LivePathPrice.walkGoal: the kept priced path when the bot still stands at its start)
                 BlockPos spot = collectSpot == null || collectSpot.at() == null ? null : new BlockPos(collectSpot.at()[0], collectSpot.at()[1], collectSpot.at()[2]);
-                if (spot != null && !LivePathPrice.goal(spot).isInGoal(p.blockPosition())) {
+                if (spot != null && !beside(spot, p)) {
                     veinWalking = true;
-                    LivePathPrice.walkGoal(b, spot);
+                    goalWalk(p, GoalWalk.Ask.beside(spot), what);
                     LOG.info("[entropybot] steps: {} - the walk to the priced spot {} first (Baritone's vein takes only blocks in view)", what, collectSpot.spot());
                 } else {
                     String end = startVein(b, filter, target, here, what);
@@ -2635,12 +2592,14 @@ public final class StepHands implements Steps.Hands {
     private Car.Status veinStatus(LocalPlayer p, IBaritone b, int got) {
         int[] here = Jobs.here(p);
         if (veinWalking) {
-            if (b.getCustomGoalProcess().isActive() || b.getPathingBehavior().getInProgress().isPresent() || Core.INSTANCE.reflexes.hold())
+            if (goalWalk != null && goalWalk.state() == GoalWalk.State.RUNNING)
                 return Car.Status.running(miningWhat + ": walking to the priced spot " + collectSpot.spot() + " (" + Math.round(collectSpot.dist(here)) + " m) for Baritone's vein");
+            Car.Status again = goalWalkStopped(p, miningWhat);
+            if (again != null) return again;
             veinWalking = false;
             BlockPos spot = new BlockPos(collectSpot.at()[0], collectSpot.at()[1], collectSpot.at()[2]);
             var vw = veinBlocks.isEmpty() ? null : veinWorld(p);
-            if (!LivePathPrice.goal(spot).isInGoal(p.blockPosition())) {
+            if (!beside(spot, p)) {
                 // todo 11 addendum 1 (rerun C 05:27:45: the walk ended at -17 22 -63, 2 m from the priced -16 23 -62 and out of
                 // its goal, and the vein of 29 was held): near the vein, the vein starts from here; else a round that gained 0
                 if (io.github.mojolowjo.entropybot.aa.moves.CollectHand.nearVein(collectSpot, here, vw)) {
@@ -2650,13 +2609,14 @@ public final class StepHands implements Steps.Hands {
                     var sg = io.github.mojolowjo.entropybot.sense.ChunkPass.INSTANCE.sightings();
                     String dim = Storage.dim();
                     String why = io.github.mojolowjo.entropybot.aa.moves.CollectHand.veinWalkEnd(collectSpot, here, miningWhat,
-                            io.github.mojolowjo.entropybot.baritone.BaritoneHook.lastCalc(), vw,
+                            goalWalk == null || goalWalk.end() == null ? null : goalWalk.end().text(), vw,
                             sg == null ? null : (x, y, z, m) -> sg.markCovered(dim, x, y, z, m), io.github.mojolowjo.entropybot.aa.moves.VeinRounds.LIVE);
                     LOG.info("[entropybot] steps: {}", why);
                     endMining();
                     return Car.Status.failed(why);
                 }
             }
+            io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.guard.BreakPolicy.Intent.MINE, "steps");
             String end = startVein(b, mineFilter, mineDrops0 + want, here, miningWhat);
             if (end != null) return Car.Status.failed(end);
             LOG.info("[entropybot] steps: {} - at the priced spot {}: Baritone's vein on what is in view", miningWhat, collectSpot.spot());
@@ -2682,6 +2642,12 @@ public final class StepHands implements Steps.Hands {
         String none = io.github.mojolowjo.entropybot.aa.moves.CollectHand.veinNoneInView(collectSpot, end, here, what, got, want);
         if (none != null) return Car.Status.failed(none);
         return ChopEnd.of(miningWhat, got, want, end, mineSource, mineFrom, dropsGot(p));
+    }
+
+    /** The feet stand by the block at {@code spot}: the end of a walk to stand by it. */
+    static boolean beside(BlockPos spot, LocalPlayer p) {
+        BlockPos f = p.blockPosition();
+        return new io.github.mojolowjo.entropybot.nav.search.goals.GoalGetToBlock(spot).isInGoal(f.getX(), f.getY(), f.getZ());
     }
 
     // ---- build: the builder leg ----
@@ -2808,53 +2774,37 @@ public final class StepHands implements Steps.Hands {
         return Car.Status.running(r.why());
     }
 
-    // ---- to a height band: one Baritone goal (GoalYLevel to the nearest Y of the band); done once the feet are in it ----
+    // ---- to a height band: our nav walks and digs to its nearest level, in whatever column is cheapest ----
 
     /**
-     * 0.39.z65 item 3 (run V 07:05:35: "to y 5..31: Baritone's goal ended at y 62 (no path into the band)"): the band is
-     * reached by Baritone's priced path to the cell of the feet's column at the band's nearest Y (as the strip's first leg,
-     * ToStrip) - the fork steers a priced goal's searches (DigDownGoal below, z63 ClimbGoal above), which a plain
-     * GoalYLevel never got (it has no one goal position). Asked when the step starts, walked once its complete path is known
-     * (rule 18); computing / chunks not loaded: the step waits - bounded by the step watch (Steps: steps.stepMaxS, past it
-     * the ToBand step's timeout is its band's source fact and the order re-plans; and the no-progress watch,
-     * jobPort.noProgressMs) - never an open wait; no path: the band fact as before.
+     * The column the leg's counts and words read: the start's, from its cell down to the level (never the goal: any column of the
+     * level will do, off-baritone step 1).
      */
     private int[] bandCell;
-    private boolean bandWalking;
 
     private String toBand(LocalPlayer p, Step.ToBand t) {
         int[] me = Jobs.here(p);
         int y = me[1];
         int prevSegBroken = bandCell == null ? 0 : segBroken(p);       // job-tunnel2: the last segment's own blocks, read before its cell goes
         bandCell = null;
-        bandWalking = false;
-        bandDirect = false;
         digFrom = me.clone();
         if (t.until() != null) {
             String seen = baseUnderFeet(p, t);
             if (seen != null) { instant = "ok: " + seen; return null; }
         } else if (y >= t.minY() && y <= t.maxY()) { instant = "ok: already at y " + y + " (band " + t.minY() + ".." + t.maxY() + ")"; return null; }
-        IBaritone b = Jobs.baritone();
-        if (b == null) return "error: baritone not loaded";
-        // J6b queue item 14 (run ER: the floorless edge cell -10 61 69): the leg's column is the cell Baritone's searches start
-        // from (its pathStart: the supporting block off an edge), standable or said
-        Start st = searchStart(b, p);
+        // J6b queue item 14 (run ER: the floorless edge cell -10 61 69): the leg's column is the cell the searches start from
+        // (the supporting block off an edge), standable or said
+        Start st = searchStart(p);
         // job-digpace (run JAT): a wet start (afloat, no floor, fluid in the first band.dryLevels cells) steps to a dry cell first
-        // job-dig3 (run JAV 06:00:54): the reused column's own top is read too - every start of the dig leg is dry first
-        int[] reuseCol = y > t.target(st.cell()[1]) ? io.github.mojolowjo.entropybot.aa.moves.BandDirect.reuse(LivePathPrice.INSTANCE.landedInto(), st.cell(),
-                t.target(st.cell()[1]), Tuning.get("band.columnReuseM")) : null;
-        if (reuseCol != null && io.github.mojolowjo.entropybot.aa.moves.BandHold.held(reuseCol[0], reuseCol[1], reuseCol[2])) reuseCol = null;
-        boolean dry = io.github.mojolowjo.entropybot.aa.moves.BandDirect.startDry(st.standable(), p.isInWater(), fluidDown(p, st.cell()),
-                reuseCol == null ? null : fluidDown(p, new int[]{reuseCol[0], st.cell()[1], reuseCol[2]}));
+        boolean dry = io.github.mojolowjo.entropybot.aa.moves.BandDry.dry(st.standable(), p.isInWater(), fluidDown(p, st.cell()));
         if (!dry && !dryTried && y > t.target(y)) {
             dryTried = true;
-            java.util.List<baritone.api.pathing.goals.Goal> cells = dryCells(p, st.cell());
+            java.util.List<BlockPos> cells = dryCells(p, st.cell());
             var act = io.github.mojolowjo.entropybot.aa.moves.BandDry.act(false, cells.size());
             if (act == io.github.mojolowjo.entropybot.aa.moves.BandDry.Act.STEP_DRY) {
                 LOG.info("[entropybot] steps: {} - {}", t.text(), io.github.mojolowjo.entropybot.aa.moves.BandDry.stepWhy(st.cell(), cells.size()));
-                io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.guard.BreakPolicy.Intent.TRAVEL, "to a dry column");
-                b.getCustomGoalProcess().setGoalAndPath(new baritone.api.pathing.goals.GoalComposite(cells.toArray(new baritone.api.pathing.goals.Goal[0])));
-                drySteppingMs = System.currentTimeMillis();
+                goalWalk(p, GoalWalk.Ask.anyOf(cells), "to a dry column");
+                dryStepping = true;
                 return null;
             }
             // the owner's yes 2026-11-21 ("no dig-down from a wet start"): the base block's dig ends here with the place's
@@ -2865,31 +2815,22 @@ public final class StepHands implements Steps.Hands {
         } else if (!dry && t.until() != null && y > t.target(y)) {
             return wetStart(t, st, "the walk to a dry column ended on a wet one");
         }
-        drySteppingMs = 0;
+        dryStepping = false;
         bandStart = st;
         bandCell = new int[]{st.cell()[0], t.target(st.cell()[1]), st.cell()[2]};
         if (t.until() != null) digFrom = st.cell().clone();
         bandMs0 = io.github.mojolowjo.entropybot.aa.brain.GameClock.ms();
-        bandWallMs0 = System.currentTimeMillis();
-        bandLines0 = io.github.mojolowjo.entropybot.baritone.BaritoneHook.lines();
         bandSolid0 = solidYs(p, bandCell[0], bandCell[2], st.cell()[1] - 1, bandCell[1]);
         bandLeg = io.github.mojolowjo.entropybot.aa.moves.BandLegCount.start(bandLeg, prevSegBroken, st.cell()[1], bandCell[1], bandMs0, Tuning.get("band.legCarryS"));
         if (bandLeg.fromY() != st.cell()[1]) LOG.info("[entropybot] steps: {} - the leg counts on from its first start at y {} ({} blocks broken before this segment; band.legCarryS)", t.text(), bandLeg.fromY(), bandLeg.broken());
-        // job-dig2 (run JAU): a landed dig price of a column near the feet is reused - that column is dug, no new ask
-        if (y > bandCell[1]) {
-            int[] col = reuseCol;                    // job-dig3: read before the dry check; a held column is never reused
-            if (col != null && col[1] == bandCell[1]) {
-                LOG.info("[entropybot] steps: {} - {}", t.text(), io.github.mojolowjo.entropybot.aa.moves.BandDirect.reuseWords(col,
-                        io.github.mojolowjo.entropybot.aa.moves.BandDirect.horiz(col, st.cell())));
-                bandCell = col;
-                bandSolid0 = solidYs(p, bandCell[0], bandCell[2], st.cell()[1] - 1, bandCell[1]);
-                bandDirect(b, t, "a landed price of a column near the feet; Baritone's own path to it");
-                return null;
-            }
-        }
-        LOG.info("[entropybot] steps: {} - Baritone's priced path to {} (the band's nearest Y under the search's start {}{}; walked once its path is known)", t.text(), Jobs.fmt(bandCell),
-                Jobs.fmt(st.cell()), st.standable() ? "" : " - it has no floor: a no-path from it is not known, never the band's fact");
+        startBandWalk(p, t);
         return null;
+    }
+
+    /** The walk to the band's nearest level; a dig for a base block goes down to its cap. The price's kept path is walked when there is one. */
+    private void startBandWalk(LocalPlayer p, Step.ToBand t) {
+        int ty = bandCell[1];
+        goalWalk(p, t.until() != null ? GoalWalk.Ask.level(ty, ty, ty) : GoalWalk.Ask.level(t.minY(), t.maxY(), ty), t.text());
     }
 
     /** The owner's yes 2026-11-21: the base block's dig does not start from a wet cell - its place's fact, the failed start's words. */
@@ -2897,31 +2838,12 @@ public final class StepHands implements Steps.Hands {
         String w = "the start " + Jobs.fmt(st.cell()) + " is wet (in water, no floor, or a fluid under it) and " + why + ": no dig down from a wet start";
         LOG.info("[entropybot] steps: {} - {}", t.text(), w);
         io.github.mojolowjo.entropybot.aa.moves.FactChange.digDown(w);
-        drySteppingMs = 0;
+        dryStepping = false;
         return "error: " + w;
     }
 
-    /** job-dig2: the leg digs on Baritone's own search (no price asked; the band price stands). */
-    private boolean bandDirect;
-
-    /**
-     * job-dig2 (run JAU): the dig goal handed to Baritone directly - GoalBlock at the band cell, the TRAVEL lease, Baritone's
-     * own search with its planAhead partial paths (no price ask, no 2000 ms timeout); the band price stays the leg's price.
-     */
-    private void bandDirect(IBaritone b, Step.ToBand t, String why) {
-        io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.aa.moves.BandLeg.INTENT, "to band");
-        // job-dig3 (run JAV 06:10:30, 100+ silent ends at the start): a plain setGoalAndPath never reaches the fork's
-        // PricedPath.searchGoal swap (bs-vein PricedPath.java:1497, set only by IPricedPath.walk), so Baritone searched the bare
-        // GoalBlock 49 levels down and its budget stopped with the best node at the feet. The priced walk steers it (DigDownGoal).
-        // job-steermod: walk(goal, steerDig) so a timed-out or never-landed ask still digs steered (fallback walkInto)
-        LivePathPrice.walkIntoSteered(b, new BlockPos(bandCell[0], bandCell[1], bandCell[2]));
-        bandWalking = true;
-        bandDirect = true;
-        LOG.info("[entropybot] steps: {} - {}", t.text(), io.github.mojolowjo.entropybot.aa.moves.BandDirect.words(bandCell[1], why));
-    }
-
-    /** job-digpace: the dry step's start (System ms; 0 = not stepping) and whether this leg tried it (once per leg). */
-    private long drySteppingMs;
+    /** job-digpace: the leg walks to a dry column first, and whether it tried that (once per leg). */
+    private boolean dryStepping;
     private boolean dryTried;
 
     static {
@@ -2944,10 +2866,10 @@ public final class StepHands implements Steps.Hands {
 
     /**
      * job-digpace: the dry standable cells within band.dryStepM of {@code c} (feet and head cells free of blocks and fluid, a
-     * floor, a dry column under it), as Baritone GoalBlocks - one goal of them all, Baritone's search picks which it reaches.
+     * floor, a dry column under it): the search picks which it reaches.
      */
-    private static java.util.List<baritone.api.pathing.goals.Goal> dryCells(LocalPlayer p, int[] c) {
-        java.util.List<baritone.api.pathing.goals.Goal> out = new java.util.ArrayList<>();
+    private static java.util.List<BlockPos> dryCells(LocalPlayer p, int[] c) {
+        java.util.List<BlockPos> out = new java.util.ArrayList<>();
         int r = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("band.dryStepM");
         int dy = io.github.mojolowjo.entropybot.aa.brain.Tuning.i("band.dryLevels");
         for (int x = c[0] - r; x <= c[0] + r; x++) for (int z = c[2] - r; z <= c[2] + r; z++) for (int y = c[1] - dy; y <= c[1] + dy; y++) {
@@ -2960,7 +2882,7 @@ public final class StepHands implements Steps.Hands {
             if (p.level().getBlockState(under).getCollisionShape(p.level(), under).isEmpty()) continue;
             int[] cell = {x, y, z};
             if (!io.github.mojolowjo.entropybot.aa.moves.BandDry.dry(true, false, fluidDown(p, cell))) continue;
-            out.add(new baritone.api.pathing.goals.GoalBlock(x, y, z));
+            out.add(feet);
         }
         return out;
     }
@@ -2986,147 +2908,87 @@ public final class StepHands implements Steps.Hands {
     private Car.Status toBandStatus(LocalPlayer p, Step.ToBand t) {
         if (instant != null) return Car.Status.done(instant);
         int y = Jobs.here(p)[1];
-        IBaritone b = Jobs.baritone();
         if (t.until() != null) {
             // run EP: done on the OBSERVED base block under the feet; the cap reached without it: the named fact
             String seen = baseUnderFeet(p, t);
             if (seen != null) {
-                if (b != null) Jobs.cancel(b);
+                if (goalWalk != null) goalWalk.cancel(seen);
                 return Car.Status.done("ok: " + seen);
             }
             if (y <= t.minY()) {
                 int[] from = digFrom == null ? Jobs.here(p) : digFrom;
                 String why = t.capFact(from);
-                if (b != null) Jobs.cancel(b);
+                if (goalWalk != null) goalWalk.cancel(why);
                 io.github.mojolowjo.entropybot.aa.moves.FactChange.digDown(why);     // the order re-plans without a dig down near here
                 return Car.Status.failed(t.text() + ": " + why);
             }
         } else if (y >= t.minY() && y <= t.maxY()) {
-            if (b != null) Jobs.cancel(b);
+            if (goalWalk != null) goalWalk.cancel("in the band at y " + y);
             return Car.Status.done("ok: " + bandReached(p, t, y));
         }
-        if (b == null) return Car.Status.failed("baritone not loaded");
-        if (drySteppingMs > 0) {
+        boolean walks = goalWalk != null && goalWalk.state() == GoalWalk.State.RUNNING;
+        if (dryStepping) {
             // job-digpace: the walk to a dry column; its end (reached or not) starts the dig from where the feet are
-            if (b.getCustomGoalProcess().isActive() || Core.INSTANCE.reflexes.hold()) return Car.Status.running(t.text() + ": walking to a dry column first");
+            if (walks) return Car.Status.running(t.text() + ": walking to a dry column first");
+            Car.Status again = goalWalkStopped(p, t.text());
+            if (again != null) return again;
             String err = toBand(p, t);
             if (err != null) return Car.Status.failed(t.text() + ": " + err);
             if (instant != null) return Car.Status.done(instant);
             return Car.Status.running(t.text() + ": digging from the dry column " + Jobs.fmt(Jobs.here(p)));
         }
-        if (bandWalking && bandStart != null && bandStart.standable() && p.isInWater() && y < bandStart.cell()[1]) {
+        if (walks && bandStart != null && bandStart.standable() && p.isInWater() && y < bandStart.cell()[1]) {
             // job-digpace: the column turned wet mid-dig; the water cause is named, the band way's side-step takes over
-            Jobs.cancel(b);
+            goalWalk.cancel("water came into the column");
             String why = bandStopped(p, t, "water came into the column mid-dig");
             // tester run 10: the base block's dig holds the PLACE (its band's Y moves with the feet); a band walk its band
             if (t.until() != null) io.github.mojolowjo.entropybot.aa.moves.FactChange.digDown(why);
             else io.github.mojolowjo.entropybot.aa.moves.FactChange.band(t.minY(), t.maxY(), why);
             return Car.Status.failed(t.text() + ": " + why);
         }
-        if (!bandWalking && bandCell != null) {
-            io.github.mojolowjo.entropybot.aa.PathPrice.Answer a = LivePathPrice.INSTANCE.priceInto(bandCell[0], bandCell[1], bandCell[2], Math.abs(y - bandCell[1]));   // z76 send-back 2: the feet IN the band
-            // J6b queue item 14 (the manager's ER ruling, rule 15): a budget stop / an estimate is NOT KNOWN, never "no path";
-            // only a complete search's no-path from a standable start is the band's fact (BandLeg)
-            Start st = bandStart != null ? bandStart : searchStart(b, p);
-            var next = io.github.mojolowjo.entropybot.aa.moves.BandLeg.of(a, st.cell(), st.standable());
-            // job-dig2 (run JAU): not known, or still computing past band.askWaitS - Baritone digs on its own path, never an end
-            if (io.github.mojolowjo.entropybot.aa.moves.BandDirect.handOver(next.act(), System.currentTimeMillis() - bandWallMs0, Tuning.get("band.askWaitS"))   /* wall clock: the wait is for a background search's real compute */) {
-                bandDirect(b, t, next.why());
-                return Car.Status.running(t.text() + ": digging on Baritone's own path to " + Jobs.fmt(bandCell) + " (the price not known yet)");
-            }
-            switch (next.act()) {
-                case WALK -> {
-                    io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.aa.moves.BandLeg.INTENT, "to band");
-                    LivePathPrice.walkInto(b, new BlockPos(bandCell[0], bandCell[1], bandCell[2]));   // z76 send-back 2 (run AN: ended at y 57 over 56..56)
-                    bandWalking = true;
-                    return Car.Status.running(t.text() + ": " + next.why() + " to " + Jobs.fmt(bandCell));
-                }
-                case WAIT -> {
-                    return Car.Status.running(t.text() + ": the path to " + Jobs.fmt(bandCell) + " is " + next.why());
-                }
-                case FACT -> {
-                    String why = bandStopped(p, t, next.why());               // job-band2: depth, cause, column
-                    io.github.mojolowjo.entropybot.aa.moves.FactChange.band(t.minY(), t.maxY(), why);     // 0.39.z42: a fact change, the order re-plans
-                    return Car.Status.failed(t.text() + ": " + why);
-                }
-                default -> {
-                    io.github.mojolowjo.entropybot.aa.moves.FactChange.bandNotKnown(t.minY(), t.maxY(), next.why());   // re-plans, nothing held
-                    return Car.Status.failed(t.text() + ": " + next.why());
-                }
-            }
+        if (walks) {
+            bandProbe(p, t, y);
+            return Car.Status.running(t.text() + ": at y " + y);
         }
-        if (!b.getCustomGoalProcess().isActive() && !Core.INSTANCE.reflexes.hold()) {
-            // J6b item 14: the walk's own end is the band's fact only from a standable start; else not known (rule 15)
-            Start st = bandStart != null ? bandStart : searchStart(b, p);
-            // J6b (job-vein a2d4e1c8): the walk's own last calc decides - only an exhausted graph is "no path"
-            baritone.api.process.ICustomGoalProcess.WalkCalc wc;
-            try {
-                wc = b.getCustomGoalProcess().lastCalc();
-            } catch (LinkageError e) {
-                wc = null;                               // an older fork: the stop is not known
-            }
-            String nk = io.github.mojolowjo.entropybot.aa.moves.BandLeg.walkEnd(wc == null ? null : wc.exhausted(), st.cell(), st.standable(), y);
-            if (nk != null && !bandDirect && bandCell != null) {
-                // job-dig2 (run JAU 05:38:42): the priced walk's own search ran out - Baritone digs on, never an end
-                bandDirect(b, t, nk);
-                return Car.Status.running(t.text() + ": digging on Baritone's own path to " + Jobs.fmt(bandCell) + " (the price not known yet)");
-            }
-            if (nk != null && bandCell != null) {
-                // job-dig3 (rule 15): a not-known end repeating at one column is a fact about that column - held, side-step
-                int tries = Tuning.i("band.notKnownTries");
-                double win = Tuning.get("band.notKnownWindowS");
-                if (io.github.mojolowjo.entropybot.aa.moves.BandHold.notKnown(bandCell[0], bandCell[1], bandCell[2], io.github.mojolowjo.entropybot.aa.brain.GameClock.ms(), tries, win)) {
-                    String why = io.github.mojolowjo.entropybot.aa.moves.BandHold.words(bandCell[0], bandCell[2], tries, win);
-                    LOG.info("[entropybot] steps: {} - {}", t.text(), why);
-                    io.github.mojolowjo.entropybot.aa.moves.FactChange.band(t.minY(), t.maxY(), why);
-                    return Car.Status.failed(t.text() + ": " + why);
-                }
-            }
-            if (nk != null) {
-                io.github.mojolowjo.entropybot.aa.moves.FactChange.bandNotKnown(t.minY(), t.maxY(), nk);
-                return Car.Status.failed(t.text() + ": " + nk);
-            }
-            String fork = "Baritone's goal ended at y " + y + " (no path into the band); " + io.github.mojolowjo.entropybot.aa.moves.WalkEndText.reason(bandCalc(b), bandLines0,
-                    io.github.mojolowjo.entropybot.baritone.BaritoneHook.lines(), io.github.mojolowjo.entropybot.baritone.BaritoneHook.lastLine());
-            String why = bandStopped(p, t, fork);                                // job-band2 (rule 7): depth, cause, column
+        Car.Status again = goalWalkStopped(p, t.text());
+        if (again != null) return again;
+        GoalWalk.End end = goalWalk == null ? null : goalWalk.end();
+        // off-baritone 1h: only "every way seen, none leads there" is the band's fact; any other end holds nothing about the level
+        String why = bandStopped(p, t, end == null ? "the walk ended at y " + y + " outside the band" : end.text());
+        if (end != null && end.kind() == GoalWalk.Kind.NO_WAY) {
             io.github.mojolowjo.entropybot.aa.moves.FactChange.band(t.minY(), t.maxY(), why);     // 0.39.z42: a fact change, the order re-plans
             return Car.Status.failed(t.text() + ": " + why);
         }
-        bandProbe(p, t, y, b);
-        return Car.Status.running(t.text() + ": at y " + y);
+        // job-dig3 (rule 15): an end that repeats from one start column is a fact about that column - held, side-step
+        int tries = Tuning.i("band.notKnownTries");
+        double win = Tuning.get("band.notKnownWindowS");
+        if (bandCell != null && io.github.mojolowjo.entropybot.aa.moves.BandHold.notKnown(bandCell[0], bandCell[1], bandCell[2], io.github.mojolowjo.entropybot.aa.brain.GameClock.ms(), tries, win)) {
+            String held = io.github.mojolowjo.entropybot.aa.moves.BandHold.words(bandCell[0], bandCell[2], tries, win) + "; the last: " + why;
+            LOG.info("[entropybot] steps: {} - {}", t.text(), held);
+            io.github.mojolowjo.entropybot.aa.moves.FactChange.band(t.minY(), t.maxY(), held);
+            return Car.Status.failed(t.text() + ": " + held);
+        }
+        io.github.mojolowjo.entropybot.aa.moves.FactChange.bandNotKnown(t.minY(), t.maxY(), why);
+        return Car.Status.failed(t.text() + ": " + why);
     }
 
     /** job-digpace: the dig-down leg's probe (steps.bandProbeS, 0 = off): why a level takes long (water, off the ground). */
     private long bandProbeMs;
 
-    private void bandProbe(LocalPlayer p, Step.ToBand t, int y, IBaritone b) {
+    private void bandProbe(LocalPlayer p, Step.ToBand t, int y) {
         long every = (long) (io.github.mojolowjo.entropybot.aa.brain.Tuning.get("steps.bandProbeS") * 1000);
         long now = System.currentTimeMillis();
         if (every <= 0 || now - bandProbeMs < every) return;
         bandProbeMs = now;
         int fromY = bandStart != null ? bandStart.cell()[1] : y;
         long secs = (io.github.mojolowjo.entropybot.aa.brain.GameClock.ms() - bandMs0) / 1000;   // structural: ms to s
-        LOG.info("[entropybot] band probe: {} - y {} ({} levels, {} s), feet in water {}, head in water {}, on ground {}, Baritone active {}",
-                t.text(), y, fromY - y, secs, p.isInWater(), p.isUnderWater(), p.onGround(), b.getCustomGoalProcess().isActive());
+        LOG.info("[entropybot] band probe: {} - y {} ({} levels, {} s), feet in water {}, head in water {}, on ground {}, {}",
+                t.text(), y, fromY - y, secs, p.isInWater(), p.isUnderWater(), p.onGround(), goalWalk == null ? "no walk" : goalWalk.status());
     }
 
-    /** job-band2: the band leg's start time, Baritone's line count then, and the solid cells of its column then (the Ys). */
+    /** job-band2: the band leg's start time and the solid cells of its column then (the Ys). */
     private long bandMs0;
-    /** The same start on the wall clock: band.askWaitS waits on a background path price (real compute). */
-    private long bandWallMs0;
-    private long bandLines0;
     private java.util.Set<Integer> bandSolid0 = java.util.Set.of();
-
-    /** job-band2: the fork's last calc, as WalkEndText reads it (NONE: an older fork or none kept). */
-    private static io.github.mojolowjo.entropybot.aa.moves.WalkEndText.Calc bandCalc(IBaritone b) {
-        try {
-            var wc = b.getCustomGoalProcess().lastCalc();
-            return wc == null ? io.github.mojolowjo.entropybot.aa.moves.WalkEndText.Calc.NONE
-                    : new io.github.mojolowjo.entropybot.aa.moves.WalkEndText.Calc(true, wc.exhausted(), wc.budget(), String.valueOf(wc.stop()));
-        } catch (LinkageError e) {
-            return io.github.mojolowjo.entropybot.aa.moves.WalkEndText.Calc.NONE;   // an older fork: Baritone's line alone
-        }
-    }
 
     /** job-band2: the Ys of the column's solid (not air, not fluid), loaded cells from {@code top} down to {@code bottom}. */
     private static java.util.Set<Integer> solidYs(LocalPlayer p, int x, int z, int top, int bottom) {

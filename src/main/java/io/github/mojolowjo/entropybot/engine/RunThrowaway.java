@@ -58,6 +58,7 @@ public final class RunThrowaway {
      * reserve with no member left is said and dropped (it could hold nothing). Empty: nothing reserved.
      */
     public static void reserve(List<baritone.api.process.Reserves.Reserve<String>> reserves) {
+        reservedNow = List.copyOf(reserves);
         List<baritone.api.process.Reserves.Reserve<Item>> out = new ArrayList<>();
         List<String> missing = new ArrayList<>();
         for (var r : reserves) {
@@ -116,6 +117,23 @@ public final class RunThrowaway {
             return "unknown (" + e + ")";
         }
     }
+
+    /** off-baritone step 1e: how many of {@code item} the reserves can spare now; -1: not known (no lease in this Baritone, said once a world). */
+    public static int spare(Item item) {
+        var l = lease("read the spare blocks");
+        if (l == null) return -1;
+        try {
+            return l.spare(item);
+        } catch (RuntimeException e) {
+            io.github.mojolowjo.entropybot.Quiet.warn("RunThrowaway.spare failed, the reserves are not known", e);
+            return -1;
+        }
+    }
+
+    private static List<baritone.api.process.Reserves.Reserve<String>> reservedNow = List.of();
+
+    /** The reserves as last set, for a line ("cobblestone 8 for craft furnace 1"; "nothing"). */
+    public static String reservedLine() { return table(reservedNow); }
 
     /**
      * 0.39.z55 item 1 (probe): an item the bot just placed, as the lease sees it. 0.39.z61 (D1 3.7): "throwaway (spare 91 after

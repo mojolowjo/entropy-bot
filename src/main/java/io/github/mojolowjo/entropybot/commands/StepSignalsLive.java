@@ -142,17 +142,39 @@ public final class StepSignalsLive {
         if (notLoaded != null) return StepSignals.notLoaded(notLoaded);
         IBaritone b = Jobs.baritone();
         if (b == null) return StepSignals.notLoaded("Baritone not loaded");
+        // off-baritone step 1i: the step's own walk on our nav - its goal, whether it drives or searches; it ends at a failed
+        // search by itself, so there is no count of failed searches to give
+        GoalWalk own = GoalWalk.running();
+        if (own != null) return ofWalk(own, p, ownWait, caveSeen);
         if (!Core.INSTANCE.baritone.hooked()) return StepSignals.notLoaded("Baritone's event hook is not wired yet (no CALC_FAILED count)");
         if (Core.INSTANCE.reflexes.hold()) return StepSignals.notLoaded("a reflex holds the bot (its own watch)");
         int[] f = Jobs.here(p);
         Goal g = b.getPathingBehavior().getGoal();
         double d = g == null ? Double.NaN : g.heuristic(f[0], f[1], f[2]);
         boolean in = g != null && g.isInGoal(f[0], f[1], f[2]);
+        Hand h = hand(p);
+        return new StepSignals(true, null, f, d, g == null ? null : String.valueOf(g), in, b.getPathingBehavior().getCurrent() != null, b.getPathingBehavior().getInProgress().isPresent(),
+                io.github.mojolowjo.entropybot.baritone.BaritoneHook.calcFailed(), h.made(), h.stage(), h.cell(), placed, explores ? Mining.get().exploredChunks() : caveSeen, ownWait, exhausted(b));
+    }
+
+    /** The signals while the step's own walk on our nav runs: a wait for Baritone to let go counts as searching. */
+    private StepSignals ofWalk(GoalWalk w, LocalPlayer p, String ownWait, int caveSeen) {
+        int[] f = Jobs.here(p);
+        var g = w.ask().goal();
+        var nav = io.github.mojolowjo.entropybot.nav.drive.DriveLive.INSTANCE;
+        Hand h = hand(p);
+        return new StepSignals(true, null, f, g.heuristic(f[0], f[1], f[2]), String.valueOf(g), g.isInGoal(f[0], f[1], f[2]), nav.driving() && !nav.searching(), nav.searching() || w.waiting(),
+                io.github.mojolowjo.entropybot.baritone.BaritoneHook.calcFailed(), h.made(), h.stage(), h.cell(), placed, explores ? Mining.get().exploredChunks() : caveSeen, ownWait, null);
+    }
+
+    /** What the hands do: the output gained, the break stage and the block being broken. */
+    private record Hand(int made, int stage, String cell) {}
+
+    private Hand hand(LocalPlayer p) {
         int ds = destroyStage(p);
         // 0.39.z71 review 1: the block being broken is the one under the crosshair (Baritone looks at it; vanilla hitResult)
         String cell = ds >= 0 && Minecraft.getInstance().hitResult instanceof net.minecraft.world.phys.BlockHitResult bh ? Jobs.fmt(new int[]{bh.getBlockPos().getX(), bh.getBlockPos().getY(), bh.getBlockPos().getZ()}) : null;
         int made = outWord == null ? -1 : Math.max(0, count(Gui.inventory(p), outWord) - outBase);
-        return new StepSignals(true, null, f, d, g == null ? null : String.valueOf(g), in, b.getPathingBehavior().getCurrent() != null, b.getPathingBehavior().getInProgress().isPresent(),
-                io.github.mojolowjo.entropybot.baritone.BaritoneHook.calcFailed(), made, ds, cell, placed, explores ? Mining.get().exploredChunks() : caveSeen, ownWait, exhausted(b));
+        return new Hand(made, ds, cell);
     }
 }

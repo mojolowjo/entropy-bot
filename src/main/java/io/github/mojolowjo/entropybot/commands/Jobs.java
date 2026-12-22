@@ -209,11 +209,20 @@ public final class Jobs {
             Quiet.warn("Jobs.baritone failed, carrying on with the fallback", t); return null; }
     }
 
-    static boolean idle(IBaritone b) {
+    /** Nothing walks: Baritone idle and no walk of our nav held by a step. */
+    static boolean idle(IBaritone b) { return baritoneIdle(b) && GoalWalk.running() == null; }
+
+    static boolean baritoneIdle(IBaritone b) {
         return !b.getPathingBehavior().isPathing() && b.getPathingControlManager().mostRecentInControl().isEmpty();
     }
 
+    /** Everything that walks stops: Baritone and the step's own walk on our nav. Cancel first, start after. */
     static void cancel(IBaritone b) {
+        GoalWalk.cancelRunning("the step's walk is over");
+        cancelBaritone(b);
+    }
+
+    static void cancelBaritone(IBaritone b) {
         WalkProbe.cancelled("Jobs.cancel");          // 0.39.z54 B: who ended the walk (probe on, a walk step running)
         try { b.getPathingBehavior().cancelEverything(); } catch (Throwable caught) { Quiet.warn("Jobs.cancel failed, carrying on with the fallback", caught); }
     }

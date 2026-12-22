@@ -1861,7 +1861,7 @@ public final class NeedChain {
     }
 
     /** 0.39.z78 D6: a walk's ask as a fact's key (x y z, the straight metres the chain gave, the feet in the cell or by it). */
-    public record PathKey(int x, int y, int z, double dist, boolean into) {}
+    public record PathKey(int x, int y, int z, double dist, PathPrice.End end) {}
 
     /**
      * 0.39.z78 D6: the World one resolve reads, each answer told to the open node ({@link PlanNodes.Run#read}) - the
@@ -1981,7 +1981,7 @@ public final class NeedChain {
                 case "furnaceNear" -> w.furnaceNear();
                 case "price" -> {
                     PathKey q = (PathKey) k;
-                    yield p == null ? null : q.into() ? p.priceInto(q.x(), q.y(), q.z(), q.dist()) : p.price(q.x(), q.y(), q.z(), q.dist());
+                    yield p == null ? null : p.price(q.end(), q.x(), q.y(), q.z(), q.dist());
                 }
                 case "estimate" -> { List<Integer> q = (List<Integer>) k; yield p == null ? null : p.estimate(q.get(0), q.get(1), q.get(2)); }
                 case "rank" -> rankView(p, (List<List<Integer>>) k);
@@ -2006,9 +2006,11 @@ public final class NeedChain {
 
             Recorded(PathPrice p) { this.p = p; }
 
-            @Override public Answer price(int x, int y, int z, double dist) { return rec("price", new PathKey(x, y, z, dist, false), p.price(x, y, z, dist)); }
+            @Override public Answer price(int x, int y, int z, double dist) { return rec("price", new PathKey(x, y, z, dist, End.BESIDE), p.price(x, y, z, dist)); }
 
-            @Override public Answer priceInto(int x, int y, int z, double dist) { return rec("price", new PathKey(x, y, z, dist, true), p.priceInto(x, y, z, dist)); }
+            @Override public Answer priceInto(int x, int y, int z, double dist) { return rec("price", new PathKey(x, y, z, dist, End.INTO), p.priceInto(x, y, z, dist)); }
+
+            @Override public Answer priceLevel(int y, double dist) { return rec("price", new PathKey(0, y, 0, dist, End.LEVEL), p.priceLevel(y, dist)); }
 
             @Override public double estimate(int x, int y, int z) { return rec("estimate", List.of(x, y, z), p.estimate(x, y, z)); }
 
@@ -5437,10 +5439,10 @@ public final class NeedChain {
      * (the world's {@link PathPrice}, each spot once a pass) or no price: a walk that is not known sets {@code c.fail} (the
      * way cannot be picked; the chain picks among the ways whose walks are known and the ways without one).
      */
-    private static Walked walk(Ctx c, int x, int y, int z, double dist) { return walk(c, x, y, z, dist, false); }
+    private static Walked walk(Ctx c, int x, int y, int z, double dist) { return walk(c, x, y, z, dist, PathPrice.End.BESIDE); }
 
-    /** 0.39.z76 send-back 2: {@code into} - the feet end in the cell (the band walk, {@link PathPrice#priceInto}), not by it. */
-    private static Walked walk(Ctx c, int x, int y, int z, double dist, boolean into) {
+    /** {@code end}: by the cell, the feet in it (the walk up to the surface), or anywhere on its level (the dig down; x and z only name the feet's column in the notes). */
+    private static Walked walk(Ctx c, int x, int y, int z, double dist, PathPrice.End end) {
         if (c.down != null) {
             // 0.39.z75 item 1 (rule 15, rule 18; D4 1: the fork's priced path starts at the feet, never at a cell the chain
             // will reach later): a walk after the leg to another level is from where that leg leaves the bot - not priced,
@@ -5451,12 +5453,12 @@ public final class NeedChain {
             c.fail = out.fail();
             return out;
         }
-        String key = (into ? "in:" : "") + x + "," + y + "," + z;
+        String key = end == PathPrice.End.LEVEL ? "lvl:" + y : (end == PathPrice.End.INTO ? "in:" : "") + x + "," + y + "," + z;
         Walked out = c.walk(key);
         if (out != null) walkNote(c, x, y, z, dist, "priced before in this pass", out);
         else {
             PathPrice pp = c.w.path();
-            PathPrice.Answer a = pp == null ? PathPrice.Answer.none("no path provider") : into ? pp.priceInto(x, y, z, dist) : pp.price(x, y, z, dist);
+            PathPrice.Answer a = pp == null ? PathPrice.Answer.none("no path provider") : pp.price(end, x, y, z, dist);
             out = estimateFloor(walked(a), dist);     // z76 send-back 3 review (rule 18): an estimate never beats the straight walk
             // 0.39.z77 round fix 2 (run BH): stood twice here with this walk still not known - it drops for the order (no
             // estimate, rule 15: never a price, never a third stand); the other ways compete
@@ -5888,6 +5890,7 @@ public final class NeedChain {
             }
             @Override public Answer price(int x, int y, int z, double dist) { String w = why(x, y, z); return w != null ? Answer.unreachable(w) : p.price(x, y, z, dist); }
             @Override public Answer priceInto(int x, int y, int z, double dist) { String w = why(x, y, z); return w != null ? Answer.unreachable(w) : p.priceInto(x, y, z, dist); }
+            @Override public Answer priceLevel(int y, double dist) { return p.priceLevel(y, dist); }
             @Override public double estimate(int x, int y, int z) { return why(x, y, z) != null ? Double.NaN : p.estimate(x, y, z); }
             @Override public double estimateQuiet(int x, int y, int z) { return why(x, y, z) != null ? Double.NaN : p.estimateQuiet(x, y, z); }
             @Override public double estimateFrom(int[] from, int x, int y, int z) { return p.estimateFrom(from, x, y, z); }
@@ -8370,7 +8373,7 @@ public final class NeedChain {
             return "";
         }
         int ty = tb.target(feet[1]);
-        Walked wk = walk(c, feet[0], ty, feet[2], Math.abs(feet[1] - ty), true);     // z76 send-back 2: the feet end IN the band (run AN)
+        Walked wk = walk(c, feet[0], ty, feet[2], Math.abs(feet[1] - ty), PathPrice.End.LEVEL);     // any column will do (off-baritone 1g)
         if (c.fail != null) {
             if (wk.kind() != PathPrice.Kind.UNREACHABLE && Double.isFinite(modelS) && modelS >= 0) {
                 String why = c.fail;
@@ -8535,7 +8538,7 @@ public final class NeedChain {
         // FN fix (run FN: "arrived near 56 53 3" beside the sky cell 55 53 3, 686 times, the explore still 9 under): the walk up
         // is priced INTO the cell (the fork's GoalBlock, as the band walk) - the feet end on the surface cell, never beside it;
         // StepHands.toSurface walks that very goal (rule 18)
-        Walked wk = walk(c, s.x(), s.y(), s.z(), s.dist(), true);
+        Walked wk = walk(c, s.x(), s.y(), s.z(), s.dist(), PathPrice.End.INTO);
         if (c.fail != null) {
             if (wk.kind() != PathPrice.Kind.UNREACHABLE) return null;
             c.unreach(surfaceKey(s.x(), s.y(), s.z()), wk.fail());

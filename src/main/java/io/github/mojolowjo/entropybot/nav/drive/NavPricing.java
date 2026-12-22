@@ -15,7 +15,7 @@ import io.github.mojolowjo.entropybot.nav.rules.BlockRules;
 import io.github.mojolowjo.entropybot.nav.rules.BodySnapshot;
 import io.github.mojolowjo.entropybot.nav.rules.SearchContext;
 import io.github.mojolowjo.entropybot.nav.search.Favoring;
-import io.github.mojolowjo.entropybot.nav.search.goals.GoalGetToBlock;
+import io.github.mojolowjo.entropybot.nav.search.goals.Goal;
 import io.github.mojolowjo.entropybot.nav.util.BetterBlockPos;
 import io.github.mojolowjo.entropybot.nav.world.BlockView;
 import io.github.mojolowjo.entropybot.nav.world.LiveBlockView;
@@ -114,21 +114,24 @@ public final class NavPricing {
         try { queue.blockChanged(BetterBlockPos.from(pos), now); } catch (RuntimeException e) { Quiet.warn("NavPricing.blockChanged failed, the kept paths are checked at the next ask", e); }
     }
 
-    /** The kept priced path to stand by {@code cell} from here on, for a trip's next part. */
-    PriceQueue.Offer offer(BlockPos cell) {
+    /** The kept priced path to {@code goal} from here on, for a trip's next part. */
+    PriceQueue.Offer offer(Goal goal) {
         offered++;
-        PriceQueue.Offer o = queue().offer(new GoalGetToBlock(cell));
+        PriceQueue.Offer o = queue().offer(goal);
         if (o.path() != null) offersTaken++;
         return o;
     }
 
-    /** A trip to {@code cell} arrived: its kept path is saved as a route. */
-    void arrived(BlockPos cell) {
-        if (queue != null) queue.walkEnded(new GoalGetToBlock(cell));
+    /** A trip to {@code goal} arrived: its kept path is saved as a route. */
+    void arrived(Goal goal) {
+        if (queue != null) queue.walkEnded(goal);
     }
 
+    /** Our nav's search threads, for the walk's own search too. */
+    Executor executor() { return world.executor(); }
+
     /** Where a search starts now (Baritone's pathStart), or null with no player. */
-    BetterBlockPos start() { return world.start(); }
+    public BetterBlockPos start() { return world.start(); }
 
     /** The live game as the pricing reads it. */
     private final class Live implements PriceWorld {
@@ -144,7 +147,7 @@ public final class NavPricing {
         private long viewTick = -1;
 
         private static boolean parkour() { return Tuning.i("nav.parkour") != 0; }
-        private static boolean walkOnly() { return Tuning.i("nav.hands") == 0; }
+        private static boolean hands() { return Tuning.i("nav.hands") != 0; }
 
         @Override public boolean onGameThread() { return Minecraft.getInstance().isSameThread(); }
 
@@ -167,7 +170,7 @@ public final class NavPricing {
         private Priced priced(BlockView v) {
             LocalPlayer p = Minecraft.getInstance().player;
             BodySnapshot b = LiveRoute.body(p);
-            SearchContext c = WalkRules.context(v, b, p.getHealth(), new CostAdvisorHook.Ours(), parkour(), walkOnly());
+            SearchContext c = WalkRules.context(v, b, p.getHealth(), new CostAdvisorHook.Ours(), parkour(), hands(), hands());
             return new Priced(c, PriceStamp.of(c, b, WalkRules.stamp(c)));
         }
 
@@ -189,7 +192,7 @@ public final class NavPricing {
             return view;
         }
 
-        @Override public BlockRules rules() { return WalkRules.rules(parkour(), walkOnly()); }
+        @Override public BlockRules rules() { return WalkRules.rules(parkour(), hands(), hands()); }
 
         @Override public void favour(Favoring f) { WalkRules.hazards(f); }
 

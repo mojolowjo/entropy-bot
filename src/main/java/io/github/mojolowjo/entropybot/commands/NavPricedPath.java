@@ -24,11 +24,12 @@ final class NavPricedPath implements IPricedPath {
 
     NavPricedPath(Supplier<io.github.mojolowjo.entropybot.nav.price.IPricedPath> ours) { this.ours = ours; }
 
-    /** Our goal for the fork's: the two kinds a walk is priced with. */
+    /** Our goal for the fork's: the three kinds a walk is priced with. */
     static io.github.mojolowjo.entropybot.nav.search.goals.Goal goal(Goal g) {
         if (g == null) return null;
         if (g instanceof GoalGetToBlock b) return new io.github.mojolowjo.entropybot.nav.search.goals.GoalGetToBlock(b.getGoalPos());
         if (g instanceof GoalBlock b) return new io.github.mojolowjo.entropybot.nav.search.goals.GoalBlock(b.getGoalPos());
+        if (g instanceof baritone.api.pathing.goals.GoalYLevel l) return new io.github.mojolowjo.entropybot.nav.search.goals.GoalLevel(l.level, l.level);
         throw new IllegalArgumentException("no walk is priced with a " + g.getClass().getSimpleName());
     }
 

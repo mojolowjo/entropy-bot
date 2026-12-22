@@ -282,7 +282,7 @@ public final class Pilot {
         }
         for (BetterBlockPos s : t.sources()) {
             if (!w.isWater(s.x, s.y, s.z)) continue;                           // plugged (or the water is gone)
-            if (!h.hasBlock()) return end(PLUG + "at move " + (t.step() + 1) + ": the bag has no full block for the hole at " + s, false);
+            if (!h.hasBlock()) return end(PLUG + "at move " + (t.step() + 1) + ": " + h.noBlock() + " for the hole at " + s, false);
             MoveDriver.PlaceSense p = h.place(s, false, false);
             if (p == null) {
                 if (plugTicks > Tuning.i("nav.plugFaceTicks")) {

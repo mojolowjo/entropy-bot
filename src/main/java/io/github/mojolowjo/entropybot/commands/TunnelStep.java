@@ -27,7 +27,7 @@ import java.util.Set;
 /**
  * Job-tunnel (run JAS): the band way's tunnel step in the game (Step.Tunnel; the rules are cave.Tunnel's, pure). One
  * Baritone goal - the tunnel's end, capped at the loaded edge and moved on as chunks load (job-tunnel2) - walked on the
- * fork's priced path into that cell under the dig leg's lease (TRAVEL intent, the band leg's priceInto / walkInto): Baritone
+ * fork's priced path into that cell under the dig leg's lease (TRAVEL intent, LivePathPrice.priceTunnel / walkTunnel): Baritone
  * picks every move and break (rules 2, 7); the mod never names a cell to break. Every short end holds the heading from
  * its start (FactChange.tunnelHeldFact, a source fact). Each tick:
  * <ul>
@@ -74,18 +74,17 @@ final class TunnelStep {
     /**
      * Job-tunnel2 (run JAT 05:14:13-15: a plain GoalBlock 51 blocks through rock, Baritone's own search, ended in 2 s at the
      * start with nothing broken; the dig leg before it went 46 levels on the fork's PRICED path): the goal - capped at the
-     * loaded edge - is priced into its cell (LivePathPrice.priceInto, the band leg's ask) and walked on that priced path
-     * (walkInto) under the dig leg's TRAVEL intent; computing waits, a no-path or a not-known answer holds the heading.
+     * loaded edge - is priced into its cell (LivePathPrice.priceTunnel) and walked on that priced path
+     * (walkTunnel) under the dig leg's TRAVEL intent; computing waits, a no-path or a not-known answer holds the heading.
      */
     private static Car.Status walkGoal(State s, IBaritone b, int[] me, long t) {
-        io.github.mojolowjo.entropybot.aa.PathPrice.Answer a = LivePathPrice.INSTANCE.priceInto(s.goal[0], s.goal[1], s.goal[2],
-                Math.abs(s.goal[0] - me[0]) + Math.abs(s.goal[2] - me[2]));
+        io.github.mojolowjo.entropybot.aa.PathPrice.Answer a = LivePathPrice.INSTANCE.priceTunnel(s.goal[0], s.goal[1], s.goal[2]);
         var next = io.github.mojolowjo.entropybot.aa.moves.BandLeg.of(a, me, true);
         switch (next.act()) {
             case WALK -> {
                 io.github.mojolowjo.entropybot.guard.PolicyRuntime.INSTANCE.setIntent(io.github.mojolowjo.entropybot.aa.moves.BandLeg.INTENT, "tunnel");
                 s.lines0 = io.github.mojolowjo.entropybot.baritone.BaritoneHook.lines();
-                LivePathPrice.walkInto(b, new BlockPos(s.goal[0], s.goal[1], s.goal[2]));
+                LivePathPrice.walkTunnel(b, new BlockPos(s.goal[0], s.goal[1], s.goal[2]));
                 s.walking = true;
                 s.goalAt = t;
                 LOG.info("[entropybot] tunnel: {} to {}: {}", s.h.name(), Jobs.fmt(s.goal), next.why());
@@ -280,7 +279,7 @@ final class TunnelStep {
                 if (w != null) return w;
                 Car.Status r = retryShort(s, lv, me, "no priced path to " + Jobs.fmt(s.goal));
                 if (r != null) return r;
-                var a = LivePathPrice.INSTANCE.priceInto(s.goal[0], s.goal[1], s.goal[2], 0);
+                var a = LivePathPrice.INSTANCE.priceTunnel(s.goal[0], s.goal[1], s.goal[2]);
                 String why = "no path along it to " + Jobs.fmt(s.goal) + " (" + io.github.mojolowjo.entropybot.aa.moves.BandLeg.of(a, me, true).why() + ")";
                 FactChange.set(FactChange.tunnelHeldFact(s.from, s.h.name(), why));
                 return end(p, false, Tunnel.heldText(s.h.name(), s.from, why));

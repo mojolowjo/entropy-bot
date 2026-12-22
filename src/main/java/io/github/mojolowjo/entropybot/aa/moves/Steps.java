@@ -1334,13 +1334,11 @@ public final class Steps {
 
     public long runId() { return runId; }
 
-    /** 0.39.z76 review: the walk the run does or does next - its cell and whether the feet end IN it (a band walk). */
-    public record Ahead(int[] cell, boolean into) {}
+    /** The walk the run does or does next: its cell and how it ends there (a dig down: its level). */
+    public record Ahead(int[] cell, io.github.mojolowjo.entropybot.aa.PathPrice.End end) {}
 
     /**
-     * 0.39.z76 review (the band walk is keyed "in:x,y,z" and walked with GoalBlock, so it had neither the fork's queue
-     * priority nor the sweep's protection): the running ToBand step's cell - the feet's column at the band's nearest Y from
-     * where the step started (as StepHands computes it), feet IN it - else {@link #walkAhead}'s stand-by walk. Null: none.
+     * The running ToBand step's level - the band's nearest Y from where the step started (as StepHands computes it) - else {@link #walkAhead}'s stand-by walk. Null: none.
      */
     public Ahead ahead() {
         if (phase != Phase.RUNNING || idx < 0 || idx >= steps.size()) return null;
@@ -1348,20 +1346,31 @@ public final class Steps {
         int[] from = bandFrom != null ? bandFrom : startFeet;
         if (steps.get(idx) instanceof Step.ToBand t && from != null && from.length >= 3            // structural: x y z
                 && (from[1] < t.minY() || from[1] > t.maxY()))
-            return new Ahead(new int[]{from[0], t.target(from[1]), from[2]}, true);
+            return new Ahead(new int[]{from[0], t.target(from[1]), from[2]}, io.github.mojolowjo.entropybot.aa.PathPrice.End.LEVEL);
         int[] w = walkAhead(steps, idx);
-        return w == null ? null : new Ahead(w, false);
+        return w == null ? null : new Ahead(w, steps.get(aheadIdx(steps, idx)) instanceof Step.ToSurface ? io.github.mojolowjo.entropybot.aa.PathPrice.End.INTO : io.github.mojolowjo.entropybot.aa.PathPrice.End.BESIDE);
     }
 
     public static int[] walkAhead(List<? extends Step> steps, int idx) {
-        if (steps == null || idx < 0) return null;
+        int i = aheadIdx(steps, idx);
+        if (i < 0) return null;
+        return switch (steps.get(i)) {
+            case Step.Walk w -> new int[]{w.x(), w.y(), w.z()};
+            case Step.ToStation w -> new int[]{w.x(), w.y(), w.z()};     // 0.39.z65 item 1
+            case Step.ToSurface w -> new int[]{w.x(), w.y(), w.z()};     // 0.39.z68
+            case Step.ToStrip t -> new int[]{t.x(), t.y(), t.z()};
+            default -> null;
+        };
+    }
+
+    /** The index of the first walk step from {@code idx} on; -1: none. */
+    private static int aheadIdx(List<? extends Step> steps, int idx) {
+        if (steps == null || idx < 0) return -1;
         for (int i = idx; i < steps.size(); i++) {
-            if (steps.get(i) instanceof Step.Walk w) return new int[]{w.x(), w.y(), w.z()};
-            if (steps.get(i) instanceof Step.ToStation w) return new int[]{w.x(), w.y(), w.z()};     // 0.39.z65 item 1
-            if (steps.get(i) instanceof Step.ToSurface w) return new int[]{w.x(), w.y(), w.z()};     // 0.39.z68
-            if (steps.get(i) instanceof Step.ToStrip t) return new int[]{t.x(), t.y(), t.z()};
+            Step s = steps.get(i);
+            if (s instanceof Step.Walk || s instanceof Step.ToStation || s instanceof Step.ToSurface || s instanceof Step.ToStrip) return i;
         }
-        return null;
+        return -1;
     }
 
     /** The fact the last re-plan answered, until the next step's start line said it; null: none. */

@@ -35,15 +35,17 @@ class Z76SendBack2Test {
 
     // ---- (a) the band walk ----
 
-    /** A provider that records which asks wanted the feet IN the cell (priceInto) and which stand by it (price). */
+    /** A provider that records which asks wanted the feet IN the cell (priceInto), which its level (priceLevel) and which stand by it (price). */
     static final class Asks implements PathPrice {
         final List<String> by = new ArrayList<>(), into = new ArrayList<>();
+        final List<Integer> level = new ArrayList<>();
         @Override public Answer price(int x, int y, int z, double dist) { by.add(x + "," + y + "," + z); return Answer.priced(new Walk(FakePaths.walkS(dist))); }
         @Override public Answer priceInto(int x, int y, int z, double dist) { into.add(x + "," + y + "," + z); return Answer.priced(new Walk(FakePaths.walkS(dist))); }
+        @Override public Answer priceLevel(int y, double dist) { level.add(y); return Answer.priced(new Walk(FakePaths.walkS(dist))); }
     }
 
     /**
-     * Run AN's base dig "to y 56..56" from the feet at y 60: the band walk is asked as the feet IN the band's cell (0 56 0),
+     * Run AN's base dig "to y 56..56" from the feet at y 60: the band walk is asked as the feet on the band's level (y 56, any column),
      * never as "stand by it" (that goal is reached from y 57, outside a one-high band); the tree's walk stays a stand-by ask.
      */
     @Test
@@ -56,7 +58,7 @@ class Z76SendBack2Test {
         Chain c = NeedChain.resolve("diamond", 1, w);
         assertTrue(c.steps().stream().anyMatch(s -> s instanceof Step.ToBand), c.steps().toString());
         assertEquals(new Step.ToBand(56, 56).target(60), 56);
-        assertTrue(pp.into.contains("0,56,0"), "the band cell asked as feet-in: " + pp.into + " / by " + pp.by);
+        assertTrue(pp.level.contains(56), "the band's level asked: " + pp.level + " / in " + pp.into + " / by " + pp.by);
         assertFalse(pp.by.contains("0,56,0"), "never as stand-by: " + pp.by);
     }
 

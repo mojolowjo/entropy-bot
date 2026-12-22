@@ -71,10 +71,10 @@ public final class ClimbGoal implements Goal {
     }
 
     public static Goal of(Goal goal, BlockPos start, SearchContext context) {
-        if (!(goal instanceof HasGoalPos rp)) {
-            return goal;
-        }
-        BlockPos g = rp.getGoalPos();
+        BlockPos g;
+        if (goal instanceof HasGoalPos rp) g = rp.getGoalPos();
+        else if (goal instanceof HasGoalLevel lv) g = new BlockPos(start.getX(), lv.goalY(start.getY()), start.getZ());
+        else return goal;
         if (g.getY() - start.getY() < MIN_CLIMB || !context.bsi.worldContainsLoadedChunk(start.getX(), start.getZ())) {
             return goal;
         }

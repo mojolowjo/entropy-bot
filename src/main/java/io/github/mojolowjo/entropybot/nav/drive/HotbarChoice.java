@@ -27,7 +27,7 @@ import java.util.List;
  * the game's {@code ItemStack.getDestroySpeed} and {@code isCorrectToolForDrops} give the facts); for a place, the
  * selected stack when it places a full block, else the full-block stack with the most items. A hotbar slot wins a tie
  * (no swap), the selected slot wins over both. The fork's throwaway list (dirt, cobblestone, netherrack, stone) is a
- * name list and is not kept (NoNameListsTest); the bag ledger's reserves are the pilot's (step 9). Pure (JUnit:
+ * name list and is not kept (NoNameListsTest); what the order reserves is no block to place here (SpareBlocks). Pure (JUnit:
  * HotbarChoiceTest). Loader notes: none here; {@link DriveLive} reads the facts with vanilla ItemStack calls.
  */
 public final class HotbarChoice {
@@ -40,7 +40,7 @@ public final class HotbarChoice {
      * @param count    items in the stack
      * @param speed    the stack's break speed on the target (1 for a hand)
      * @param correct  the stack gets the target's drops (or the block drops without a tool)
-     * @param fullBlock the stack places a full solid block
+     * @param fullBlock the stack places a full solid block the order can spare
      */
     public record Slot(int index, int count, float speed, boolean correct, boolean fullBlock) {}
 
