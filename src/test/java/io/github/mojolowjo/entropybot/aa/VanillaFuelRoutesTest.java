@@ -129,10 +129,12 @@ class VanillaFuelRoutesTest {
         List<Case> l = new ArrayList<>();
         for (int n : new int[]{1, 3, 8, 16, 24, 64}) {
             for (var bag : List.<Map<String, Integer>>of(Map.of(), Map.of("minecraft:oak_planks", 3), Map.of("minecraft:oak_log", 2, "minecraft:stick", 2),
-                    Map.of("minecraft:white_wool", 5, "minecraft:oak_planks", 1), Map.of("minecraft:coal", 1), Map.of("minecraft:birch_planks", 5, "minecraft:oak_planks", 5))) {
+                    Map.of("minecraft:white_wool", 5, "minecraft:oak_planks", 1), Map.of("minecraft:coal", 1), Map.of("minecraft:oak_log", 2, "minecraft:birch_log", 2), Map.of("minecraft:oak_log", 1, "minecraft:birch_log", 1, "minecraft:spruce_planks", 2),
+                    Map.of("minecraft:birch_planks", 5, "minecraft:oak_planks", 5))) {
                 Map<String, Integer> b = new TreeMap<>(bag);
                 b.put("minecraft:raw_iron", n);
                 l.add(new Case(n + " ingots, bag " + bag, "iron_ingot", n, b, tree));
+                l.add(new Case(n + " ingots, nothing seen, bag " + bag, "iron_ingot", n, b, Map.of()));
             }
         }
         return l;

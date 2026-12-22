@@ -57,7 +57,7 @@ class RoutePruneTest {
         RoutePrune p = RoutePrune.of(v, x -> true, i -> i.equals("m:banner") ? List.of(rec) : List.of());
         assertEquals(1, p.size());
         assertEquals(6 * 11 - 33, p.slack("m:banner", rec, p.cut("m:banner", rec), 11));
-        assertTrue(p.neverMade("m:banner", List.of(rec)));
-        assertFalse(p.neverMade("m:wool", List.of()), "no recipe at all: not a made item");
+        assertTrue(p.neverMade("m:banner"));
+        assertFalse(p.neverMade("m:wool"), "no recipe at all: not a made item");
     }
 }

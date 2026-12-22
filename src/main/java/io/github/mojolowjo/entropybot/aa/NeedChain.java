@@ -5183,6 +5183,9 @@ public final class NeedChain {
         return kept;
     }
 
+    /** The left out routes one line names. */
+    private static final int SAID_ROUTES = 4;   // structural: the line's length
+
     /** todo 3 ({@code planner.pruneNeverCheaper}): the fuel table's routes that are never cheaper ({@link RoutePrune}). */
     private static RoutePrune prune() { return Tuning.i("planner.pruneNeverCheaper") == 1 ? RoutePrune.fuel() : RoutePrune.NONE; }
 
@@ -5193,7 +5196,7 @@ public final class NeedChain {
      */
     private static boolean neverMadeOfWood(String m) {
         double p = io.github.mojolowjo.entropybot.craft.FuelWood.planks(m);
-        return p > 0 && !Double.isInfinite(p) && prune().neverMade(m, RoutePrune.planned(m));
+        return p > 0 && !Double.isInfinite(p) && prune().neverMade(m);
     }
 
     /**
@@ -5216,7 +5219,20 @@ public final class NeedChain {
         }
         if (cut.isEmpty()) return (m, r) -> false;
         Map<Shape, Integer> held = new HashMap<>();
-        for (var e : inputs.entrySet()) held.put(e.getKey(), e.getValue().stream().mapToInt(c::have).sum());
+        for (var e : inputs.entrySet()) {
+            int n = 0;
+            Map<String, Double> from = new HashMap<>();
+            for (String in : e.getValue()) {
+                n += c.have(in);
+                p.madeFrom(in).forEach((x, each) -> from.merge(x, each, Math::max));
+            }
+            // review: two kinds in the bag the inputs are made from (2 oak and 2 birch logs) mix in the recipe, while the
+            // input burned alone must be one kind: what they give counts as held. One kind serves the input just as well
+            int kinds = 0;
+            double gives = 0;
+            for (var f : from.entrySet()) { int h = c.have(f.getKey()); if (h > 0) { kinds++; gives += h * f.getValue(); } }
+            held.put(e.getKey(), kinds > 1 ? n + (int) Math.ceil(gives) : n);
+        }
         List<String> said = new ArrayList<>();
         Map<String, Set<ItemWorth.Recipe>> out = new HashMap<>();
         int n = 0;
@@ -5224,10 +5240,10 @@ public final class NeedChain {
             RoutePrune.Cut k = p.cut(e.getKey(), r);
             if (held.get(new Shape(r.outCount(), k.perBatch())) > p.slack(e.getKey(), r, k, lack)) continue;
             if (!out.computeIfAbsent(e.getKey(), x -> new java.util.HashSet<>()).add(r)) continue;
-            if (n++ < 4) said.add(sh(e.getKey()) + " (uses " + k.perBatch() + " " + sh(k.inputs().iterator().next()) + ", which burns as long by itself)");   // structural: the line's length
+            if (n++ < SAID_ROUTES) said.add(sh(e.getKey()) + " (uses " + k.perBatch() + " " + sh(k.inputs().iterator().next()) + ", which burns as long by itself)");
         }
         if (n > 0) drop(c, "making " + (members.size() == 1 ? shw(word) : members.size() + " kinds of fuel") + " to burn",
-                n + " routes never cheaper than burning their input: " + String.join(", ", said) + (n > 4 ? ", +" + (n - 4) + " more" : ""));
+                n + " routes never cheaper than burning their input: " + String.join(", ", said) + (n > SAID_ROUTES ? ", +" + (n - SAID_ROUTES) + " more" : ""));
         return (m, r) -> out.getOrDefault(m, Set.of()).contains(r);
     }
 

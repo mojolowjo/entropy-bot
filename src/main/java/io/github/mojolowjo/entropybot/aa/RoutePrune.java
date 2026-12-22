@@ -3,6 +3,7 @@ package io.github.mojolowjo.entropybot.aa;
 import io.github.mojolowjo.entropybot.aa.brain.ItemWorth;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,16 +31,23 @@ final class RoutePrune {
     record Cut(Set<String> inputs, int perBatch, int leastValue) {}
 
     /** No route cut (the setting off, no data). */
-    static final RoutePrune NONE = new RoutePrune(Map.of(), Map.of(), 0);
+    static final RoutePrune NONE = new RoutePrune(Map.of(), Map.of(), Set.of(), Map.of(), 0);
 
     private final Map<String, Integer> values;
     private final Map<String, Map<ItemWorth.Recipe, Cut>> cuts;
+    /** The items whose every recipe is cut (at least one): never made for this need. */
+    private final Set<String> neverMade;
+    /** A cut route's input -> what it is made from alone (one kind of ingredient) -> the input's pieces a piece of it gives. */
+    private final Map<String, Map<String, Double>> madeFrom;
     /** The recipes looked at. */
     final int looked;
 
-    private RoutePrune(Map<String, Integer> values, Map<String, Map<ItemWorth.Recipe, Cut>> cuts, int looked) {
+    private RoutePrune(Map<String, Integer> values, Map<String, Map<ItemWorth.Recipe, Cut>> cuts, Set<String> neverMade,
+                       Map<String, Map<String, Double>> madeFrom, int looked) {
         this.values = values;
         this.cuts = cuts;
+        this.neverMade = neverMade;
+        this.madeFrom = madeFrom;
         this.looked = looked;
     }
 
@@ -61,25 +69,43 @@ final class RoutePrune {
     /** The cut routes of the need whose items are worth {@code values}. */
     static RoutePrune of(Map<String, Integer> values, Predicate<String> usedUp, Function<String, List<ItemWorth.Recipe>> recipes) {
         Map<String, Map<ItemWorth.Recipe, Cut>> out = new HashMap<>();
+        Set<String> never = new HashSet<>();
+        Map<String, Map<String, Double>> from = new HashMap<>();
         int n = 0;
         for (String item : values.keySet()) {
-            for (ItemWorth.Recipe r : recipes.apply(item)) {
+            List<ItemWorth.Recipe> rs = recipes.apply(item);
+            boolean all = !rs.isEmpty();
+            for (ItemWorth.Recipe r : rs) {
                 n++;
                 Cut k = neverCheaper(values, usedUp, item, r);
-                if (k != null) out.computeIfAbsent(item, x -> new HashMap<>()).put(r, k);
+                all &= k != null;
+                if (k == null) continue;
+                out.computeIfAbsent(item, x -> new HashMap<>()).put(r, k);
+                for (String in : k.inputs()) from.computeIfAbsent(in, x -> sole(recipes.apply(x)));
             }
+            if (all) never.add(item);
         }
-        return new RoutePrune(Map.copyOf(values), out, n);
+        return new RoutePrune(Map.copyOf(values), out, never, from, n);
     }
 
     Cut cut(String item, ItemWorth.Recipe r) { return cuts.getOrDefault(item, Map.of()).get(r); }
 
-    /** Every one of {@code recipes} (the item's, at least one) is cut: the item is never made for this need. */
-    boolean neverMade(String item, List<ItemWorth.Recipe> recipes) {
-        if (recipes.isEmpty() || !cuts.containsKey(item)) return false;
-        for (ItemWorth.Recipe r : recipes) if (cut(item, r) == null) return false;
-        return true;
+    /** The recipes that take one kind of ingredient: ingredient -> pieces made a piece of it (the best recipe). */
+    private static Map<String, Double> sole(List<ItemWorth.Recipe> recipes) {
+        Map<String, Double> out = new HashMap<>();
+        for (ItemWorth.Recipe r : recipes) {
+            Set<Set<String>> slots = new HashSet<>();
+            for (List<String> s : r.options()) slots.add(new TreeSet<>(s));
+            if (slots.size() == 1) for (String i : slots.iterator().next()) out.merge(i, r.outCount() / (double) r.options().size(), Math::max);
+        }
+        return out;
     }
+
+    /** Every recipe of the item (at least one) is cut: the item is never made for this need. */
+    boolean neverMade(String item) { return neverMade.contains(item); }
+
+    /** What {@code input} (a cut route's) is made from alone: ingredient -> pieces a piece of it gives. */
+    Map<String, Double> madeFrom(String input) { return madeFrom.getOrDefault(input, Map.of()); }
 
     int size() {
         int n = 0;
@@ -99,23 +125,24 @@ final class RoutePrune {
         return batches * k.perBatch() - need;
     }
 
-    private static volatile RoutePrune fuel;
-    private static volatile long fuelVersion = Long.MIN_VALUE;
+    /** The table and the item data version it is of, read as one (review: two fields could pair an old table with a new version). */
+    private record Kept(long version, RoutePrune table) {}
+    private static volatile Kept fuel;
 
     /** The fuel table's cut routes, built once per item data version. */
     static RoutePrune fuel() {
         long v = ItemWorth.version();
-        RoutePrune p = fuel;
-        if (p != null && fuelVersion == v) return p;
+        Kept k = fuel;
+        if (k != null && k.version() == v) return k.table();
         synchronized (RoutePrune.class) {
-            if (fuel != null && fuelVersion == v) return fuel;
+            k = fuel;
+            if (k != null && k.version() == v) return k.table();
             long t0 = System.nanoTime();
             Map<String, Integer> burn = new HashMap<>();
             for (var e : ItemWorth.fuels().entrySet()) if (e.getValue() > 0) burn.put(e.getKey(), e.getValue());
-            p = of(burn, id -> !ItemWorth.damageable(id) && !ItemWorth.keptInCraft(id), RoutePrune::planned);
+            RoutePrune p = of(burn, id -> !ItemWorth.damageable(id) && !ItemWorth.keptInCraft(id), RoutePrune::planned);
             if (ItemWorth.version() != v) return p;             // the data moved on meanwhile: not kept under either version
-            fuel = p;
-            fuelVersion = v;
+            fuel = new Kept(v, p);
             com.mojang.logging.LogUtils.getLogger().info("[entropybot] aa: fuel routes: {} of {} recipes for {} burning items are never cheaper than burning their own input: not priced ({} ms)",
                     p.size(), p.looked, burn.size(), (System.nanoTime() - t0) / 1_000_000);   // structural: ns per ms
             return p;
